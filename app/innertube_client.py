@@ -381,10 +381,9 @@ class InnerTubeAuthClient:
     def fetch_subscribed_channels(self) -> list[dict[str, str]]:
         channels: dict[str, dict[str, str]] = {}
 
-        # 1. Try FEchannels browse endpoint
-        try:
-            data = self._post("browse", {"browseId": "FEchannels"})
-            for node in _iter_dicts(data):
+        def _collect_from_browse(payload: dict[str, Any]) -> list[str]:
+            tokens: list[str] = []
+            for node in _iter_dicts(payload):
                 for key in ("channelRenderer", "gridChannelRenderer"):
                     if key in node:
                         ch = node[key]
@@ -396,33 +395,51 @@ class InnerTubeAuthClient:
                                 "title": title or cid,
                                 "url": f"https://www.youtube.com/channel/{cid}",
                             }
+                cc = node.get("continuationCommand")
+                if isinstance(cc, dict) and cc.get("token"):
+                    tokens.append(str(cc["token"]))
+            return tokens
+
+        # 1. Fetch FEchannels and follow pagination continuations (so >100 subscriptions load completely)
+        try:
+            data = self._post("browse", {"browseId": "FEchannels"})
+            queue = _collect_from_browse(data)
+            seen_tokens: set[str] = set()
+            pages = 0
+            while queue and pages < 20:
+                tok = queue.pop(0)
+                if tok in seen_tokens:
+                    continue
+                seen_tokens.add(tok)
+                pages += 1
+                next_data = self._post("browse", {"continuation": tok})
+                queue.extend(_collect_from_browse(next_data))
         except Exception:
             pass
 
-        # 2. Also inspect guide endpoint (always lists subscribed channels under UC...)
+        # 2. Also inspect guide endpoint (catches any channels missed by FEchannels)
         try:
             gdata = self._post("guide", {})
             for node in _iter_dicts(gdata):
-                if "guideSubscriptionsSectionRenderer" in node:
-                    sec = node["guideSubscriptionsSectionRenderer"]
-                    for sub_node in _iter_dicts(sec):
-                        ge = sub_node.get("guideEntryRenderer")
-                        if not isinstance(ge, dict):
-                            continue
-                        ep = (ge.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
-                        cid = str(ep.get("browseId") or "")
-                        if cid.startswith("UC"):
-                            title = _runs_text(ge.get("formattedTitle")) or _runs_text(ge.get("title")) or str(
-                                (ge.get("accessibility") or {}).get("accessibilityData", {}).get("label") or cid
-                            )
-                            channels.setdefault(
-                                cid,
-                                {
-                                    "channel_id": cid,
-                                    "title": title.strip() or cid,
-                                    "url": f"https://www.youtube.com/channel/{cid}",
-                                },
-                            )
+                ge = node.get("guideEntryRenderer")
+                if not isinstance(ge, dict):
+                    continue
+                ep = (ge.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+                cid = str(ep.get("browseId") or "")
+                if cid.startswith("UC"):
+                    title = (
+                        _runs_text(ge.get("formattedTitle"))
+                        or _runs_text(ge.get("title"))
+                        or str((ge.get("accessibility") or {}).get("accessibilityData", {}).get("label") or cid)
+                    )
+                    channels.setdefault(
+                        cid,
+                        {
+                            "channel_id": cid,
+                            "title": title.strip() or cid,
+                            "url": f"https://www.youtube.com/channel/{cid}",
+                        },
+                    )
         except Exception:
             pass
 

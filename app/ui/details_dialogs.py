@@ -305,6 +305,8 @@ class DownloadTask:
     total_bytes: int = 0
     speed_bps: float = 0.0
     eta_sec: int | None = None
+    item_index: int = 0
+    item_total: int = 0
     output_path: str = ""
     error: str = ""
     cancel_event: threading.Event = field(default_factory=threading.Event)
@@ -325,7 +327,7 @@ class DownloadManager:
         self.tasks: list[DownloadTask] = []
         self._lock = threading.Lock()
 
-    def start_download(self, title: str, url: str, mode: str) -> DownloadTask:
+    def start_download(self, title: str, url: str, mode: str, allow_playlist: bool = False) -> DownloadTask:
         task = DownloadTask(task_id=uuid.uuid4().hex[:8], title=title, url=url, mode=mode, status="downloading")
         with self._lock:
             self.tasks.insert(0, task)
@@ -341,10 +343,18 @@ class DownloadManager:
                     task.total_bytes = int(info.get("total_bytes") or 0)
                     task.speed_bps = float(info.get("speed") or 0.0)
                     task.eta_sec = info.get("eta")
+                    task.item_index = int(info.get("item_index") or 0)
+                    task.item_total = int(info.get("item_total") or 0)
                     if self.on_update:
                         self.on_update(task, "progress")
 
-                out = self.yt.download_media(url, mode, progress_cb=_prog, cancel_event=task.cancel_event)
+                out = self.yt.download_media(
+                    url,
+                    mode,
+                    progress_cb=_prog,
+                    cancel_event=task.cancel_event,
+                    allow_playlist=allow_playlist,
+                )
                 task.status = "done"
                 task.progress = 100.0
                 if task.total_bytes > 0:
@@ -378,10 +388,11 @@ class DownloadManager:
                 tot_s = format_bytes(t.total_bytes) if t.total_bytes > 0 else "?"
                 rem_s = format_bytes(t.remaining_bytes) if t.total_bytes > 0 else "?"
                 eta_s = f"{t.eta_sec}s" if t.eta_sec is not None else "?"
+                batch_prefix = f"[{t.item_index}/{t.item_total}] " if t.item_total > 1 else ""
                 parts.append(
                     _(
                         "downloads.summary_item",
-                        title=t.title,
+                        title=f"{batch_prefix}{t.title}",
                         mode=t.mode.upper(),
                         pct=f"{t.progress:.0f}",
                         downloaded=dl_s,
@@ -452,7 +463,8 @@ class DownloadsDialog(wx.Dialog):
         sel = self.list_ctrl.GetFirstSelected()
         self.list_ctrl.DeleteAllItems()
         for idx, t in enumerate(self.manager.tasks):
-            row = self.list_ctrl.InsertItem(idx, t.title)
+            title_disp = f"[{t.item_index}/{t.item_total}] {t.title}" if t.item_total > 1 else t.title
+            row = self.list_ctrl.InsertItem(idx, title_disp)
             self.list_ctrl.SetItem(row, 1, t.mode.upper())
             st_key = f"downloads.status.{t.status}"
             st_label = _(st_key)

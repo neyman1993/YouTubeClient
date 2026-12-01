@@ -371,29 +371,49 @@ class MainFrame(wx.Frame):
         vq = str(dl_cfg.get("video_quality") or "1080")
         vq_lbl = _("settings.dl_quality_best") if vq == "best" else f"{vq}p"
 
-        self._add_menu_item(menu, _("ctx.play_audio"), lambda: self._play_selected(audio_only=True))
-        self._add_menu_item(menu, _("ctx.play_video"), lambda: self._play_selected(audio_only=False))
-        menu.AppendSeparator()
-
-        if item.channel_url or item.channel_id:
+        if item.item_type == "channel":
             self._add_menu_item(menu, _("ctx.open_channel"), self._open_selected_channel)
-        if item.channel_id:
-            sub_lbl = _("ctx.unsubscribe_local") if self.auth.is_subscribed(item.channel_id) else _("ctx.subscribe_local")
-            self._add_menu_item(menu, sub_lbl, self._toggle_subscribe_selected)
+            if item.channel_id:
+                sub_lbl = _("ctx.unsubscribe_local") if self.auth.is_subscribed(item.channel_id) else _("ctx.subscribe_local")
+                self._add_menu_item(menu, sub_lbl, self._toggle_subscribe_selected)
+            menu.AppendSeparator()
+            self._add_menu_item(menu, _("ctx.download_channel_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
+            self._add_menu_item(menu, _("ctx.download_channel_video", quality=vq_lbl), lambda: self._download_selected("video"))
+            menu.AppendSeparator()
+            self._add_menu_item(menu, _("ctx.copy_url"), self._copy_selected_url)
+            self._add_menu_item(menu, _("ctx.open_browser"), self._open_selected_in_browser)
+        elif item.item_type == "playlist":
+            self._add_menu_item(menu, _("ctx.open_playlist"), lambda: self._play_selected(audio_only=None))
+            menu.AppendSeparator()
+            self._add_menu_item(menu, _("ctx.download_playlist_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
+            self._add_menu_item(menu, _("ctx.download_playlist_video", quality=vq_lbl), lambda: self._download_selected("video"))
+            menu.AppendSeparator()
+            self._add_menu_item(menu, _("ctx.copy_url"), self._copy_selected_url)
+            self._add_menu_item(menu, _("ctx.open_browser"), self._open_selected_in_browser)
+        else:
+            self._add_menu_item(menu, _("ctx.play_audio"), lambda: self._play_selected(audio_only=True))
+            self._add_menu_item(menu, _("ctx.play_video"), lambda: self._play_selected(audio_only=False))
+            menu.AppendSeparator()
 
-        menu.AppendSeparator()
-        self._add_menu_item(menu, _("ctx.view_description"), self._view_description)
-        self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
-        menu.AppendSeparator()
-        self._add_menu_item(menu, _("ctx.like"), lambda: self._rate_selected("like"))
-        self._add_menu_item(menu, _("ctx.dislike"), lambda: self._rate_selected("dislike"))
-        self._add_menu_item(menu, _("ctx.remove_rating"), lambda: self._rate_selected("none"))
-        menu.AppendSeparator()
-        self._add_menu_item(menu, _("ctx.download_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
-        self._add_menu_item(menu, _("ctx.download_video", quality=vq_lbl), lambda: self._download_selected("video"))
-        menu.AppendSeparator()
-        self._add_menu_item(menu, _("ctx.copy_url"), self._copy_selected_url)
-        self._add_menu_item(menu, _("ctx.open_browser"), self._open_selected_in_browser)
+            if item.channel_url or item.channel_id:
+                self._add_menu_item(menu, _("ctx.open_channel"), self._open_selected_channel)
+            if item.channel_id:
+                sub_lbl = _("ctx.unsubscribe_local") if self.auth.is_subscribed(item.channel_id) else _("ctx.subscribe_local")
+                self._add_menu_item(menu, sub_lbl, self._toggle_subscribe_selected)
+
+            menu.AppendSeparator()
+            self._add_menu_item(menu, _("ctx.view_description"), self._view_description)
+            self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
+            menu.AppendSeparator()
+            self._add_menu_item(menu, _("ctx.like"), lambda: self._rate_selected("like"))
+            self._add_menu_item(menu, _("ctx.dislike"), lambda: self._rate_selected("dislike"))
+            self._add_menu_item(menu, _("ctx.remove_rating"), lambda: self._rate_selected("none"))
+            menu.AppendSeparator()
+            self._add_menu_item(menu, _("ctx.download_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
+            self._add_menu_item(menu, _("ctx.download_video", quality=vq_lbl), lambda: self._download_selected("video"))
+            menu.AppendSeparator()
+            self._add_menu_item(menu, _("ctx.copy_url"), self._copy_selected_url)
+            self._add_menu_item(menu, _("ctx.open_browser"), self._open_selected_in_browser)
 
         self.PopupMenu(menu)
         menu.Destroy()
@@ -449,6 +469,23 @@ class MainFrame(wx.Frame):
         threading.Thread(target=_worker, daemon=True).start()
 
     def _show_subscribed_channels(self) -> None:
+        if self.auth.is_google_signed_in():
+            self.SetStatusText(_("main.status.loading_subs"))
+
+            def _worker() -> None:
+                try:
+                    self.auth.sync_google_subscriptions()
+                except Exception:
+                    pass
+                wx.CallAfter(self._render_subscribed_channels)
+
+            threading.Thread(target=_worker, daemon=True).start()
+            return
+        self._render_subscribed_channels()
+
+    def _render_subscribed_channels(self) -> None:
+        if not self:
+            return
         channels = self.auth.get_subscriptions()
         if not channels:
             wx.MessageBox(_("msg.no_subs"), _("app.title"), wx.OK | wx.ICON_INFORMATION, self)
@@ -686,6 +723,9 @@ class MainFrame(wx.Frame):
         if not item:
             speaker.say(_("msg.select_item"))
             return
+        if item.item_type != "video":
+            self._announce_status(_("msg.video_only_action"))
+            return
         with DescriptionDialog(self, self.yt, item.url, item.title) as dlg:
             dlg.ShowModal()
 
@@ -693,6 +733,9 @@ class MainFrame(wx.Frame):
         item = self._get_selected_item()
         if not item:
             speaker.say(_("msg.select_item"))
+            return
+        if item.item_type != "video":
+            self._announce_status(_("msg.video_only_action"))
             return
         with CommentsDialog(self, self.yt, item.url, item.title) as dlg:
             dlg.ShowModal()
@@ -706,6 +749,9 @@ class MainFrame(wx.Frame):
         item = self._get_selected_item()
         if not item or not item.video_id:
             speaker.say(_("msg.select_item"))
+            return
+        if item.item_type != "video":
+            self._announce_status(_("msg.video_only_action"))
             return
         if not self.auth.is_google_signed_in():
             self._prompt_google_signin()
@@ -726,7 +772,26 @@ class MainFrame(wx.Frame):
         if not item:
             speaker.say(_("msg.select_item"))
             return
-        self.download_manager.start_download(item.title, item.url, mode)
+        if item.item_type in ("channel", "playlist"):
+            confirm = wx.MessageBox(
+                _("msg.confirm_batch_download", title=item.title),
+                _("app.title"),
+                wx.YES_NO | wx.ICON_QUESTION,
+                self,
+            )
+            if confirm != wx.YES:
+                return
+            target_url = item.url
+            if item.item_type == "channel":
+                base = (item.channel_url or item.url).rstrip("/")
+                if not base.endswith(("/videos", "/shorts", "/streams")):
+                    target_url = base + "/videos"
+                else:
+                    target_url = base
+            self.download_manager.start_download(item.title, target_url, mode, allow_playlist=True)
+            return
+
+        self.download_manager.start_download(item.title, item.url, mode, allow_playlist=False)
 
     def _on_download_update(self, task: DownloadTask, event_type: str) -> None:
         def _ui() -> None:

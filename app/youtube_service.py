@@ -370,14 +370,20 @@ class YouTubeService:
         mode: str,  # "audio" | "video"
         progress_cb: Callable[[dict[str, Any]], None] | None = None,
         cancel_event: threading.Event | None = None,
+        allow_playlist: bool = False,
     ) -> str:
         dl_cfg = self.config.get("download", default={}) or {}
         folder = Path(str(dl_cfg.get("folder") or "") or ".")
         folder.mkdir(parents=True, exist_ok=True)
 
         opts = self._build_base_opts()
-        opts["outtmpl"] = str(folder / "%(title).150B.%(ext)s")
-        opts["noplaylist"] = True
+        if allow_playlist:
+            opts["outtmpl"] = str(folder / "%(playlist_title,channel,uploader).80B" / "%(title).150B.%(ext)s")
+            opts["noplaylist"] = False
+            opts["ignoreerrors"] = True
+        else:
+            opts["outtmpl"] = str(folder / "%(title).150B.%(ext)s")
+            opts["noplaylist"] = True
 
         if mode == "audio":
             audio_fmt = str(dl_cfg.get("audio_format") or "mp3").lower()
@@ -409,6 +415,9 @@ class YouTubeService:
             downloaded = int(d.get("downloaded_bytes") or 0)
             speed = float(d.get("speed") or 0.0)
             eta = d.get("eta")
+            info_dict = d.get("info_dict") or {}
+            pl_idx = int(info_dict.get("playlist_index") or 0)
+            pl_cnt = int(info_dict.get("n_entries") or info_dict.get("playlist_count") or 0)
             if status == "downloading":
                 pct = (downloaded * 100.0 / total) if total > 0 else 0.0
                 if progress_cb:
@@ -420,6 +429,8 @@ class YouTubeService:
                             "total_bytes": total,
                             "speed": speed,
                             "eta": int(eta) if eta is not None else None,
+                            "item_index": pl_idx,
+                            "item_total": pl_cnt,
                         }
                     )
             elif status == "finished":
@@ -434,6 +445,8 @@ class YouTubeService:
                             "total_bytes": total or downloaded,
                             "speed": 0.0,
                             "eta": 0,
+                            "item_index": pl_idx,
+                            "item_total": pl_cnt,
                         }
                     )
 

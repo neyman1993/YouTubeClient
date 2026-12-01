@@ -50,6 +50,23 @@ def setup_portable_environment() -> None:
                 except OSError:
                     pass
 
+    # Ensure TLS CA bundle points to a valid existing cacert.pem (for requests & curl_cffi)
+    try:
+        import certifi
+
+        ca_path = Path(certifi.where())
+        if not ca_path.is_file():
+            alt = APP_DIR / "_internal" / "certifi" / "cacert.pem"
+            if alt.is_file():
+                ca_path = alt
+        if ca_path.is_file():
+            ca_str = str(ca_path)
+            os.environ["SSL_CERT_FILE"] = ca_str
+            os.environ["REQUESTS_CA_BUNDLE"] = ca_str
+            os.environ["CURL_CA_BUNDLE"] = ca_str
+    except Exception:
+        pass
+
 
 def find_binary(name: str) -> str | None:
     """Locate a bundled binary inside bin/ or app root, falling back to PATH."""
