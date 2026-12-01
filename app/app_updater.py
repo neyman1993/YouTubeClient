@@ -60,12 +60,18 @@ def check_app_updates(channel: str = "stable", timeout: int = 15) -> AppUpdateRe
 
     filtered = [r for r in releases if not r.get("draft")]
     if channel != "beta":
-        stable_only = [r for r in filtered if not r.get("prerelease")]
-        if stable_only:
-            filtered = stable_only
+        filtered = [r for r in filtered if not r.get("prerelease")]
 
     if not filtered:
-        filtered = releases
+        return AppUpdateResult(
+            current_version=APP_VERSION,
+            latest_version=APP_VERSION,
+            channel=channel,
+            update_available=False,
+            release_url=f"https://github.com/{GITHUB_REPO}/releases",
+            download_url="",
+            notes="",
+        )
 
     best = max(filtered, key=lambda r: _parse_ver(str(r.get("tag_name") or "0")))
     latest = str(best.get("tag_name") or APP_VERSION).lstrip("vV")

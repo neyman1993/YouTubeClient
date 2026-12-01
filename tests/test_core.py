@@ -273,3 +273,32 @@ def test_innertube_cookies_and_app_updater(tmp_path: Path) -> None:
     assert extract_localized_notes(body, "ru") == "Привет"
     assert extract_localized_notes(body, "en") == "Hello"
     assert _parse_ver("v1.2.0") > _parse_ver("v1.0.0")
+
+    from app.app_updater import check_app_updates
+    from app.version import APP_VERSION
+
+    assert _parse_ver(APP_VERSION) >= (1, 1, 0)
+
+    class _FakeResp:
+        def __init__(self, data):
+            self._data = data
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._data
+
+    # Stable check must ignore prerelease-only list
+    import requests
+    orig_get = requests.get
+    try:
+        requests.get = lambda *_a, **_kw: _FakeResp([
+            {"tag_name": "v9.9.9-beta", "prerelease": True, "draft": False, "html_url": "https://example.com", "assets": [], "body": ""}
+        ])
+        res = check_app_updates(channel="stable")
+        assert res.update_available is False
+        res2 = check_app_updates(channel="beta")
+        assert res2.update_available is True
+    finally:
+        requests.get = orig_get
