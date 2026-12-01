@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8">
+  <title>İstifadə təlimatı — YouTube Klienti</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #111; background: #fff; }
+    h1, h2 { color: #0b3d91; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #999; padding: 8px; text-align: left; }
+    th { background: #eef3fb; }
+    code { background: #f3f3f3; padding: 2px 5px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <h1>İstifadə təlimatı — YouTube Klienti</h1>
+  <p>Ekran oxuyucular (NVDA, JAWS, Ekran diktoru) üçün hazırlanmış portativ YouTube klienti.</p>
+
+  <h2>1. Əsas pəncərə və naviqasiya</h2>
+  <ul>
+    <li><code>Tab</code> düyməsi yalnız əsas elementlər arasında keçid edir: <strong>Axtarış sətri</strong> → <strong>Axtarış növü</strong> (Videolar / Kanallar / Pleylistlər) → <strong>Axtar düyməsi</strong> → <strong>Nəticələr siyahısı</strong>.</li>
+    <li><code>Alt</code> yuxarı menyunu açır (Fayl, Görünüş, Hesab, Oxutma, Kömək).</li>
+    <li>Siyahı elementində <code>Applications</code> və ya <code>Shift+F10</code> qruplaşdırılmış kontekst menyusunu açır.</li>
+    <li><code>Backspace</code> nəticələr siyahısında əvvəlki siyahıya geri qayıdır.</li>
+  </ul>
+
+  <h2>2. Axtarış: Video, Kanal və Pleylist</h2>
+  <ul>
+    <li>Axtarış sətrinin yanındakı siyahıdan nə axtaracağınızı seçin: <strong>Videolar</strong>, <strong>Kanallar</strong> və ya <strong>Pleylistlər</strong>.</li>
+    <li>Həmçinin istənilən YouTube video, kanal və ya pleylist linkini yapışdırıb <code>Enter</code> basa bilərsiniz.</li>
+  </ul>
+
+  <h2>3. Oxutma idarəetməsi, Təkrar və Qarışdırma</h2>
+  <table>
+    <thead><tr><th>Susmaya görə qısayol</th><th>Əməliyyat</th></tr></thead>
+    <tbody>
+      <tr><td><code>Enter</code></td><td>Susmaya görə rejimdə oxut (susmaya görə yalnız səs) və ya seçilmiş kanalı / pleylisti aç</td></tr>
+      <tr><td><code>Shift+Enter</code></td><td>Video kimi oxut</td></tr>
+      <tr><td><code>Ctrl+Enter</code></td><td>Yalnız səs kimi oxut</td></tr>
+      <tr><td><code>Boşluq</code></td><td>Oxut / Fasilə (yalnız oxutma gedəndə işləyir; <code>Esc</code> sonra heç nə etmir)</td></tr>
+      <tr><td><code>Esc</code></td><td>Oxutmanı tam dayandır</td></tr>
+      <tr><td><code>Sol / Sağ ox</code></td><td>Geri / irəli çək (susmaya görə 10 san)</td></tr>
+      <tr><td><code>Ctrl+Sol / Sağ ox</code></td><td>Sürətli çək (susmaya görə 60 san)</td></tr>
+      <tr><td><code>[</code> / <code>]</code></td><td>Sürəti azalt / artır</td></tr>
+      <tr><td><code>Ctrl+Yuxarı / Aşağı ox</code></td><td>Səsi artır / azalt</td></tr>
+      <tr><td><code>M</code></td><td>Səsi bağla / aç</td></tr>
+      <tr><td><code>Backspace</code></td><td>Əvvəlki siyahıya geri qayıt</td></tr>
+    </tbody>
+  </table>
+  <p><strong>Sazlamalar → Pleyer və mühərrik</strong> bölməsində <strong>Təkrar rejimi</strong> (Söndürülüb, Cari videonu təkrarla, Siyahını təkrarla) və <strong>Təsadüfi ardıcıllıq</strong> mövcuddur.</p>
+
+  <h2>4. Təsvir, Şərhlər, Kanallar və Pleylistlər</h2>
+  <table>
+    <thead><tr><th>Qısayol</th><th>Əməliyyat</th></tr></thead>
+    <tbody>
+      <tr><td><code>I</code></td><td>Videonun təsvirinə və fəsillərinə bax</td></tr>
+      <tr><td><code>C</code></td><td>Şərhlərə bax</td></tr>
+      <tr><td><code>Ctrl+H</code></td><td>Seçilmiş kanalın videolarını aç</td></tr>
+      <tr><td><code>Ctrl+P</code></td><td>Seçilmiş kanalın pleylistlərini aç</td></tr>
+      <tr><td><code>Ctrl+B</code></td><td>Abunə ol / Abunəlikdən çıx (Google hesabı qoşulubsa hesabda, əks halda yerli)</td></tr>
+      <tr><td><code>Ctrl+L</code> / <code>Ctrl+Shift+L</code></td><td>Bəyən / Bəyənmə (Google hesabı tələb olunur)</td></tr>
+      <tr><td><code>Ctrl+Shift+C</code> / <code>Ctrl+O</code></td><td>Linki kopyala / Brauzerdə aç</td></tr>
+    </tbody>
+  </table>
+
+  <h2>5. Səs (MP3), Video yükləmə və Seçimli yükləmə</h2>
+  <ul>
+    <li><code>Ctrl+D</code> — səs yüklə (susmaya görə MP3; bitreyt 64–320 kbit/s Sazlamalar → Yükləmə bölməsindən seçilir).</li>
+    <li><code>Ctrl+Shift+D</code> — video yüklə (MP4/MKV/WebM və maks. keyfiyyət Sazlamalar → Yükləmə bölməsindən seçilir).</li>
+    <li>Kontekst menyusundakı <strong>Yüklə → Elementləri seç (qutucuqlarla)...</strong> pəncərəsində <code>Boşluq</code> ilə istədiyiniz video və ya pleylistləri işarələyib MP3 və ya Video kimi yükləyə bilərsiniz.</li>
+    <li><code>F6</code> — hazırda yüklənən faylın statusunu səsləndirir (faiz, yüklənmiş MB, qalan MB, təxmini vaxt).</li>
+    <li><code>Ctrl+J</code> — Yükləmə menecerini açır.</li>
+  </ul>
+
+  <h2>6. Google hesabı və Abunəliklər</h2>
+  <ul>
+    <li><code>Ctrl+S</code> (və ya <strong>Görünüş → Abunəliklərim</strong>) abunə olduğunuz kanalları açır.</li>
+    <li><strong>Hesab → Hesab və abunəliklərin idxalı...</strong> bölməsindən API açarı olmadan brauzer pəncərəsi ilə daxil ola, Firefox sessiyasını qoşa və ya Google Takeout faylını (<code>subscriptions.csv</code>) idxal edə bilərsiniz.</li>
+  </ul>
+
+  <h2>7. Sazlamalar, Yeniləmələr və Dil</h2>
+  <ul>
+    <li><code>Ctrl+,</code> — Sazlamaları açır (Dil: Sistem, Rus, İngilis, Türk, Azərbaycan; Yükləmə; Pleyer və mühərrik; Yeniləmələr; Qaynar düymələr).</li>
+    <li><strong>Kömək → Proqram yeniləmələrini yoxla...</strong> yeni versiyanın «Yeniliklər» məlumatını ayrı pəncərədə göstərir.</li>
+    <li><strong>Kömək → yt-dlp yeniləmələrini yoxla...</strong> <code>yt-dlp</code> mühərrikini yeniləyir (Sazlamalarda Reliz / Beta kanalı seçilə bilər).</li>
+  </ul>
+</body>
+</html>

@@ -12,6 +12,7 @@ from app.app_updater import AppUpdateResult, check_app_updates
 from app.config import DEFAULT_HOTKEYS, ConfigManager
 from app.hotkeys import ACTION_ORDER, format_shortcut_display
 from app.i18n import _
+from app.ui.details_dialogs import AppUpdateDialog
 from app.ui.hotkey_dialog import HotkeyCaptureDialog
 from app.version import APP_VERSION
 from app.ytdlp_updater import (
@@ -36,6 +37,11 @@ VIDEO_QUALITIES = ["best", "2160", "1440", "1080", "720", "480", "360"]
 STREAM_HEIGHTS = ["2160", "1440", "1080", "720", "480", "360"]
 SPEED_STEPS = ["0.1", "0.25", "0.5"]
 HWDEC_MODES = ["auto", "d3d11va", "no"]
+REPEAT_MODES = [
+    ("off", "settings.pb_repeat_off"),
+    ("one", "settings.pb_repeat_one"),
+    ("all", "settings.pb_repeat_all"),
+]
 JS_ENGINES = [
     ("auto", "settings.engine_js_auto"),
     ("quickjs", "settings.engine_js_quickjs"),
@@ -241,6 +247,13 @@ class SettingsDialog(wx.Dialog):
         self.hwdec_choice.SetSelection(HWDEC_MODES.index(cur_hw) if cur_hw in HWDEC_MODES else 0)
         grid.Add(self.hwdec_choice, 0, wx.EXPAND)
 
+        grid.Add(wx.StaticText(page, label=_("settings.pb_repeat")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.repeat_choice = wx.Choice(page, choices=[_(k) for _c, k in REPEAT_MODES])
+        cur_rep = str(self.config.get("playback", "repeat_mode", default="off") or "off")
+        rep_idx = next((i for i, (code, _lbl) in enumerate(REPEAT_MODES) if code == cur_rep), 0)
+        self.repeat_choice.SetSelection(rep_idx)
+        grid.Add(self.repeat_choice, 0, wx.EXPAND)
+
         grid.Add(wx.StaticText(page, label=_("settings.engine_js_label")), 0, wx.ALIGN_CENTER_VERTICAL)
         self.js_engine_choice = wx.Choice(page, choices=[_(k) for _code, k in JS_ENGINES])
         cur_js = str(self.config.get("engine", "js_runtime", default="auto") or "auto")
@@ -249,6 +262,10 @@ class SettingsDialog(wx.Dialog):
         grid.Add(self.js_engine_choice, 0, wx.EXPAND)
 
         vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 12)
+
+        self.pb_shuffle_cb = wx.CheckBox(page, label=_("settings.pb_shuffle"))
+        self.pb_shuffle_cb.SetValue(bool(self.config.get("playback", "shuffle", default=False)))
+        vbox.Add(self.pb_shuffle_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
 
         path_row = wx.BoxSizer(wx.HORIZONTAL)
         path_row.Add(wx.StaticText(page, label=_("settings.engine_js_path")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
@@ -379,14 +396,8 @@ class SettingsDialog(wx.Dialog):
         self.app_upd_status_txt.SetValue(text.replace("\n", "\r\n"))
         speaker.say(header)
         if res.update_available:
-            confirm = wx.MessageBox(
-                _("settings.app_upd_confirm", latest=res.latest_version, current=res.current_version, notes=f"\n{res.notes}\n" if res.notes else ""),
-                _("settings.app_upd_box"),
-                wx.YES_NO | wx.ICON_QUESTION,
-                self,
-            )
-            if confirm == wx.YES:
-                self._on_open_app_release(wx.CommandEvent())
+            with AppUpdateDialog(self, res) as dlg:
+                dlg.ShowModal()
 
     def _on_open_app_release(self, _event: wx.CommandEvent) -> None:
         if not self._last_app_update:
@@ -617,6 +628,8 @@ class SettingsDialog(wx.Dialog):
         pb["speed_step"] = float(SPEED_STEPS[self.speed_step_choice.GetSelection()])
         pb["max_video_height"] = int(STREAM_HEIGHTS[self.stream_height_choice.GetSelection()])
         pb["hwdec"] = HWDEC_MODES[self.hwdec_choice.GetSelection()]
+        pb["repeat_mode"] = REPEAT_MODES[self.repeat_choice.GetSelection()][0]
+        pb["shuffle"] = self.pb_shuffle_cb.GetValue()
 
         eng = self.config.data.setdefault("engine", {})
         eng["js_runtime"] = JS_ENGINES[self.js_engine_choice.GetSelection()][0]

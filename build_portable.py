@@ -23,6 +23,8 @@ def main() -> None:
         "YouTubeClient",
         "--add-data",
         f"{ROOT / 'app' / 'locales'};app/locales",
+        "--add-data",
+        f"{ROOT / 'app' / 'docs'};app/docs",
         "--collect-all",
         "accessible_output2",
         "--collect-all",

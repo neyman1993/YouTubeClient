@@ -17,6 +17,7 @@ BIN_DIR = APP_DIR / "bin"
 DATA_DIR = APP_DIR / "data"
 YTDLP_EXT_DIR = APP_DIR / "ytdlp_ext"
 LOCALES_DIR = Path(__file__).resolve().parent / "locales"
+DOCS_DIR = Path(__file__).resolve().parent / "docs"
 DEFAULT_DOWNLOADS_DIR = APP_DIR / "downloads"
 
 

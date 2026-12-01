@@ -4,15 +4,17 @@ import os
 import re
 import threading
 import uuid
+import webbrowser
 from dataclasses import dataclass, field
 from typing import Callable
 
 import wx
 
 from app.accessibility import speaker
+from app.app_updater import AppUpdateResult
 from app.config import ConfigManager
 from app.i18n import _, i18n
-from app.youtube_service import CommentItem, VideoDetails, YouTubeService
+from app.youtube_service import CommentItem, VideoDetails, VideoItem, YouTubeService
 
 
 _TIME_UNIT_MAP = {
@@ -488,3 +490,174 @@ class DownloadsDialog(wx.Dialog):
         sel = self.list_ctrl.GetFirstSelected()
         if 0 <= sel < len(self.manager.tasks):
             self.manager.tasks[sel].cancel_event.set()
+
+
+class BatchSelectDownloadDialog(wx.Dialog):
+    """Accessible checkbox list dialog to select specific videos or playlists for download."""
+
+    def __init__(
+        self,
+        parent: wx.Window,
+        yt: YouTubeService,
+        manager: DownloadManager,
+        title: str,
+        items: list[VideoItem] | None = None,
+        fetch_url: str | None = None,
+        is_channel_playlists: bool = False,
+    ) -> None:
+        super().__init__(
+            parent,
+            title=_("batch.title", title=title),
+            size=(700, 500),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.yt = yt
+        self.manager = manager
+        self.items: list[VideoItem] = list(items or [])
+        self.fetch_url = fetch_url
+        self.is_channel_playlists = is_channel_playlists
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.status_lbl = wx.StaticText(panel, label=_("batch.hint"))
+        vbox.Add(self.status_lbl, 0, wx.ALL, 8)
+
+        self.check_list = wx.CheckListBox(panel, choices=[])
+        self.check_list.SetName(_("batch.title", title=title))
+        vbox.Add(self.check_list, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        sel_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.select_all_btn = wx.Button(panel, label=_("batch.select_all"))
+        self.unselect_all_btn = wx.Button(panel, label=_("batch.unselect_all"))
+        sel_row.Add(self.select_all_btn, 0, wx.RIGHT, 8)
+        sel_row.Add(self.unselect_all_btn, 0)
+        vbox.Add(sel_row, 0, wx.ALL, 10)
+
+        dl_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.dl_audio_btn = wx.Button(panel, label=_("batch.dl_audio"))
+        self.dl_video_btn = wx.Button(panel, label=_("batch.dl_video"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        dl_row.Add(self.dl_audio_btn, 0, wx.RIGHT, 8)
+        dl_row.Add(self.dl_video_btn, 0, wx.RIGHT, 8)
+        dl_row.AddStretchSpacer(1)
+        dl_row.Add(close_btn, 0)
+        vbox.Add(dl_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        self.select_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._set_all(True))
+        self.unselect_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._set_all(False))
+        self.dl_audio_btn.Bind(wx.EVT_BUTTON, lambda _e: self._download_checked("audio"))
+        self.dl_video_btn.Bind(wx.EVT_BUTTON, lambda _e: self._download_checked("video"))
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+
+        if self.items:
+            self._populate(self.items)
+        elif self.fetch_url:
+            self.status_lbl.SetLabel(_("main.status.loading_subs"))
+            threading.Thread(target=self._fetch_worker, daemon=True).start()
+
+        self.check_list.SetFocus()
+
+    def _fetch_worker(self) -> None:
+        try:
+            if self.is_channel_playlists:
+                loaded = self.yt.fetch_channel_playlists(self.fetch_url or "", limit=60)
+            else:
+                loaded = self.yt.fetch_url_items(self.fetch_url or "", limit=100)
+            wx.CallAfter(self._populate, loaded)
+        except Exception as exc:
+            wx.CallAfter(self._on_fetch_error, str(exc))
+
+    def _on_fetch_error(self, err: str) -> None:
+        if not self:
+            return
+        self.status_lbl.SetLabel(_("main.status.error", error=err))
+
+    def _populate(self, items: list[VideoItem]) -> None:
+        if not self:
+            return
+        self.items = items
+        labels = [
+            f"{it.title} ({it.duration_str})" if it.duration_str else it.title
+            for it in items
+        ]
+        self.check_list.Set(labels)
+        self.status_lbl.SetLabel(_("batch.hint"))
+        if items:
+            self.check_list.SetSelection(0)
+        speaker.say(_("main.status.found", count=len(items)))
+
+    def _set_all(self, checked: bool) -> None:
+        for i in range(self.check_list.GetCount()):
+            self.check_list.Check(i, checked)
+
+    def _download_checked(self, mode: str) -> None:
+        checked_indices = self.check_list.GetCheckedItems()
+        if not checked_indices:
+            wx.MessageBox(_("batch.none_selected"), self.GetTitle(), wx.OK | wx.ICON_INFORMATION, self)
+            return
+        for idx in checked_indices:
+            item = self.items[idx]
+            allow_pl = item.item_type in ("playlist", "channel")
+            self.manager.start_download(item.title, item.url, mode, allow_playlist=allow_pl)
+        speaker.say(_("batch.queued_count", count=len(checked_indices)))
+        self.EndModal(wx.ID_OK)
+
+
+class AppUpdateDialog(wx.Dialog):
+    """Accessible dialog displaying localized 'What's new' release notes from GitHub."""
+
+    def __init__(self, parent: wx.Window, res: AppUpdateResult) -> None:
+        super().__init__(
+            parent,
+            title=_("settings.app_upd_box"),
+            size=(620, 440),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.res = res
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        header = (
+            _("settings.app_upd_available", latest=res.latest_version, current=res.current_version)
+            if res.update_available
+            else _("settings.upd_up_to_date", version=res.current_version)
+        )
+        vbox.Add(wx.StaticText(panel, label=header), 0, wx.ALL, 10)
+
+        notes_text = res.notes or header
+        self.notes_ctrl = wx.TextCtrl(
+            panel,
+            value=notes_text.replace("\r\n", "\n").replace("\n", "\r\n"),
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
+        )
+        self.notes_ctrl.SetName(_("settings.app_upd_notes_label"))
+        vbox.Add(self.notes_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        open_btn = wx.Button(panel, label=_("settings.app_upd_open_btn"))
+        open_btn.Enable(bool(res.download_url or res.release_url))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(open_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.ALL | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        open_btn.Bind(wx.EVT_BUTTON, self._on_open)
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.notes_ctrl.SetFocus()
+
+    def _on_open(self, _event: wx.CommandEvent) -> None:
+        target = self.res.download_url or self.res.release_url
+        if target:
+            webbrowser.open(target)
+        self.EndModal(wx.ID_OK)

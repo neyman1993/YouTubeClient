@@ -24,7 +24,8 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "mute_toggle": {"shortcut": "M", "enabled": True},
     "speed_down": {"shortcut": "[", "enabled": True},
     "speed_up": {"shortcut": "]", "enabled": True},
-    "speed_reset": {"shortcut": "Back", "enabled": True},
+    "speed_reset": {"shortcut": "", "enabled": False},
+    "go_back": {"shortcut": "Back", "enabled": True},
     "download_audio": {"shortcut": "Ctrl+D", "enabled": True},
     "download_video": {"shortcut": "Ctrl+Shift+D", "enabled": True},
     "announce_downloads": {"shortcut": "F6", "enabled": True},
@@ -34,6 +35,7 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "like_video": {"shortcut": "Ctrl+L", "enabled": True},
     "dislike_video": {"shortcut": "Ctrl+Shift+L", "enabled": True},
     "open_channel": {"shortcut": "Ctrl+H", "enabled": True},
+    "open_channel_playlists": {"shortcut": "Ctrl+P", "enabled": True},
     "subscribe_local": {"shortcut": "Ctrl+B", "enabled": True},
     "copy_url": {"shortcut": "Ctrl+Shift+C", "enabled": True},
     "open_in_browser": {"shortcut": "Ctrl+O", "enabled": True},
@@ -58,6 +60,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "speed_step": 0.25,
         "max_video_height": 1080,
         "hwdec": "auto",
+        "repeat_mode": "off",  # off | one | all
+        "shuffle": False,
     },
     "engine": {
         "js_runtime": "auto",  # auto | quickjs | deno | node | none

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>Kullanım Kılavuzu — YouTube İstemcisi</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #111; background: #fff; }
+    h1, h2 { color: #0b3d91; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #999; padding: 8px; text-align: left; }
+    th { background: #eef3fb; }
+    code { background: #f3f3f3; padding: 2px 5px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <h1>Kullanım Kılavuzu — YouTube İstemcisi</h1>
+  <p>Ekran okuyucular (NVDA, JAWS, Ekran Okuyucusu) için tasarlanmış taşınabilir YouTube istemcisi.</p>
+
+  <h2>1. Ana Pencere ve Gezinti</h2>
+  <ul>
+    <li><code>Tab</code> tuşu yalnızca temel öğeler arasında geçiş yapar: <strong>Arama kutusu</strong> → <strong>Arama türü</strong> (Videolar / Kanallar / Oynatma Listeleri) → <strong>Ara düğmesi</strong> → <strong>Sonuçlar listesi</strong>.</li>
+    <li><code>Alt</code> tuşu üst menüyü açar (Dosya, Görünüm, Hesap, Oynatma, Yardım).</li>
+    <li>Liste öğesinde <code>Applications</code> veya <code>Shift+F10</code> tuşu gruplandırılmış bağlam menüsünü açar.</li>
+    <li><code>Backspace</code> tuşu sonuç listesinde bir önceki listeye geri döner.</li>
+  </ul>
+
+  <h2>2. Arama: Video, Kanal ve Oynatma Listesi</h2>
+  <ul>
+    <li>Arama kutusunun yanındaki açılır listeden arama türünü seçin: <strong>Videolar</strong>, <strong>Kanallar</strong> veya <strong>Oynatma Listeleri</strong>.</li>
+    <li>Doğrudan YouTube video, kanal veya oynatma listesi bağlantısı yapıştırıp <code>Enter</code> tuşuna da basabilirsiniz.</li>
+  </ul>
+
+  <h2>3. Oynatma Kontrolleri, Tekrar ve Karıştırma</h2>
+  <table>
+    <thead><tr><th>Varsayılan Kısayol</th><th>İşlem</th></tr></thead>
+    <tbody>
+      <tr><td><code>Enter</code></td><td>Varsayılan modda oynat (varsayılan: Sadece Ses) veya seçili kanalı / oynatma listesini aç</td></tr>
+      <tr><td><code>Shift+Enter</code></td><td>Video olarak oynat</td></tr>
+      <tr><td><code>Ctrl+Enter</code></td><td>Sadece ses olarak oynat</td></tr>
+      <tr><td><code>Boşluk</code></td><td>Oynat / Duraklat (yalnızca medya etkinken çalışır; <code>Esc</code> sonrasında bir şey yapmaz)</td></tr>
+      <tr><td><code>Esc</code></td><td>Oynatmayı tamamen durdur</td></tr>
+      <tr><td><code>Sol / Sağ ok</code></td><td>Geri / ileri sar (varsayılan 10 sn)</td></tr>
+      <tr><td><code>Ctrl+Sol / Sağ ok</code></td><td>Hızlı sar (varsayılan 60 sn)</td></tr>
+      <tr><td><code>[</code> / <code>]</code></td><td>Hızı azalt / artır</td></tr>
+      <tr><td><code>Ctrl+Yukarı / Aşağı ok</code></td><td>Sesi artır / azalt</td></tr>
+      <tr><td><code>M</code></td><td>Sesi kapat / aç</td></tr>
+      <tr><td><code>Backspace</code></td><td>Önceki listeye geri dön</td></tr>
+    </tbody>
+  </table>
+  <p><strong>Ayarlar → Oynatıcı ve Motor</strong> sekmesinde <strong>Tekrar modu</strong> (Kapalı, Geçerli videoyu tekrarla, Listeyi tekrarla) ve <strong>Karışık çalma</strong> ayarları bulunur.</p>
+
+  <h2>4. Açıklama, Yorumlar, Kanallar ve Oynatma Listeleri</h2>
+  <table>
+    <thead><tr><th>Kısayol</th><th>İşlem</th></tr></thead>
+    <tbody>
+      <tr><td><code>I</code></td><td>Video açıklamasını ve bölümleri görüntüle</td></tr>
+      <tr><td><code>C</code></td><td>Yorumları görüntüle</td></tr>
+      <tr><td><code>Ctrl+H</code></td><td>Seçili kanalın videolarını aç</td></tr>
+      <tr><td><code>Ctrl+P</code></td><td>Seçili kanalın oynatma listelerini aç</td></tr>
+      <tr><td><code>Ctrl+B</code></td><td>Abone ol / Abonelikten çık (Google hesabı bağlıysa hesapta, değilse yerelde)</td></tr>
+      <tr><td><code>Ctrl+L</code> / <code>Ctrl+Shift+L</code></td><td>Beğen / Beğenme (Google hesabı gerekir)</td></tr>
+      <tr><td><code>Ctrl+Shift+C</code> / <code>Ctrl+O</code></td><td>Bağlantıyı kopyala / Tarayıcıda aç</td></tr>
+    </tbody>
+  </table>
+
+  <h2>5. Ses (MP3), Video İndirme ve Onay Kutulu Seçim</h2>
+  <ul>
+    <li><code>Ctrl+D</code> — ses indir (varsayılan MP3; bit hızı 64–320 kbps Ayarlar → İndirme sekmesinden ayarlanır).</li>
+    <li><code>Ctrl+Shift+D</code> — video indir (MP4/MKV/WebM ve maks. kalite Ayarlar → İndirme sekmesinden seçilir).</li>
+    <li>Bağlam menüsündeki <strong>İndir → Öğeleri seç (onay kutulu)...</strong> seçeneği, <code>Boşluk</code> ile istediğiniz video veya oynatma listelerini işaretleyip MP3 ya da Video olarak indirmenizi sağlar.</li>
+    <li><code>F6</code> — aktif indirmelerin durumunu seslendirir (yüzde, indirilen MB, kalan MB, tahmini süre).</li>
+    <li><code>Ctrl+J</code> — İndirme Yöneticisini açar.</li>
+  </ul>
+
+  <h2>6. Google Hesabı ve Abonelikler</h2>
+  <ul>
+    <li><code>Ctrl+S</code> (veya <strong>Görünüm → Aboneliklerim</strong>) abone olduğunuz kanalları listeler.</li>
+    <li><strong>Hesap → Hesap ve Abonelik İçe Aktarma...</strong> menüsünden API anahtarı olmadan tarayıcı penceresiyle giriş yapabilir, Firefox oturumunuzu bağlayabilir veya Google Takeout dosyasını (<code>subscriptions.csv</code>) içe aktarabilirsiniz.</li>
+  </ul>
+
+  <h2>7. Ayarlar, Güncellemeler ve Dil</h2>
+  <ul>
+    <li><code>Ctrl+,</code> — Ayarları açar (Dil: Sistem, Rusça, İngilizce, Türkçe, Azerbaycanca; İndirme; Oynatıcı ve Motor; Güncellemeler; Kısayol Tuşları).</li>
+    <li><strong>Yardım → Uygulama Güncellemelerini Denetle...</strong> yeni sürüm notlarını ayrı pencerede gösterir.</li>
+    <li><strong>Yardım → yt-dlp Güncellemelerini Denetle...</strong> <code>yt-dlp</code> motorunu günceller (Ayarlar'da Kararlı / Beta kanalı seçilebilir).</li>
+  </ul>
+</body>
+</html>

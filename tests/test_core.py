@@ -48,6 +48,7 @@ def test_config_and_hotkeys(tmp_path: Path) -> None:
     assert hm.match("Return") == "play_selected"
     assert hm.match("Space") == "toggle_pause"
     assert hm.match("Escape") == "stop_playback"
+    assert hm.match("Back") == "go_back"
     assert normalize_shortcut("ctrl+shift+d") == "Ctrl+Shift+D"
 
     # Disabling a hotkey removes match
@@ -152,23 +153,52 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("app.auth_service.SUBSCRIPTIONS_FILE", tmp_path / "subs.json")
     app = wx.App(False)
     try:
-        from app.ui.account_dialog import AccountDialog, GuideDialog, UserGuideDialog
-        from app.ui.details_dialogs import DownloadManager, DownloadTask, DownloadsDialog, format_bytes, localize_comment_time
+        from app.app_updater import AppUpdateResult
+        from app.paths import DOCS_DIR
+        from app.ui.account_dialog import AccountDialog, GuideDialog
+        from app.ui.details_dialogs import (
+            AppUpdateDialog,
+            BatchSelectDownloadDialog,
+            DownloadManager,
+            DownloadTask,
+            DownloadsDialog,
+            format_bytes,
+            localize_comment_time,
+        )
         from app.ui.hotkey_dialog import HotkeyCaptureDialog
         from app.ui.main_frame import MainFrame
         from app.ui.settings_dialog import SettingsDialog
+        from app.youtube_service import VideoItem
+
+        for lang in ("ru", "en", "tr", "az"):
+            assert (DOCS_DIR / f"help_{lang}.html").is_file()
 
         cfg = ConfigManager(path=tmp_path / "cfg.json")
         assert cfg.get("playback", "audio_only_default") is True
+        assert cfg.get("playback", "repeat_mode") == "off"
+        assert cfg.get("playback", "shuffle") is False
 
         frame = MainFrame(cfg)
         assert frame.GetMenuBar() is not None
         assert frame.video_panel.AcceptsFocusFromKeyboard() is False
         assert not frame.video_panel.IsShown()
 
-        # Verify clean Tab focusable controls on root_panel (only search_ctrl, search_btn, results_list)
+        # Verify clean Tab focusable controls on root_panel
         focusable = [w for w in frame.root_panel.GetChildren() if w.AcceptsFocusFromKeyboard()]
-        assert focusable == [frame.search_ctrl, frame.search_btn, frame.results_list]
+        assert focusable == [frame.search_ctrl, frame.search_type_choice, frame.search_btn, frame.results_list]
+
+        # Test history Back navigation
+        v1 = [VideoItem("v1", "First", "https://youtube.com/watch?v=dQw4w9WgXcQ")]
+        v2 = [VideoItem("v2", "Second", "https://youtube.com/watch?v=jNQXAC9IVRw")]
+        frame._set_results(v1, announce=False)
+        frame._set_results(v2, announce=False)
+        assert len(frame._history) == 1
+        frame._go_back()
+        assert frame.results[0].video_id == "v1"
+
+        # Test _entry_to_item marks playlist?list= as playlist
+        pl_item = frame.yt._entry_to_item({"id": "PL123", "title": "My PL", "url": "https://www.youtube.com/playlist?list=PL123"})
+        assert pl_item is not None and pl_item.item_type == "playlist"
 
         dm = DownloadManager(frame.yt)
         assert "No active" in dm.get_active_summary() or dm.get_active_summary()
@@ -184,10 +214,12 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         assert acc_dlg.sync_btn.IsShown() is False
         acc_dlg.Destroy()
 
+        upd_res = AppUpdateResult("1.0.0", "1.1.0", "stable", True, "https://example.com", "", "Notes")
         for dlg in (
             SettingsDialog(frame, cfg),
             GuideDialog(frame),
-            UserGuideDialog(frame),
+            AppUpdateDialog(frame, upd_res),
+            BatchSelectDownloadDialog(frame, frame.yt, dm, "Test", items=v1),
             HotkeyCaptureDialog(frame, "Test", "Space"),
             DownloadsDialog(frame, dm, cfg),
         ):

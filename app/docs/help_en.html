@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>User Guide — YouTube Client</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #111; background: #fff; }
+    h1, h2 { color: #0b3d91; }
+    table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+    th, td { border: 1px solid #999; padding: 8px; text-align: left; }
+    th { background: #eef3fb; }
+    code { background: #f3f3f3; padding: 2px 5px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <h1>User Guide — YouTube Client</h1>
+  <p>Accessible portable YouTube client built for screen readers (NVDA, JAWS, Narrator).</p>
+
+  <h2>1. Main Window & Navigation</h2>
+  <ul>
+    <li>Press <code>Tab</code> to cycle cleanly between: <strong>Search input</strong> → <strong>Search type</strong> (Videos / Channels / Playlists) → <strong>Search button</strong> → <strong>Results list</strong>.</li>
+    <li>Press <code>Alt</code> to open the top menu bar (File, View, Account, Playback, Help).</li>
+    <li>Press <code>Applications</code> or <code>Shift+F10</code> on any item to open the grouped Context Menu.</li>
+    <li>Press <code>Backspace</code> on the results list to go back to the previous list (e.g., from playlist videos back to channel playlists or subscriptions).</li>
+  </ul>
+
+  <h2>2. Search: Videos, Channels, and Playlists</h2>
+  <ul>
+    <li>Select what to search in the dropdown next to the search box: <strong>Videos</strong>, <strong>Channels</strong>, or <strong>Playlists</strong>.</li>
+    <li>You can also paste any YouTube video, channel, or playlist URL into the search box and press <code>Enter</code>.</li>
+  </ul>
+
+  <h2>3. Playback Controls, Repeat & Shuffle</h2>
+  <table>
+    <thead><tr><th>Default Shortcut</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td><code>Enter</code></td><td>Play in default mode (Audio Only by default) or open selected channel / playlist</td></tr>
+      <tr><td><code>Shift+Enter</code></td><td>Play selected item as Video</td></tr>
+      <tr><td><code>Ctrl+Enter</code></td><td>Play Audio Only</td></tr>
+      <tr><td><code>Space</code></td><td>Play / Pause (works ONLY while media is active; does nothing after <code>Esc</code>)</td></tr>
+      <tr><td><code>Esc</code></td><td>Stop playback completely and unload stream</td></tr>
+      <tr><td><code>Left / Right</code></td><td>Seek backward / forward (10s default)</td></tr>
+      <tr><td><code>Ctrl+Left / Right</code></td><td>Fast seek (60s default)</td></tr>
+      <tr><td><code>[</code> / <code>]</code></td><td>Decrease / Increase playback speed</td></tr>
+      <tr><td><code>Ctrl+Up / Down</code></td><td>Volume up / down</td></tr>
+      <tr><td><code>M</code></td><td>Mute / Unmute</td></tr>
+      <tr><td><code>Backspace</code></td><td>Go back to previous list</td></tr>
+    </tbody>
+  </table>
+  <p>In <strong>Settings → Playback & Engine</strong>, you can configure <strong>Repeat mode</strong> (Off, Repeat current video, Repeat list) and <strong>Shuffle</strong> (random playback order).</p>
+
+  <h2>4. Details, Comments, Channels & Playlists</h2>
+  <table>
+    <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+    <tbody>
+      <tr><td><code>I</code></td><td>View video description & chapters</td></tr>
+      <tr><td><code>C</code></td><td>View video comments</td></tr>
+      <tr><td><code>Ctrl+H</code></td><td>Open videos of selected channel</td></tr>
+      <tr><td><code>Ctrl+P</code></td><td>Open playlists of selected channel</td></tr>
+      <tr><td><code>Ctrl+B</code></td><td>Subscribe / Unsubscribe (on your Google account when signed in, or locally)</td></tr>
+      <tr><td><code>Ctrl+L</code> / <code>Ctrl+Shift+L</code></td><td>Like / Dislike video (requires Google sign-in)</td></tr>
+      <tr><td><code>Ctrl+Shift+C</code> / <code>Ctrl+O</code></td><td>Copy link / Open in browser</td></tr>
+    </tbody>
+  </table>
+
+  <h2>5. Downloading Audio (MP3), Video & Selective Checkboxes</h2>
+  <ul>
+    <li><code>Ctrl+D</code> — download audio (MP3 by default; bitrate 64–320 kbps configurable in <strong>Settings → Downloads</strong>).</li>
+    <li><code>Ctrl+Shift+D</code> — download video (MP4/MKV/WebM and max resolution configurable in <strong>Settings → Downloads</strong>).</li>
+    <li><strong>Download → Select items (with checkboxes)...</strong> opens a checkbox list where you can mark specific videos or playlists with <code>Space</code> and download only the checked ones as MP3 or Video.</li>
+    <li>On any channel or playlist, the <strong>Download</strong> submenu lets you download the whole channel or playlist at once.</li>
+    <li><code>F6</code> — announces active download progress (title, %, downloaded MB, remaining MB, ETA).</li>
+    <li><code>Ctrl+J</code> — opens Download Manager (with Open Folder and Stop Selected Download buttons).</li>
+  </ul>
+
+  <h2>6. Google Account & Subscriptions</h2>
+  <ul>
+    <li><code>Ctrl+S</code> (or <strong>View → My Subscriptions</strong>) opens your subscribed channels list.</li>
+    <li><strong>Account → Account and Subscriptions Import...</strong>:
+      <ul>
+        <li><strong>Sign in with Google:</strong> opens a browser sign-in window (no API keys required). Enables syncing subscriptions, playlists, liked videos, Likes/Dislikes, and subscribing/unsubscribing.</li>
+        <li><strong>Connect from Browser:</strong> imports an existing login from Firefox.</li>
+        <li><strong>Import Subscriptions File:</strong> imports <code>subscriptions.csv</code> (Google Takeout), <code>.json</code>, or <code>.opml</code> without logging in.</li>
+      </ul>
+    </li>
+  </ul>
+
+  <h2>7. Settings, Updates & Localization</h2>
+  <ul>
+    <li><code>Ctrl+,</code> — opens Settings (Language: System, Russian, English, Turkish, Azerbaijani; Downloads; Playback & Engine; Updates; Hotkeys).</li>
+    <li><strong>Help → Check App Updates...</strong> checks for new releases and opens a dialog with localized "What's new" notes.</li>
+    <li><strong>Help → Check yt-dlp Updates...</strong> checks and updates the <code>yt-dlp</code> engine (Release or Beta channel + optional auto-update on startup in Settings).</li>
+  </ul>
+</body>
+</html>

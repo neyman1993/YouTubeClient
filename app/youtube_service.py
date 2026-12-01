@@ -6,6 +6,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import quote_plus
 
 import yt_dlp
 
@@ -174,9 +175,9 @@ class YouTubeService:
 
         ie_key = str(entry.get("ie_key") or "").lower()
         entry_type = str(entry.get("_type") or "")
-        if "playlist" in ie_key or entry_type == "playlist":
+        if "playlist?list=" in raw_url or "playlist" in ie_key or entry_type == "playlist":
             item_type = "playlist"
-        elif "channel" in ie_key or "/@" in raw_url or "/channel/" in raw_url:
+        elif "channel" in ie_key or (("/@" in raw_url or "/channel/" in raw_url) and "watch?v=" not in raw_url):
             item_type = "channel"
         else:
             item_type = "video"
@@ -195,7 +196,7 @@ class YouTubeService:
             item_type=item_type,
         )
 
-    def search(self, query: str, limit: int | None = None) -> list[VideoItem]:
+    def search(self, query: str, limit: int | None = None, search_type: str = "video") -> list[VideoItem]:
         limit = limit or int(self.config.get("search_limit", default=25) or 25)
         q = query.strip()
         if not q:
@@ -203,6 +204,28 @@ class YouTubeService:
 
         if re.match(r"^https?://", q, re.IGNORECASE):
             return self.fetch_url_items(q, limit=limit)
+
+        if search_type == "channel":
+            items = self.fetch_url_items(
+                f"https://www.youtube.com/results?search_query={quote_plus(q)}&sp=EgIQAg%3D%3D",
+                limit=limit,
+            )
+            for it in items:
+                it.item_type = "channel"
+                if not it.channel:
+                    it.channel = it.title
+                if not it.channel_url:
+                    it.channel_url = it.url
+            return items
+
+        if search_type == "playlist":
+            items = self.fetch_url_items(
+                f"https://www.youtube.com/results?search_query={quote_plus(q)}&sp=EgIQAw%3D%3D",
+                limit=limit,
+            )
+            for it in items:
+                it.item_type = "playlist"
+            return items
 
         opts = self._build_base_opts()
         opts["extract_flat"] = "in_playlist"
@@ -256,9 +279,22 @@ class YouTubeService:
         url = channel_url_or_id.strip()
         if url.startswith("UC") and "://" not in url:
             url = f"https://www.youtube.com/channel/{url}/videos"
-        elif "youtube.com/" in url and not url.rstrip("/").endswith(("/videos", "/shorts", "/streams")):
+        elif "youtube.com/" in url and not url.rstrip("/").endswith(("/videos", "/shorts", "/streams", "/playlists")):
             url = url.rstrip("/") + "/videos"
         return self.fetch_url_items(url, limit=limit)
+
+    def fetch_channel_playlists(self, channel_url_or_id: str, limit: int = 40) -> list[VideoItem]:
+        url = channel_url_or_id.strip()
+        if url.startswith("UC") and "://" not in url:
+            url = f"https://www.youtube.com/channel/{url}/playlists"
+        elif "youtube.com/" in url:
+            base = re.sub(r"/(videos|shorts|streams|playlists)/?$", "", url.rstrip("/"))
+            url = base + "/playlists"
+        items = self.fetch_url_items(url, limit=limit)
+        for it in items:
+            if "playlist?list=" in it.url or not it.duration_str:
+                it.item_type = "playlist"
+        return items
 
     def get_video_details(self, url: str) -> VideoDetails:
         opts = self._build_base_opts()

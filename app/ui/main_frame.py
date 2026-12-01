@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import random
 import threading
 import webbrowser
 from typing import Callable
@@ -11,11 +12,19 @@ from app.accessibility import speaker
 from app.app_updater import check_app_updates
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
-from app.hotkeys import HotkeyManager, TEXT_SAFE_PASS_KEYS, format_shortcut_display, key_event_to_shortcut
+from app.hotkeys import (
+    HotkeyManager,
+    TEXT_SAFE_PASS_KEYS,
+    format_shortcut_display,
+    key_event_to_shortcut,
+)
 from app.i18n import _, i18n
+from app.paths import DOCS_DIR
 from app.player import MpvPlayer
-from app.ui.account_dialog import AccountDialog, GuideDialog, UserGuideDialog
+from app.ui.account_dialog import AccountDialog, GuideDialog
 from app.ui.details_dialogs import (
+    AppUpdateDialog,
+    BatchSelectDownloadDialog,
     CommentsDialog,
     DescriptionDialog,
     DownloadManager,
@@ -24,9 +33,15 @@ from app.ui.details_dialogs import (
     format_bytes,
 )
 from app.ui.settings_dialog import SettingsDialog
-from app.version import APP_VERSION, GITHUB_REPO
+from app.version import APP_VERSION
 from app.youtube_service import VideoItem, YouTubeService, format_duration
 from app.ytdlp_updater import check_for_updates, install_update
+
+SEARCH_TYPE_CHOICES = [
+    ("video", "main.search_type.video"),
+    ("channel", "main.search_type.channel"),
+    ("playlist", "main.search_type.playlist"),
+]
 
 
 class NoFocusVideoSurface(wx.Window):
@@ -43,7 +58,7 @@ class MainFrame(wx.Frame):
     """Accessible, keyboard-first main window for the portable YouTube client."""
 
     def __init__(self, config: ConfigManager) -> None:
-        super().__init__(None, title=_("app.title"), size=(940, 640))
+        super().__init__(None, title=_("app.title"), size=(960, 640))
         self.config = config
         speaker.enabled = bool(self.config.get("speech_announcements", default=True))
 
@@ -53,6 +68,10 @@ class MainFrame(wx.Frame):
         self.download_manager = DownloadManager(self.yt, on_update=self._on_download_update)
 
         self.results: list[VideoItem] = []
+        self._history: list[tuple[list[VideoItem], int]] = []
+        self._current_item: VideoItem | None = None
+        self._current_audio_only: bool = True
+        self._played_ids: set[str] = set()
 
         self._build_ui()
         self._build_menubar()
@@ -84,23 +103,32 @@ class MainFrame(wx.Frame):
             self._silent_startup_update_check()
 
     # ------------------------------------------------------------------
-    # UI Construction (Clean Tab Order: Search -> Search Button -> Results)
+    # UI Construction (Clean Tab Order: Search -> Type -> Button -> Results)
     # ------------------------------------------------------------------
 
     def _build_ui(self) -> None:
         self.root_panel = wx.Panel(self)
         vbox = wx.BoxSizer(wx.VERTICAL)
 
-        # Top Search Row (only Search input + Search button)
+        # Top Search Row: Search input + Search type + Search button
         search_row = wx.BoxSizer(wx.HORIZONTAL)
         self.search_lbl = wx.StaticText(self.root_panel, label=_("main.search_label"))
         self.search_ctrl = wx.TextCtrl(self.root_panel, style=wx.TE_PROCESS_ENTER)
         self.search_ctrl.SetHint(_("main.search_placeholder"))
         self.search_ctrl.SetName(_("main.search_label"))
+
+        self.search_type_choice = wx.Choice(
+            self.root_panel,
+            choices=[_(k) for _code, k in SEARCH_TYPE_CHOICES],
+        )
+        self.search_type_choice.SetSelection(0)
+        self.search_type_choice.SetName(_("main.search_type_label"))
+
         self.search_btn = wx.Button(self.root_panel, label=_("main.search_btn"))
 
         search_row.Add(self.search_lbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         search_row.Add(self.search_ctrl, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        search_row.Add(self.search_type_choice, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         search_row.Add(self.search_btn, 0)
         vbox.Add(search_row, 0, wx.ALL | wx.EXPAND, 8)
 
@@ -169,8 +197,9 @@ class MainFrame(wx.Frame):
 
         # View
         m_view = wx.Menu()
-        self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.subscriptions"), "load_subscriptions"), self._load_subscriptions_feed)
-        self._add_menu_item(m_view, _("menu.view.channels"), self._show_subscribed_channels)
+        self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.back"), "go_back"), self._go_back)
+        m_view.AppendSeparator()
+        self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.channels"), "load_subscriptions"), self._show_subscribed_channels)
         self._add_menu_item(m_view, _("menu.view.playlists"), self._show_google_playlists)
         self._add_menu_item(m_view, _("menu.view.liked"), self._show_google_liked)
         m_view.AppendSeparator()
@@ -246,17 +275,18 @@ class MainFrame(wx.Frame):
         focused = self.FindFocus()
         in_text_input = isinstance(focused, (wx.TextCtrl, wx.SpinCtrl, wx.ComboBox))
 
-        # Inside search box, Return triggers search cleanly
         if focused is self.search_ctrl and shortcut == "Return":
             self._start_search()
             return
 
-        # If Search button has focus, Return/Space activates it
         if focused is self.search_btn and shortcut in ("Return", "Space"):
             event.Skip()
             return
 
-        # If typing inside a text input, let normal text/cursor keys pass through
+        if isinstance(focused, wx.Choice) and shortcut in ("Return", "Space", "Up", "Down", "Left", "Right"):
+            event.Skip()
+            return
+
         if in_text_input and shortcut in TEXT_SAFE_PASS_KEYS:
             event.Skip()
             return
@@ -266,7 +296,6 @@ class MainFrame(wx.Frame):
             event.Skip()
             return
 
-        # Special rule: Space (toggle_pause) MUST do nothing when stopped/idle!
         if action == "toggle_pause":
             if not self.player.has_media():
                 return
@@ -299,6 +328,7 @@ class MainFrame(wx.Frame):
             "speed_down": lambda: self._action_speed(-1),
             "speed_up": lambda: self._action_speed(1),
             "speed_reset": self._action_speed_reset,
+            "go_back": self._go_back,
             "download_audio": lambda: self._download_selected("audio"),
             "download_video": lambda: self._download_selected("video"),
             "announce_downloads": self._announce_downloads,
@@ -308,11 +338,12 @@ class MainFrame(wx.Frame):
             "like_video": lambda: self._rate_selected("like"),
             "dislike_video": lambda: self._rate_selected("dislike"),
             "open_channel": self._open_selected_channel,
+            "open_channel_playlists": self._open_selected_channel_playlists,
             "subscribe_local": self._toggle_subscribe_selected,
             "copy_url": self._copy_selected_url,
             "open_in_browser": self._open_selected_in_browser,
             "focus_search": self._focus_search,
-            "load_subscriptions": self._load_subscriptions_feed,
+            "load_subscriptions": self._show_subscribed_channels,
             "open_settings": self._open_settings,
             "open_user_guide": self._open_user_guide_dialog,
         }
@@ -325,7 +356,7 @@ class MainFrame(wx.Frame):
         self.search_ctrl.SelectAll()
 
     # ------------------------------------------------------------------
-    # Results List Helpers & Context Menu
+    # Results List, Navigation History & Grouped Context Menu
     # ------------------------------------------------------------------
 
     def _get_selected_item(self) -> VideoItem | None:
@@ -334,7 +365,19 @@ class MainFrame(wx.Frame):
             return self.results[idx]
         return None
 
-    def _set_results(self, items: list[VideoItem], announce: bool = True) -> None:
+    def _set_results(
+        self,
+        items: list[VideoItem],
+        announce: bool = True,
+        push_history: bool = True,
+        select_idx: int = 0,
+    ) -> None:
+        if push_history and self.results:
+            prev_sel = max(0, self.results_list.GetFirstSelected())
+            self._history.append((list(self.results), prev_sel))
+            if len(self._history) > 25:
+                self._history.pop(0)
+
         self.results = items
         self.results_list.DeleteAllItems()
         for idx, item in enumerate(items):
@@ -345,11 +388,19 @@ class MainFrame(wx.Frame):
         msg = _("main.status.found", count=len(items))
         self.SetStatusText(msg)
         if items:
-            self.results_list.Select(0)
-            self.results_list.Focus(0)
+            target_sel = max(0, min(select_idx, len(items) - 1))
+            self.results_list.Select(target_sel)
+            self.results_list.Focus(target_sel)
             self.results_list.SetFocus()
         if announce:
             speaker.say(msg)
+
+    def _go_back(self) -> None:
+        if not self._history:
+            speaker.say(_("msg.no_history"))
+            return
+        prev_items, prev_sel = self._history.pop()
+        self._set_results(prev_items, announce=True, push_history=False, select_idx=prev_sel)
 
     def _on_results_context_menu(self, event: wx.ContextMenuEvent) -> None:
         pos = event.GetPosition()
@@ -371,49 +422,76 @@ class MainFrame(wx.Frame):
         vq = str(dl_cfg.get("video_quality") or "1080")
         vq_lbl = _("settings.dl_quality_best") if vq == "best" else f"{vq}p"
 
+        signed_in = self.auth.is_google_signed_in()
+        sub_lbl = (
+            _("ctx.unsubscribe") if signed_in else _("ctx.unsubscribe_local")
+        ) if self.auth.is_subscribed(item.channel_id) else (
+            _("ctx.subscribe") if signed_in else _("ctx.subscribe_local")
+        )
+
         if item.item_type == "channel":
             self._add_menu_item(menu, _("ctx.open_channel"), self._open_selected_channel)
+            self._add_menu_item(menu, _("ctx.open_channel_playlists"), self._open_selected_channel_playlists)
             if item.channel_id:
-                sub_lbl = _("ctx.unsubscribe_local") if self.auth.is_subscribed(item.channel_id) else _("ctx.subscribe_local")
                 self._add_menu_item(menu, sub_lbl, self._toggle_subscribe_selected)
-            menu.AppendSeparator()
-            self._add_menu_item(menu, _("ctx.download_channel_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
-            self._add_menu_item(menu, _("ctx.download_channel_video", quality=vq_lbl), lambda: self._download_selected("video"))
-            menu.AppendSeparator()
-            self._add_menu_item(menu, _("ctx.copy_url"), self._copy_selected_url)
-            self._add_menu_item(menu, _("ctx.open_browser"), self._open_selected_in_browser)
+
+            dl_sub = wx.Menu()
+            self._add_menu_item(dl_sub, _("ctx.download_channel_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
+            self._add_menu_item(dl_sub, _("ctx.download_channel_video", quality=vq_lbl), lambda: self._download_selected("video"))
+            self._add_menu_item(dl_sub, _("ctx.select_for_download"), lambda: self._open_batch_select_for_item(item, is_channel_playlists=False))
+            self._add_menu_item(dl_sub, _("ctx.select_playlists_for_download"), lambda: self._open_batch_select_for_item(item, is_channel_playlists=True))
+            menu.AppendSubMenu(dl_sub, _("ctx.group_download"))
+
+            link_sub = wx.Menu()
+            self._add_menu_item(link_sub, _("ctx.copy_url"), self._copy_selected_url)
+            self._add_menu_item(link_sub, _("ctx.open_browser"), self._open_selected_in_browser)
+            menu.AppendSubMenu(link_sub, _("ctx.group_link"))
+
         elif item.item_type == "playlist":
             self._add_menu_item(menu, _("ctx.open_playlist"), lambda: self._play_selected(audio_only=None))
-            menu.AppendSeparator()
-            self._add_menu_item(menu, _("ctx.download_playlist_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
-            self._add_menu_item(menu, _("ctx.download_playlist_video", quality=vq_lbl), lambda: self._download_selected("video"))
-            menu.AppendSeparator()
-            self._add_menu_item(menu, _("ctx.copy_url"), self._copy_selected_url)
-            self._add_menu_item(menu, _("ctx.open_browser"), self._open_selected_in_browser)
+
+            dl_sub = wx.Menu()
+            self._add_menu_item(dl_sub, _("ctx.download_playlist_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
+            self._add_menu_item(dl_sub, _("ctx.download_playlist_video", quality=vq_lbl), lambda: self._download_selected("video"))
+            self._add_menu_item(dl_sub, _("ctx.select_for_download"), lambda: self._open_batch_select_for_item(item))
+            menu.AppendSubMenu(dl_sub, _("ctx.group_download"))
+
+            link_sub = wx.Menu()
+            self._add_menu_item(link_sub, _("ctx.copy_url"), self._copy_selected_url)
+            self._add_menu_item(link_sub, _("ctx.open_browser"), self._open_selected_in_browser)
+            menu.AppendSubMenu(link_sub, _("ctx.group_link"))
+
         else:
             self._add_menu_item(menu, _("ctx.play_audio"), lambda: self._play_selected(audio_only=True))
             self._add_menu_item(menu, _("ctx.play_video"), lambda: self._play_selected(audio_only=False))
             menu.AppendSeparator()
 
-            if item.channel_url or item.channel_id:
-                self._add_menu_item(menu, _("ctx.open_channel"), self._open_selected_channel)
-            if item.channel_id:
-                sub_lbl = _("ctx.unsubscribe_local") if self.auth.is_subscribed(item.channel_id) else _("ctx.subscribe_local")
-                self._add_menu_item(menu, sub_lbl, self._toggle_subscribe_selected)
-
-            menu.AppendSeparator()
             self._add_menu_item(menu, _("ctx.view_description"), self._view_description)
             self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
-            menu.AppendSeparator()
-            self._add_menu_item(menu, _("ctx.like"), lambda: self._rate_selected("like"))
-            self._add_menu_item(menu, _("ctx.dislike"), lambda: self._rate_selected("dislike"))
-            self._add_menu_item(menu, _("ctx.remove_rating"), lambda: self._rate_selected("none"))
-            menu.AppendSeparator()
-            self._add_menu_item(menu, _("ctx.download_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
-            self._add_menu_item(menu, _("ctx.download_video", quality=vq_lbl), lambda: self._download_selected("video"))
-            menu.AppendSeparator()
-            self._add_menu_item(menu, _("ctx.copy_url"), self._copy_selected_url)
-            self._add_menu_item(menu, _("ctx.open_browser"), self._open_selected_in_browser)
+
+            if item.channel_url or item.channel_id:
+                ch_sub = wx.Menu()
+                self._add_menu_item(ch_sub, _("ctx.open_channel"), self._open_selected_channel)
+                self._add_menu_item(ch_sub, _("ctx.open_channel_playlists"), self._open_selected_channel_playlists)
+                if item.channel_id:
+                    self._add_menu_item(ch_sub, sub_lbl, self._toggle_subscribe_selected)
+                menu.AppendSubMenu(ch_sub, _("ctx.group_channel"))
+
+            rate_sub = wx.Menu()
+            self._add_menu_item(rate_sub, _("ctx.like"), lambda: self._rate_selected("like"))
+            self._add_menu_item(rate_sub, _("ctx.dislike"), lambda: self._rate_selected("dislike"))
+            menu.AppendSubMenu(rate_sub, _("ctx.group_rating"))
+
+            dl_sub = wx.Menu()
+            self._add_menu_item(dl_sub, _("ctx.download_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
+            self._add_menu_item(dl_sub, _("ctx.download_video", quality=vq_lbl), lambda: self._download_selected("video"))
+            self._add_menu_item(dl_sub, _("ctx.select_list_for_download"), self._open_batch_select_current_list)
+            menu.AppendSubMenu(dl_sub, _("ctx.group_download"))
+
+            link_sub = wx.Menu()
+            self._add_menu_item(link_sub, _("ctx.copy_url"), self._copy_selected_url)
+            self._add_menu_item(link_sub, _("ctx.open_browser"), self._open_selected_in_browser)
+            menu.AppendSubMenu(link_sub, _("ctx.group_link"))
 
         self.PopupMenu(menu)
         menu.Destroy()
@@ -426,13 +504,16 @@ class MainFrame(wx.Frame):
         query = self.search_ctrl.GetValue().strip()
         if not query:
             return
+        idx = self.search_type_choice.GetSelection()
+        search_type = SEARCH_TYPE_CHOICES[idx][0] if 0 <= idx < len(SEARCH_TYPE_CHOICES) else "video"
+
         msg = _("main.status.searching", query=query)
         self.SetStatusText(msg)
         speaker.say(msg)
 
         def _worker() -> None:
             try:
-                items = self.yt.search(query)
+                items = self.yt.search(query, search_type=search_type)
                 wx.CallAfter(self._set_results, items, True)
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
@@ -447,30 +528,10 @@ class MainFrame(wx.Frame):
                     self.search_ctrl.SetValue(url)
                     self._start_search()
 
-    def _load_subscriptions_feed(self) -> None:
-        if not self.auth.get_subscriptions() and not self.auth.is_google_signed_in():
-            speaker.say(_("msg.no_subs"))
-            wx.MessageBox(_("msg.no_subs"), _("app.title"), wx.OK | wx.ICON_INFORMATION, self)
-            self._open_account_dialog()
-            return
-
-        self.SetStatusText(_("main.status.loading_subs"))
-        speaker.say(_("main.status.loading_subs"))
-
-        def _worker() -> None:
-            try:
-                if not self.auth.get_subscriptions() and self.auth.is_google_signed_in():
-                    self.auth.sync_google_subscriptions()
-                items = self.auth.fetch_subscriptions_feed(max_per_channel=5)
-                wx.CallAfter(self._set_results, items, True)
-            except Exception as exc:
-                wx.CallAfter(self._report_error, str(exc))
-
-        threading.Thread(target=_worker, daemon=True).start()
-
     def _show_subscribed_channels(self) -> None:
         if self.auth.is_google_signed_in():
             self.SetStatusText(_("main.status.loading_subs"))
+            speaker.say(_("main.status.loading_subs"))
 
             def _worker() -> None:
                 try:
@@ -556,21 +617,48 @@ class MainFrame(wx.Frame):
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _open_selected_channel_playlists(self) -> None:
+        item = self._get_selected_item()
+        if not item:
+            speaker.say(_("msg.select_item"))
+            return
+        target = item.channel_url or item.channel_id
+        if not target:
+            return
+        msg = _("main.status.loading_channel", channel=item.channel or target)
+        self.SetStatusText(msg)
+        speaker.say(msg)
+
+        def _worker() -> None:
+            try:
+                items = self.yt.fetch_channel_playlists(target)
+                wx.CallAfter(self._set_results, items, True)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _toggle_subscribe_selected(self) -> None:
         item = self._get_selected_item()
         if not item or not item.channel_id:
             return
-        if self.auth.is_subscribed(item.channel_id):
-            self.auth.remove_subscription(item.channel_id)
-            msg = _("msg.unsubscribed", channel=item.channel or item.channel_id)
-        else:
-            self.auth.add_subscription(item.channel_id, item.channel or item.channel_id, item.channel_url, source="local")
-            msg = _("msg.subscribed", channel=item.channel or item.channel_id)
-        self.SetStatusText(msg)
-        speaker.say(msg)
+
+        def _worker() -> None:
+            try:
+                if self.auth.is_subscribed(item.channel_id):
+                    self.auth.remove_subscription(item.channel_id)
+                    msg = _("msg.unsubscribed", channel=item.channel or item.channel_id)
+                else:
+                    self.auth.add_subscription(item.channel_id, item.channel or item.channel_id, item.channel_url, source="local")
+                    msg = _("msg.subscribed", channel=item.channel or item.channel_id)
+                wx.CallAfter(self._announce_status, msg)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     # ------------------------------------------------------------------
-    # Playback Actions
+    # Playback Actions + Repeat & Shuffle
     # ------------------------------------------------------------------
 
     def _play_selected(self, audio_only: bool | None = None) -> None:
@@ -591,10 +679,17 @@ class MainFrame(wx.Frame):
             ).start()
             return
 
+        self._played_ids = {item.video_id} if item.video_id else set()
+        self._play_video_item(item, audio_only=audio_only)
+
+    def _play_video_item(self, item: VideoItem, audio_only: bool | None = None) -> None:
         if audio_only is None:
             use_audio_only = bool(self.config.get("playback", "audio_only_default", default=True))
         else:
             use_audio_only = audio_only
+
+        self._current_item = item
+        self._current_audio_only = use_audio_only
 
         load_msg = _("main.player.loading", title=item.title)
         self.now_playing_lbl.SetLabel(load_msg)
@@ -655,6 +750,7 @@ class MainFrame(wx.Frame):
         speaker.say(msg)
 
     def _action_stop(self) -> None:
+        self._current_item = None
         self.player.stop()
         self._apply_video_panel_visibility()
         self.now_playing_lbl.SetLabel(_("main.player.idle"))
@@ -700,10 +796,59 @@ class MainFrame(wx.Frame):
     def _sync_player_ui(self, state: str) -> None:
         if not self:
             return
+        if state == "eof":
+            self._handle_playback_eof()
+            return
         if state == "idle" and not self.player.has_media():
             self._apply_video_panel_visibility()
             self.now_playing_lbl.SetLabel(_("main.player.idle"))
             self.time_lbl.SetLabel("0:00 / 0:00")
+
+    def _handle_playback_eof(self) -> None:
+        repeat_mode = str(self.config.get("playback", "repeat_mode", default="off") or "off")
+        shuffle = bool(self.config.get("playback", "shuffle", default=False))
+
+        if repeat_mode == "one" and self._current_item is not None:
+            self._play_video_item(self._current_item, audio_only=self._current_audio_only)
+            return
+
+        videos = [(i, it) for i, it in enumerate(self.results) if it.item_type == "video"]
+        if not videos or (repeat_mode == "off" and not shuffle):
+            self._apply_video_panel_visibility()
+            self.now_playing_lbl.SetLabel(_("main.player.idle"))
+            self.time_lbl.SetLabel("0:00 / 0:00")
+            return
+
+        if shuffle:
+            unplayed = [(i, it) for i, it in videos if it.video_id not in self._played_ids]
+            if not unplayed:
+                if repeat_mode == "all":
+                    self._played_ids.clear()
+                    unplayed = videos
+                else:
+                    self._apply_video_panel_visibility()
+                    self.now_playing_lbl.SetLabel(_("main.player.idle"))
+                    self.time_lbl.SetLabel("0:00 / 0:00")
+                    return
+            next_idx, next_item = random.choice(unplayed)
+        else:
+            cur_pos = next((pos for pos, (_i, it) in enumerate(videos) if self._current_item and it.video_id == self._current_item.video_id), -1)
+            nxt_pos = cur_pos + 1
+            if nxt_pos >= len(videos):
+                if repeat_mode == "all":
+                    nxt_pos = 0
+                else:
+                    self._apply_video_panel_visibility()
+                    self.now_playing_lbl.SetLabel(_("main.player.idle"))
+                    self.time_lbl.SetLabel("0:00 / 0:00")
+                    return
+            next_idx, next_item = videos[nxt_pos]
+
+        if next_item.video_id:
+            self._played_ids.add(next_item.video_id)
+        self.results_list.Select(next_idx)
+        self.results_list.Focus(next_idx)
+        self._play_video_item(next_item, audio_only=self._current_audio_only)
 
     def _on_ui_timer(self, _event: wx.TimerEvent) -> None:
         if not self.player.has_media():
@@ -760,7 +905,7 @@ class MainFrame(wx.Frame):
         def _worker() -> None:
             try:
                 self.auth.rate_video(item.video_id, rating)
-                key = {"like": "msg.rated_like", "dislike": "msg.rated_dislike", "none": "msg.rated_none"}[rating]
+                key = {"like": "msg.rated_like", "dislike": "msg.rated_dislike"}[rating]
                 wx.CallAfter(self._announce_status, _(key, title=item.title))
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
@@ -784,14 +929,38 @@ class MainFrame(wx.Frame):
             target_url = item.url
             if item.item_type == "channel":
                 base = (item.channel_url or item.url).rstrip("/")
-                if not base.endswith(("/videos", "/shorts", "/streams")):
-                    target_url = base + "/videos"
-                else:
-                    target_url = base
+                target_url = base if base.endswith(("/videos", "/shorts", "/streams")) else base + "/videos"
             self.download_manager.start_download(item.title, target_url, mode, allow_playlist=True)
             return
 
         self.download_manager.start_download(item.title, item.url, mode, allow_playlist=False)
+
+    def _open_batch_select_for_item(self, item: VideoItem, is_channel_playlists: bool = False) -> None:
+        target = (item.channel_url or item.url) if item.item_type == "channel" else item.url
+        if item.item_type == "channel" and not is_channel_playlists:
+            base = target.rstrip("/")
+            target = base if base.endswith(("/videos", "/shorts", "/streams")) else base + "/videos"
+        with BatchSelectDownloadDialog(
+            self,
+            self.yt,
+            self.download_manager,
+            title=item.title,
+            fetch_url=target,
+            is_channel_playlists=is_channel_playlists,
+        ) as dlg:
+            dlg.ShowModal()
+
+    def _open_batch_select_current_list(self) -> None:
+        if not self.results:
+            return
+        with BatchSelectDownloadDialog(
+            self,
+            self.yt,
+            self.download_manager,
+            title=_("main.results_label"),
+            items=self.results,
+        ) as dlg:
+            dlg.ShowModal()
 
     def _on_download_update(self, task: DownloadTask, event_type: str) -> None:
         def _ui() -> None:
@@ -840,7 +1009,7 @@ class MainFrame(wx.Frame):
         webbrowser.open(item.url)
 
     # ------------------------------------------------------------------
-    # Dialogs & Settings
+    # Dialogs, HTML Help & Updates
     # ------------------------------------------------------------------
 
     def _open_account_dialog(self) -> None:
@@ -852,8 +1021,14 @@ class MainFrame(wx.Frame):
             dlg.ShowModal()
 
     def _open_user_guide_dialog(self) -> None:
-        with UserGuideDialog(self) as dlg:
-            dlg.ShowModal()
+        lang = i18n.active_language
+        path = DOCS_DIR / f"help_{lang}.html"
+        if not path.is_file():
+            path = DOCS_DIR / "help_en.html"
+        if path.is_file():
+            webbrowser.open(path.as_uri())
+        else:
+            wx.MessageBox(f"Help file not found: {path}", _("app.title"), wx.OK | wx.ICON_ERROR, self)
 
     def _open_downloads_dialog(self) -> None:
         with DownloadsDialog(self, self.download_manager, self.config) as dlg:
@@ -880,7 +1055,7 @@ class MainFrame(wx.Frame):
 
         ver, src = get_current_ytdlp_info()
         wx.MessageBox(
-            f"{_('app.title')} v{APP_VERSION}\nGitHub: https://github.com/{GITHUB_REPO}\nyt-dlp: {ver}\n{src}\nmpv + FFmpeg + QuickJS (Portable)",
+            f"{_('app.title')} v{APP_VERSION}\nyt-dlp: {ver}\n{src}\nmpv + FFmpeg + QuickJS (Portable)",
             _("menu.help.about"),
             wx.OK | wx.ICON_INFORMATION,
             self,
@@ -907,16 +1082,8 @@ class MainFrame(wx.Frame):
             wx.MessageBox(msg, _("settings.app_upd_box"), wx.OK | wx.ICON_ERROR, self)
             return
         if res.update_available:
-            confirm = wx.MessageBox(
-                _("settings.app_upd_confirm", latest=res.latest_version, current=res.current_version, notes=f"\n{res.notes}\n" if res.notes else ""),
-                _("settings.app_upd_box"),
-                wx.YES_NO | wx.ICON_QUESTION,
-                self,
-            )
-            if confirm == wx.YES:
-                target = res.download_url or res.release_url
-                if target:
-                    webbrowser.open(target)
+            with AppUpdateDialog(self, res) as dlg:
+                dlg.ShowModal()
         else:
             msg = _("settings.upd_up_to_date", version=res.current_version)
             self.SetStatusText(msg)

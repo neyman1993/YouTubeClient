@@ -48,14 +48,18 @@ class MpvPlayer:
 
         @self._mpv.event_callback("end-file")
         def _on_end_file(event) -> None:
-            # reason 0 = eof, 2 = stop, 4 = error
+            # reason 0 = eof, 2 = stop/replaced, 4 = error
             reason = getattr(getattr(event, "data", None), "reason", None)
-            # Only reset active if not immediately replaced by another loadfile
-            if reason in (0, 2, 4):
+            if reason == 0:
                 with self._lock:
-                    if reason != 2 or not self._active:
-                        self._active = False
-                        self._paused = False
+                    self._active = False
+                    self._paused = False
+                if self.on_state_change:
+                    self.on_state_change("eof")
+            elif reason == 4:
+                with self._lock:
+                    self._active = False
+                    self._paused = False
                 if self.on_state_change:
                     self.on_state_change("idle")
 

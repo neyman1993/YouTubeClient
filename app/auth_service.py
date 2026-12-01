@@ -94,12 +94,19 @@ class AuthAndSubscriptionsService:
             return False
         if not url:
             url = f"https://www.youtube.com/channel/{cid}"
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.subscribe_channel(cid, subscribe=True)
+            source = "google"
         is_new = cid not in self.channels
         self.channels[cid] = SubscribedChannel(cid, title.strip() or cid, url, source)
         self.save_subscriptions()
         return is_new
 
     def remove_subscription(self, channel_id: str) -> bool:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.subscribe_channel(channel_id, subscribe=False)
         if channel_id in self.channels:
             del self.channels[channel_id]
             self.save_subscriptions()
