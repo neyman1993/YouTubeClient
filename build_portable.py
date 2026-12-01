@@ -29,6 +29,8 @@ def main() -> None:
         "yt_dlp",
         "--collect-all",
         "googleapiclient",
+        "--collect-data",
+        "certifi",
         "--hidden-import",
         "mpv",
         str(ROOT / "main.py"),

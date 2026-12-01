@@ -379,29 +379,53 @@ class InnerTubeAuthClient:
             return ""
 
     def fetch_subscribed_channels(self) -> list[dict[str, str]]:
-        data = self._post("browse", {"browseId": "FEchannels"})
         channels: dict[str, dict[str, str]] = {}
-        for node in _iter_dicts(data):
-            if "channelRenderer" in node:
-                ch = node["channelRenderer"]
-                cid = str(ch.get("channelId") or "")
-                title = _runs_text(ch.get("title"))
-                if cid:
-                    channels[cid] = {
-                        "channel_id": cid,
-                        "title": title or cid,
-                        "url": f"https://www.youtube.com/channel/{cid}",
-                    }
-            elif "gridChannelRenderer" in node:
-                ch = node["gridChannelRenderer"]
-                cid = str(ch.get("channelId") or "")
-                title = _runs_text(ch.get("title"))
-                if cid:
-                    channels[cid] = {
-                        "channel_id": cid,
-                        "title": title or cid,
-                        "url": f"https://www.youtube.com/channel/{cid}",
-                    }
+
+        # 1. Try FEchannels browse endpoint
+        try:
+            data = self._post("browse", {"browseId": "FEchannels"})
+            for node in _iter_dicts(data):
+                for key in ("channelRenderer", "gridChannelRenderer"):
+                    if key in node:
+                        ch = node[key]
+                        cid = str(ch.get("channelId") or "")
+                        title = _runs_text(ch.get("title"))
+                        if cid:
+                            channels[cid] = {
+                                "channel_id": cid,
+                                "title": title or cid,
+                                "url": f"https://www.youtube.com/channel/{cid}",
+                            }
+        except Exception:
+            pass
+
+        # 2. Also inspect guide endpoint (always lists subscribed channels under UC...)
+        try:
+            gdata = self._post("guide", {})
+            for node in _iter_dicts(gdata):
+                if "guideSubscriptionsSectionRenderer" in node:
+                    sec = node["guideSubscriptionsSectionRenderer"]
+                    for sub_node in _iter_dicts(sec):
+                        ge = sub_node.get("guideEntryRenderer")
+                        if not isinstance(ge, dict):
+                            continue
+                        ep = (ge.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+                        cid = str(ep.get("browseId") or "")
+                        if cid.startswith("UC"):
+                            title = _runs_text(ge.get("formattedTitle")) or _runs_text(ge.get("title")) or str(
+                                (ge.get("accessibility") or {}).get("accessibilityData", {}).get("label") or cid
+                            )
+                            channels.setdefault(
+                                cid,
+                                {
+                                    "channel_id": cid,
+                                    "title": title.strip() or cid,
+                                    "url": f"https://www.youtube.com/channel/{cid}",
+                                },
+                            )
+        except Exception:
+            pass
+
         return list(channels.values())
 
     def fetch_subscriptions_feed(self, limit: int = 50) -> list[VideoItem]:
@@ -487,43 +511,75 @@ def _extract_videos_from_browse(data: dict[str, Any], limit: int = 50) -> list[V
     items: list[VideoItem] = []
     seen: set[str] = set()
     for node in _iter_dicts(data):
+        # Classic videoRenderer / gridVideoRenderer / playlistVideoRenderer
         vr = node.get("videoRenderer") or node.get("gridVideoRenderer") or node.get("playlistVideoRenderer")
-        if not isinstance(vr, dict):
-            continue
-        vid = str(vr.get("videoId") or "")
-        if not vid or vid in seen:
-            continue
-        seen.add(vid)
-        title = _runs_text(vr.get("title")) or vid
-        channel = _runs_text(vr.get("longBylineText")) or _runs_text(vr.get("shortBylineText")) or _runs_text(vr.get("ownerText"))
-        dur = _runs_text(vr.get("lengthText"))
-        pub = _runs_text(vr.get("publishedTimeText"))
+        if isinstance(vr, dict):
+            vid = str(vr.get("videoId") or "")
+            if not vid or vid in seen:
+                continue
+            seen.add(vid)
+            title = _runs_text(vr.get("title")) or vid
+            channel = _runs_text(vr.get("longBylineText")) or _runs_text(vr.get("shortBylineText")) or _runs_text(vr.get("ownerText"))
+            dur = _runs_text(vr.get("lengthText"))
+            pub = _runs_text(vr.get("publishedTimeText"))
 
-        # Extract channelId if present in byline browseEndpoint
-        cid = ""
-        for byline_key in ("longBylineText", "shortBylineText", "ownerText"):
-            bl = vr.get(byline_key) or {}
-            for run in bl.get("runs") or []:
-                ep = (run.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
-                if str(ep.get("browseId") or "").startswith("UC"):
-                    cid = str(ep["browseId"])
+            cid = ""
+            for byline_key in ("longBylineText", "shortBylineText", "ownerText"):
+                bl = vr.get(byline_key) or {}
+                for run in bl.get("runs") or []:
+                    ep = (run.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+                    if str(ep.get("browseId") or "").startswith("UC"):
+                        cid = str(ep["browseId"])
+                        break
+                if cid:
                     break
-            if cid:
+
+            items.append(
+                VideoItem(
+                    video_id=vid,
+                    title=title,
+                    url=f"https://www.youtube.com/watch?v={vid}",
+                    channel=channel,
+                    channel_id=cid,
+                    channel_url=f"https://www.youtube.com/channel/{cid}" if cid else "",
+                    duration_str=dur,
+                    published=pub,
+                    item_type="video",
+                )
+            )
+            if len(items) >= limit:
                 break
 
-        items.append(
-            VideoItem(
-                video_id=vid,
-                title=title,
-                url=f"https://www.youtube.com/watch?v={vid}",
-                channel=channel,
-                channel_id=cid,
-                channel_url=f"https://www.youtube.com/channel/{cid}" if cid else "",
-                duration_str=dur,
-                published=pub,
-                item_type="video",
+        # Newer YouTube lockupViewModel
+        lvm = node.get("lockupViewModel")
+        if isinstance(lvm, dict) and lvm.get("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO":
+            vid = str(lvm.get("contentId") or "")
+            if not vid or vid in seen:
+                continue
+            seen.add(vid)
+            meta = lvm.get("metadata", {}).get("lockupMetadataViewModel", {})
+            title = str((meta.get("title") or {}).get("content") or vid)
+            channel = ""
+            pub = ""
+            rows = (meta.get("metadata") or {}).get("contentMetadataViewModel", {}).get("metadataRows") or []
+            if rows:
+                parts0 = rows[0].get("metadataParts") or []
+                if parts0:
+                    channel = str((parts0[0].get("text") or {}).get("content") or "")
+                if len(rows) > 1:
+                    parts1 = rows[1].get("metadataParts") or []
+                    if parts1:
+                        pub = str((parts1[-1].get("text") or {}).get("content") or "")
+            items.append(
+                VideoItem(
+                    video_id=vid,
+                    title=title,
+                    url=f"https://www.youtube.com/watch?v={vid}",
+                    channel=channel,
+                    published=pub,
+                    item_type="video",
+                )
             )
-        )
-        if len(items) >= limit:
-            break
+            if len(items) >= limit:
+                break
     return items

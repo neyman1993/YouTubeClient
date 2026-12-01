@@ -376,7 +376,7 @@ class YouTubeService:
         folder.mkdir(parents=True, exist_ok=True)
 
         opts = self._build_base_opts()
-        opts["outtmpl"] = str(folder / "%(title).120B [%(id)s].%(ext)s")
+        opts["outtmpl"] = str(folder / "%(title).150B.%(ext)s")
         opts["noplaylist"] = True
 
         if mode == "audio":

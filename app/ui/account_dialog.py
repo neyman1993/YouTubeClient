@@ -99,12 +99,13 @@ class AccountDialog(wx.Dialog):
         google_box = wx.StaticBox(panel, label=_("account.google_box"))
         google_sizer = wx.StaticBoxSizer(google_box, wx.VERTICAL)
 
+        self._panel = panel
         self.google_status_lbl = wx.StaticText(panel, label="")
         google_sizer.Add(self.google_status_lbl, 0, wx.ALL, 6)
 
-        hint_lbl = wx.StaticText(panel, label=_("account.google_keyless_hint"))
-        hint_lbl.Wrap(600)
-        google_sizer.Add(hint_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        self.hint_lbl = wx.StaticText(panel, label=_("account.google_keyless_hint"))
+        self.hint_lbl.Wrap(600)
+        google_sizer.Add(self.hint_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         gbtn_row = wx.BoxSizer(wx.HORIZONTAL)
         self.signin_btn = wx.Button(panel, label=_("account.google_signin"))
@@ -115,14 +116,15 @@ class AccountDialog(wx.Dialog):
         gbtn_row.Add(self.signout_btn, 0)
         google_sizer.Add(gbtn_row, 0, wx.ALL, 6)
 
-        br_row = wx.BoxSizer(wx.HORIZONTAL)
-        br_row.Add(wx.StaticText(panel, label=_("account.grab_browser_label")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.grab_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.grab_browser_lbl = wx.StaticText(panel, label=_("account.grab_browser_label"))
         self.browser_choice = wx.Choice(panel, choices=[b.capitalize() for b in BROWSER_CHOICES])
         self.browser_choice.SetSelection(0)
         self.grab_browser_btn = wx.Button(panel, label=_("account.grab_browser_btn"))
-        br_row.Add(self.browser_choice, 0, wx.RIGHT, 8)
-        br_row.Add(self.grab_browser_btn, 0)
-        google_sizer.Add(br_row, 0, wx.ALL, 6)
+        self.grab_row.Add(self.grab_browser_lbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.grab_row.Add(self.browser_choice, 0, wx.RIGHT, 8)
+        self.grab_row.Add(self.grab_browser_btn, 0)
+        google_sizer.Add(self.grab_row, 0, wx.ALL, 6)
 
         main_vbox.Add(google_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
@@ -197,9 +199,17 @@ class AccountDialog(wx.Dialog):
         else:
             self.google_status_lbl.SetLabel(_("account.google_status_disconnected"))
 
+        self.hint_lbl.Show(not signed_in)
+        self.signin_btn.Show(not signed_in)
         self.signin_btn.Enable(not signed_in)
+        self.grab_browser_lbl.Show(not signed_in)
+        self.browser_choice.Show(not signed_in)
+        self.grab_browser_btn.Show(not signed_in)
         self.grab_browser_btn.Enable(not signed_in)
+
+        self.sync_btn.Show(signed_in)
         self.sync_btn.Enable(signed_in)
+        self.signout_btn.Show(signed_in)
         self.signout_btn.Enable(signed_in)
 
         self.use_cookies_cb.SetValue(bool(self.config.get("account", "use_cookies", default=False)))
@@ -207,6 +217,7 @@ class AccountDialog(wx.Dialog):
 
         subs_count = len(self.auth.get_subscriptions())
         self.local_count_lbl.SetLabel(_("account.local_count", count=subs_count))
+        self._panel.Layout()
 
     def _on_browser_signin(self, _event: wx.CommandEvent) -> None:
         self.signin_btn.Enable(False)

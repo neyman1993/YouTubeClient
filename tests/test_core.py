@@ -179,9 +179,13 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         assert format_bytes(10 * 1024 * 1024) == "10.0 MB"
 
         # Instantiate every dialog cleanly to catch runtime construction errors
+        acc_dlg = AccountDialog(frame, cfg, frame.auth)
+        assert acc_dlg.signin_btn.IsShown() is True
+        assert acc_dlg.sync_btn.IsShown() is False
+        acc_dlg.Destroy()
+
         for dlg in (
             SettingsDialog(frame, cfg),
-            AccountDialog(frame, cfg, frame.auth),
             GuideDialog(frame),
             UserGuideDialog(frame),
             HotkeyCaptureDialog(frame, "Test", "Space"),
