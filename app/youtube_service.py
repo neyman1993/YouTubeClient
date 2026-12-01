@@ -1,0 +1,458 @@
+from __future__ import annotations
+
+import os
+import re
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+import yt_dlp
+
+from app.config import ConfigManager
+from app.paths import BIN_DIR, find_binary
+
+
+@dataclass
+class VideoItem:
+    video_id: str
+    title: str
+    url: str
+    channel: str = ""
+    channel_id: str = ""
+    channel_url: str = ""
+    duration_str: str = ""
+    duration_sec: float = 0.0
+    published: str = ""
+    view_count: int | None = None
+    item_type: str = "video"  # video | playlist | channel
+
+
+@dataclass
+class CommentItem:
+    author: str
+    text: str
+    likes: str = "0"
+    time_text: str = ""
+    is_pinned: bool = False
+
+
+@dataclass
+class VideoDetails:
+    video_id: str
+    title: str
+    channel: str
+    channel_url: str
+    upload_date: str
+    view_count: int | None
+    like_count: int | None
+    duration_str: str
+    description: str
+    webpage_url: str
+    chapters: list[dict[str, Any]] = field(default_factory=list)
+
+
+def format_duration(seconds: float | int | None) -> str:
+    if seconds is None:
+        return ""
+    try:
+        total = int(float(seconds))
+    except (TypeError, ValueError):
+        return ""
+    if total <= 0:
+        return ""
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    if h > 0:
+        return f"{h:d}:{m:02d}:{s:02d}"
+    return f"{m:d}:{s:02d}"
+
+
+def format_upload_date(raw: str | None) -> str:
+    if not raw:
+        return ""
+    s = str(raw).strip()
+    if re.fullmatch(r"\d{8}", s):
+        return f"{s[6:8]}.{s[4:6]}.{s[0:4]}"
+    return s
+
+
+def extract_video_id(url_or_id: str) -> str:
+    if not url_or_id:
+        return ""
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", url_or_id):
+        return url_or_id
+    m = re.search(r"(?:v=|youtu\.be/|shorts/|embed/|live/)([A-Za-z0-9_-]{11})", url_or_id)
+    return m.group(1) if m else ""
+
+
+class YouTubeService:
+    """Wrapper around yt-dlp for searching, metadata, comments, streams, and downloads."""
+
+    def __init__(self, config: ConfigManager) -> None:
+        self.config = config
+
+    def _build_base_opts(self) -> dict[str, Any]:
+        opts: dict[str, Any] = {
+            "quiet": True,
+            "no_warnings": True,
+            "ignoreerrors": False,
+        }
+
+        ffmpeg_path = find_binary("ffmpeg.exe")
+        if ffmpeg_path:
+            opts["ffmpeg_location"] = str(Path(ffmpeg_path).parent)
+        elif BIN_DIR.is_dir():
+            opts["ffmpeg_location"] = str(BIN_DIR)
+
+        if self.config.get("account", "use_cookies", default=False):
+            cookie_file = str(self.config.get("account", "cookies_file", default="") or "")
+            if cookie_file and os.path.isfile(cookie_file):
+                opts["cookiefile"] = cookie_file
+
+        js_runtimes = self._build_js_runtimes()
+        if js_runtimes is not None:
+            opts["js_runtimes"] = js_runtimes
+
+        return opts
+
+    def _build_js_runtimes(self) -> dict[str, dict[str, str]] | None:
+        mode = str(self.config.get("engine", "js_runtime", default="auto") or "auto").lower()
+        custom_path = str(self.config.get("engine", "js_runtime_path", default="") or "").strip()
+
+        if mode == "none":
+            return {}
+
+        runtimes: dict[str, dict[str, str]] = {}
+        if mode == "auto":
+            qjs = find_binary("qjs.exe")
+            deno = find_binary("deno.exe")
+            node = find_binary("node.exe")
+            if qjs:
+                runtimes["quickjs"] = {"path": qjs}
+            if deno:
+                runtimes["deno"] = {"path": deno}
+            if node and not runtimes:
+                runtimes["node"] = {"path": node}
+            return runtimes or None
+
+        if mode in ("quickjs", "deno", "node"):
+            exe_name = {"quickjs": "qjs.exe", "deno": "deno.exe", "node": "node.exe"}[mode]
+            resolved = custom_path if (custom_path and os.path.isfile(custom_path)) else find_binary(exe_name)
+            if resolved:
+                runtimes[mode] = {"path": resolved}
+            else:
+                runtimes[mode] = {}
+            return runtimes
+
+        return None
+
+    def _entry_to_item(self, entry: dict[str, Any]) -> VideoItem | None:
+        if not isinstance(entry, dict):
+            return None
+        vid = str(entry.get("id") or "")
+        raw_url = str(entry.get("webpage_url") or entry.get("url") or "")
+        if not raw_url and vid:
+            raw_url = f"https://www.youtube.com/watch?v={vid}"
+        elif raw_url and not raw_url.startswith("http") and vid:
+            raw_url = f"https://www.youtube.com/watch?v={vid}"
+
+        if not vid:
+            vid = extract_video_id(raw_url)
+
+        title = str(entry.get("title") or vid or raw_url or "Untitled")
+        channel = str(entry.get("channel") or entry.get("uploader") or "")
+        channel_id = str(entry.get("channel_id") or entry.get("uploader_id") or "")
+        channel_url = str(entry.get("channel_url") or entry.get("uploader_url") or "")
+        if not channel_url and channel_id.startswith("UC"):
+            channel_url = f"https://www.youtube.com/channel/{channel_id}"
+
+        duration_sec = float(entry.get("duration") or 0.0)
+        duration_str = str(entry.get("duration_string") or format_duration(duration_sec))
+        published = format_upload_date(entry.get("upload_date")) or str(entry.get("timestamp") or "")
+        views = entry.get("view_count")
+
+        ie_key = str(entry.get("ie_key") or "").lower()
+        entry_type = str(entry.get("_type") or "")
+        if "playlist" in ie_key or entry_type == "playlist":
+            item_type = "playlist"
+        elif "channel" in ie_key or "/@" in raw_url or "/channel/" in raw_url:
+            item_type = "channel"
+        else:
+            item_type = "video"
+
+        return VideoItem(
+            video_id=vid,
+            title=title,
+            url=raw_url,
+            channel=channel,
+            channel_id=channel_id,
+            channel_url=channel_url,
+            duration_str=duration_str,
+            duration_sec=duration_sec,
+            published=published,
+            view_count=int(views) if isinstance(views, (int, float)) else None,
+            item_type=item_type,
+        )
+
+    def search(self, query: str, limit: int | None = None) -> list[VideoItem]:
+        limit = limit or int(self.config.get("search_limit", default=25) or 25)
+        q = query.strip()
+        if not q:
+            return []
+
+        if re.match(r"^https?://", q, re.IGNORECASE):
+            return self.fetch_url_items(q, limit=limit)
+
+        opts = self._build_base_opts()
+        opts["extract_flat"] = "in_playlist"
+        opts["skip_download"] = True
+
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"ytsearch{limit}:{q}", download=False)
+
+        entries = (info or {}).get("entries") or []
+        results: list[VideoItem] = []
+        for entry in entries:
+            item = self._entry_to_item(entry)
+            if item:
+                results.append(item)
+        return results
+
+    def fetch_url_items(self, url: str, limit: int = 50) -> list[VideoItem]:
+        opts = self._build_base_opts()
+        opts["extract_flat"] = "in_playlist"
+        opts["playlistend"] = limit
+        opts["skip_download"] = True
+
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+
+        if not info:
+            return []
+
+        entries = info.get("entries")
+        if entries is not None:
+            items: list[VideoItem] = []
+            default_channel = str(info.get("channel") or info.get("uploader") or info.get("title") or "")
+            default_cid = str(info.get("channel_id") or info.get("uploader_id") or "")
+            default_curl = str(info.get("channel_url") or info.get("uploader_url") or "")
+            for entry in entries:
+                item = self._entry_to_item(entry)
+                if item:
+                    if not item.channel:
+                        item.channel = default_channel
+                    if not item.channel_id:
+                        item.channel_id = default_cid
+                    if not item.channel_url:
+                        item.channel_url = default_curl
+                    items.append(item)
+            return items
+
+        single = self._entry_to_item(info)
+        return [single] if single else []
+
+    def fetch_channel_videos(self, channel_url_or_id: str, limit: int = 30) -> list[VideoItem]:
+        url = channel_url_or_id.strip()
+        if url.startswith("UC") and "://" not in url:
+            url = f"https://www.youtube.com/channel/{url}/videos"
+        elif "youtube.com/" in url and not url.rstrip("/").endswith(("/videos", "/shorts", "/streams")):
+            url = url.rstrip("/") + "/videos"
+        return self.fetch_url_items(url, limit=limit)
+
+    def get_video_details(self, url: str) -> VideoDetails:
+        opts = self._build_base_opts()
+        opts["skip_download"] = True
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        if not info:
+            raise RuntimeError("Could not extract video details.")
+
+        vid = str(info.get("id") or extract_video_id(url))
+        return VideoDetails(
+            video_id=vid,
+            title=str(info.get("title") or ""),
+            channel=str(info.get("channel") or info.get("uploader") or ""),
+            channel_url=str(info.get("channel_url") or info.get("uploader_url") or ""),
+            upload_date=format_upload_date(info.get("upload_date")),
+            view_count=info.get("view_count"),
+            like_count=info.get("like_count"),
+            duration_str=str(info.get("duration_string") or format_duration(info.get("duration"))),
+            description=str(info.get("description") or ""),
+            webpage_url=str(info.get("webpage_url") or url),
+            chapters=list(info.get("chapters") or []),
+        )
+
+    def get_video_comments(self, url: str, limit: int | None = None) -> list[CommentItem]:
+        limit = limit or int(self.config.get("comments_limit", default=40) or 40)
+        opts = self._build_base_opts()
+        opts["skip_download"] = True
+        opts["getcomments"] = True
+        opts["extractor_args"] = {
+            "youtube": {
+                "max_comments": [f"{limit},all,0,0"],
+                "comment_sort": ["top"],
+            }
+        }
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        if not info:
+            return []
+
+        raw_comments = info.get("comments") or []
+        comments: list[CommentItem] = []
+        for c in raw_comments[:limit]:
+            likes = c.get("like_count")
+            comments.append(
+                CommentItem(
+                    author=str(c.get("author") or "User"),
+                    text=str(c.get("text") or ""),
+                    likes=str(likes if likes is not None else 0),
+                    time_text=str(c.get("_time_text") or ""),
+                    is_pinned=bool(c.get("is_pinned", False)),
+                )
+            )
+        return comments
+
+    def resolve_stream_urls(
+        self,
+        url: str,
+        audio_only: bool = False,
+        max_height: int | None = None,
+    ) -> tuple[str, str | None, dict[str, str], str]:
+        """Resolve playable stream URL(s) for mpv.
+
+        Returns: (primary_url, separate_audio_url, http_headers, resolved_title)
+        """
+        max_height = max_height or int(self.config.get("playback", "max_video_height", default=1080) or 1080)
+        opts = self._build_base_opts()
+        opts["skip_download"] = True
+
+        if audio_only:
+            opts["format"] = "bestaudio/best"
+        else:
+            opts["format"] = f"bestvideo[height<={max_height}]+bestaudio/best[height<={max_height}]/best"
+
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+
+        if not info:
+            raise RuntimeError("No stream information returned.")
+
+        title = str(info.get("title") or "")
+        headers: dict[str, str] = {}
+        req_formats = info.get("requested_formats")
+
+        if isinstance(req_formats, list) and len(req_formats) >= 2 and not audio_only:
+            video_fmt = req_formats[0]
+            audio_fmt = req_formats[1]
+            v_url = str(video_fmt.get("url") or "")
+            a_url = str(audio_fmt.get("url") or "")
+            headers = dict(video_fmt.get("http_headers") or info.get("http_headers") or {})
+            if v_url and a_url:
+                return v_url, a_url, headers, title
+
+        direct_url = str(info.get("url") or "")
+        if not direct_url and isinstance(req_formats, list) and req_formats:
+            direct_url = str(req_formats[0].get("url") or "")
+            headers = dict(req_formats[0].get("http_headers") or {})
+        else:
+            headers = dict(info.get("http_headers") or {})
+
+        if not direct_url:
+            raise RuntimeError("Could not resolve direct media URL.")
+
+        return direct_url, None, headers, title
+
+    def download_media(
+        self,
+        url: str,
+        mode: str,  # "audio" | "video"
+        progress_cb: Callable[[dict[str, Any]], None] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> str:
+        dl_cfg = self.config.get("download", default={}) or {}
+        folder = Path(str(dl_cfg.get("folder") or "") or ".")
+        folder.mkdir(parents=True, exist_ok=True)
+
+        opts = self._build_base_opts()
+        opts["outtmpl"] = str(folder / "%(title).120B [%(id)s].%(ext)s")
+        opts["noplaylist"] = True
+
+        if mode == "audio":
+            audio_fmt = str(dl_cfg.get("audio_format") or "mp3").lower()
+            mp3_bitrate = str(dl_cfg.get("mp3_bitrate") or "192")
+            opts["format"] = "bestaudio/best"
+            opts["postprocessors"] = [
+                {
+                    "key": "FFmpegExtractAudio",
+                    "preferredcodec": audio_fmt,
+                    "preferredquality": mp3_bitrate,
+                }
+            ]
+        else:
+            video_fmt = str(dl_cfg.get("video_format") or "mp4").lower()
+            quality = str(dl_cfg.get("video_quality") or "1080").lower()
+            if quality == "best":
+                opts["format"] = "bestvideo+bestaudio/best"
+            else:
+                opts["format"] = f"bestvideo[height<={quality}]+bestaudio/best[height<={quality}]/best"
+            opts["merge_output_format"] = video_fmt
+
+        final_path = {"value": ""}
+
+        def _hook(d: dict[str, Any]) -> None:
+            if cancel_event and cancel_event.is_set():
+                raise yt_dlp.utils.DownloadCancelled("Cancelled by user")
+            status = d.get("status")
+            total = int(d.get("total_bytes") or d.get("total_bytes_estimate") or 0)
+            downloaded = int(d.get("downloaded_bytes") or 0)
+            speed = float(d.get("speed") or 0.0)
+            eta = d.get("eta")
+            if status == "downloading":
+                pct = (downloaded * 100.0 / total) if total > 0 else 0.0
+                if progress_cb:
+                    progress_cb(
+                        {
+                            "status": "downloading",
+                            "percent": pct,
+                            "downloaded_bytes": downloaded,
+                            "total_bytes": total,
+                            "speed": speed,
+                            "eta": int(eta) if eta is not None else None,
+                        }
+                    )
+            elif status == "finished":
+                if d.get("filename"):
+                    final_path["value"] = str(d["filename"])
+                if progress_cb:
+                    progress_cb(
+                        {
+                            "status": "converting",
+                            "percent": 100.0,
+                            "downloaded_bytes": total or downloaded,
+                            "total_bytes": total or downloaded,
+                            "speed": 0.0,
+                            "eta": 0,
+                        }
+                    )
+
+        def _pp_hook(d: dict[str, Any]) -> None:
+            if d.get("status") == "finished":
+                info = d.get("info_dict") or {}
+                if info.get("filepath"):
+                    final_path["value"] = str(info["filepath"])
+
+        opts["progress_hooks"] = [_hook]
+        opts["postprocessor_hooks"] = [_pp_hook]
+
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            if not final_path["value"] and info:
+                requested = info.get("requested_downloads")
+                if isinstance(requested, list) and requested:
+                    final_path["value"] = str(requested[0].get("filepath") or "")
+                if not final_path["value"]:
+                    final_path["value"] = ydl.prepare_filename(info)
+
+        return final_path["value"] or str(folder)

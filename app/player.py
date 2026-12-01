@@ -1,0 +1,234 @@
+from __future__ import annotations
+
+import threading
+from typing import Callable
+
+import mpv
+
+from app.config import ConfigManager
+
+
+class MpvPlayer:
+    """Thread-safe wrapper over python-mpv / libmpv-2.dll."""
+
+    def __init__(
+        self,
+        config: ConfigManager,
+        wid: int | None = None,
+        on_state_change: Callable[[str], None] | None = None,
+    ) -> None:
+        self.config = config
+        self.on_state_change = on_state_change
+        self._lock = threading.RLock()
+        self._active = False
+        self._paused = False
+        self._audio_only = False
+        self._current_title = ""
+        self._muted = False
+
+        hwdec = str(self.config.get("playback", "hwdec", default="auto") or "auto")
+        volume = int(self.config.get("playback", "volume", default=80) or 80)
+        speed = float(self.config.get("playback", "speed", default=1.0) or 1.0)
+
+        mpv_kwargs: dict = {
+            "ytdl": False,
+            "input_default_bindings": False,
+            "input_vo_keyboard": False,
+            "osc": False,
+            "keep_open": "no",
+            "hwdec": hwdec,
+            "volume": volume,
+            "speed": speed,
+            "force_window": "no",
+        }
+        if wid:
+            mpv_kwargs["wid"] = str(int(wid))
+
+        self._mpv = mpv.MPV(**mpv_kwargs)
+
+        @self._mpv.event_callback("end-file")
+        def _on_end_file(event) -> None:
+            # reason 0 = eof, 2 = stop, 4 = error
+            reason = getattr(getattr(event, "data", None), "reason", None)
+            # Only reset active if not immediately replaced by another loadfile
+            if reason in (0, 2, 4):
+                with self._lock:
+                    if reason != 2 or not self._active:
+                        self._active = False
+                        self._paused = False
+                if self.on_state_change:
+                    self.on_state_change("idle")
+
+    def has_media(self) -> bool:
+        with self._lock:
+            return self._active
+
+    def is_paused(self) -> bool:
+        with self._lock:
+            return self._active and self._paused
+
+    def get_current_title(self) -> str:
+        with self._lock:
+            return self._current_title
+
+    def is_audio_only(self) -> bool:
+        with self._lock:
+            return self._audio_only
+
+    def play_stream(
+        self,
+        primary_url: str,
+        audio_url: str | None = None,
+        headers: dict[str, str] | None = None,
+        title: str = "",
+        audio_only: bool = False,
+    ) -> None:
+        with self._lock:
+            self._current_title = title
+            self._audio_only = audio_only
+            self._paused = False
+            self._active = True
+
+            if headers:
+                ua = headers.get("User-Agent")
+                if ua:
+                    self._mpv["user-agent"] = ua
+                ref = headers.get("Referer")
+                if ref:
+                    self._mpv["referrer"] = ref
+
+            self._mpv["vid"] = "no" if audio_only else "auto"
+            self._mpv["audio-files"] = [audio_url] if (audio_url and not audio_only) else []
+            self._mpv["pause"] = False
+            self._mpv.play(primary_url)
+
+        if self.on_state_change:
+            self.on_state_change("playing")
+
+    def toggle_pause(self) -> bool | None:
+        """Toggle pause ONLY if media is currently active.
+
+        Returns new paused state (True/False), or None if stopped (does nothing).
+        """
+        with self._lock:
+            if not self._active:
+                return None
+            new_state = not self._paused
+            self._paused = new_state
+            self._mpv["pause"] = new_state
+
+        if self.on_state_change:
+            self.on_state_change("paused" if new_state else "playing")
+        return new_state
+
+    def stop(self) -> None:
+        """Completely stop and unload playback."""
+        with self._lock:
+            self._active = False
+            self._paused = False
+            self._current_title = ""
+            try:
+                self._mpv.command("stop")
+                self._mpv["audio-files"] = []
+            except Exception:
+                pass
+        if self.on_state_change:
+            self.on_state_change("idle")
+
+    def seek(self, seconds: float) -> float | None:
+        with self._lock:
+            if not self._active:
+                return None
+            try:
+                self._mpv.seek(seconds, reference="relative")
+                return self.get_position()
+            except Exception:
+                return None
+
+    def seek_absolute(self, seconds: float) -> None:
+        with self._lock:
+            if not self._active:
+                return
+            try:
+                self._mpv.seek(max(0.0, seconds), reference="absolute")
+            except Exception:
+                pass
+
+    def change_volume(self, delta: int) -> int:
+        with self._lock:
+            cur = int(float(self._mpv.volume or 80))
+            nxt = max(0, min(150, cur + delta))
+            self._mpv.volume = nxt
+            self.config.set("playback", "volume", nxt)
+            return nxt
+
+    def set_volume(self, vol: int) -> int:
+        with self._lock:
+            nxt = max(0, min(150, int(vol)))
+            self._mpv.volume = nxt
+            return nxt
+
+    def get_volume(self) -> int:
+        with self._lock:
+            try:
+                return int(float(self._mpv.volume or 80))
+            except Exception:
+                return 80
+
+    def toggle_mute(self) -> bool:
+        with self._lock:
+            self._muted = not self._muted
+            self._mpv.mute = self._muted
+            return self._muted
+
+    def change_speed(self, delta: float) -> float:
+        with self._lock:
+            cur = float(self._mpv.speed or 1.0)
+            nxt = round(max(0.25, min(4.0, cur + delta)), 2)
+            self._mpv.speed = nxt
+            return nxt
+
+    def reset_speed(self) -> float:
+        with self._lock:
+            self._mpv.speed = 1.0
+            return 1.0
+
+    def get_speed(self) -> float:
+        with self._lock:
+            try:
+                return float(self._mpv.speed or 1.0)
+            except Exception:
+                return 1.0
+
+    def get_position(self) -> float:
+        with self._lock:
+            if not self._active:
+                return 0.0
+            try:
+                return float(self._mpv.time_pos or 0.0)
+            except Exception:
+                return 0.0
+
+    def get_duration(self) -> float:
+        with self._lock:
+            if not self._active:
+                return 0.0
+            try:
+                return float(self._mpv.duration or 0.0)
+            except Exception:
+                return 0.0
+
+    def apply_settings(self) -> None:
+        with self._lock:
+            try:
+                self._mpv["hwdec"] = str(self.config.get("playback", "hwdec", default="auto") or "auto")
+            except Exception:
+                pass
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._active = False
+            try:
+                self._mpv.terminate()
+            except Exception:
+                pass

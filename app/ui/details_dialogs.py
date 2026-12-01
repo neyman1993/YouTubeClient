@@ -1,0 +1,400 @@
+from __future__ import annotations
+
+import os
+import threading
+import uuid
+from dataclasses import dataclass, field
+from typing import Callable
+
+import wx
+
+from app.accessibility import speaker
+from app.config import ConfigManager
+from app.i18n import _
+from app.youtube_service import CommentItem, VideoDetails, YouTubeService
+
+
+class DescriptionDialog(wx.Dialog):
+    """Accessible dialog displaying full video metadata & description."""
+
+    def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str) -> None:
+        super().__init__(
+            parent,
+            title=_("details.desc_title", title=title),
+            size=(660, 480),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.yt = yt
+        self.url = url
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.text_ctrl = wx.TextCtrl(
+            panel,
+            value=_("details.loading_desc"),
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
+        )
+        self.text_ctrl.SetName(_("details.desc_title", title=title))
+        vbox.Add(self.text_ctrl, 1, wx.ALL | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        copy_btn = wx.Button(panel, label=_("details.copy_all"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.text_ctrl.SetFocus()
+
+        threading.Thread(target=self._load_worker, daemon=True).start()
+
+    def _load_worker(self) -> None:
+        try:
+            details: VideoDetails = self.yt.get_video_details(self.url)
+            lines = [
+                details.title,
+                f"{_('main.col.channel')}: {details.channel}",
+                f"{_('main.col.duration')}: {details.duration_str} | {_('main.col.published')}: {details.upload_date}",
+                f"URL: {details.webpage_url}",
+            ]
+            if details.view_count is not None:
+                lines.append(f"Views: {details.view_count:,}" + (f" | Likes: {details.like_count:,}" if details.like_count is not None else ""))
+            lines.append("")
+            lines.append(details.description or "-")
+            if details.chapters:
+                lines.append("")
+                lines.append("--- Chapters ---")
+                for ch in details.chapters:
+                    start = int(float(ch.get("start_time") or 0))
+                    m, s = divmod(start, 60)
+                    h, m = divmod(m, 60)
+                    ts = f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+                    lines.append(f"[{ts}] {ch.get('title', '')}")
+            body = "\r\n".join(lines)
+            wx.CallAfter(self._apply_text, body)
+        except Exception as exc:
+            wx.CallAfter(self._apply_text, _("main.status.error", error=str(exc)))
+
+    def _apply_text(self, body: str) -> None:
+        if not self:
+            return
+        self.text_ctrl.SetValue(body)
+        self.text_ctrl.SetInsertionPoint(0)
+        speaker.say(_("details.desc_title", title=""))
+
+    def _on_copy(self, _event: wx.CommandEvent) -> None:
+        if wx.TheClipboard.Open():
+            wx.TheClipboard.SetData(wx.TextDataObject(self.text_ctrl.GetValue()))
+            wx.TheClipboard.Close()
+            speaker.say(_("msg.copied"))
+
+
+class CommentsDialog(wx.Dialog):
+    """Accessible dialog displaying video comments with list + full text box."""
+
+    def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str) -> None:
+        super().__init__(
+            parent,
+            title=_("details.comments_title", title=title),
+            size=(700, 540),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.yt = yt
+        self.url = url
+        self.comments: list[CommentItem] = []
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.status_lbl = wx.StaticText(panel, label=_("details.loading_comments"))
+        vbox.Add(self.status_lbl, 0, wx.ALL, 8)
+
+        self.list_ctrl = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.list_ctrl.InsertColumn(0, "Author", width=160)
+        self.list_ctrl.InsertColumn(1, "Likes", width=70)
+        self.list_ctrl.InsertColumn(2, "Time", width=110)
+        self.list_ctrl.InsertColumn(3, "Comment", width=330)
+        vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        self.detail_txt = wx.TextCtrl(
+            panel,
+            value="",
+            size=(-1, 130),
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
+        )
+        vbox.Add(self.detail_txt, 0, wx.ALL | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        copy_btn = wx.Button(panel, label=_("details.copy_all"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_select)
+        copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.list_ctrl.SetFocus()
+
+        threading.Thread(target=self._load_worker, daemon=True).start()
+
+    def _load_worker(self) -> None:
+        try:
+            items = self.yt.get_video_comments(self.url)
+            wx.CallAfter(self._populate, items, None)
+        except Exception as exc:
+            wx.CallAfter(self._populate, [], str(exc))
+
+    def _populate(self, items: list[CommentItem], err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self.status_lbl.SetLabel(_("main.status.error", error=err))
+            return
+        self.comments = items
+        self.list_ctrl.DeleteAllItems()
+        if not items:
+            self.status_lbl.SetLabel(_("details.no_comments"))
+            speaker.say(_("details.no_comments"))
+            return
+
+        self.status_lbl.SetLabel(_("main.status.found", count=len(items)))
+        for idx, c in enumerate(items):
+            preview = " ".join(c.text.split())
+            row = self.list_ctrl.InsertItem(idx, c.author)
+            self.list_ctrl.SetItem(row, 1, c.likes)
+            self.list_ctrl.SetItem(row, 2, c.time_text)
+            self.list_ctrl.SetItem(row, 3, preview[:120])
+
+        self.list_ctrl.Select(0)
+        self.list_ctrl.Focus(0)
+        self._show_comment(0)
+        speaker.say(_("main.status.found", count=len(items)))
+
+    def _show_comment(self, idx: int) -> None:
+        if 0 <= idx < len(self.comments):
+            c = self.comments[idx]
+            header = _("details.comment_header", author=c.author, likes=c.likes, time=c.time_text)
+            self.detail_txt.SetValue(f"{header}\r\n\r\n{c.text}")
+
+    def _on_select(self, event: wx.ListEvent) -> None:
+        self._show_comment(event.GetIndex())
+
+    def _on_copy(self, _event: wx.CommandEvent) -> None:
+        lines = [
+            f"{_('details.comment_header', author=c.author, likes=c.likes, time=c.time_text)}\r\n{c.text}\r\n"
+            for c in self.comments
+        ]
+        if wx.TheClipboard.Open():
+            wx.TheClipboard.SetData(wx.TextDataObject("\r\n".join(lines)))
+            wx.TheClipboard.Close()
+            speaker.say(_("msg.copied"))
+
+
+def format_bytes(num_bytes: int) -> str:
+    if num_bytes <= 0:
+        return "0 MB"
+    mb = num_bytes / (1024 * 1024)
+    if mb >= 1024:
+        return f"{mb / 1024:.2f} GB"
+    if mb >= 1:
+        return f"{mb:.1f} MB"
+    return f"{num_bytes / 1024:.0f} KB"
+
+
+@dataclass
+class DownloadTask:
+    task_id: str
+    title: str
+    url: str
+    mode: str  # audio | video
+    status: str = "queued"
+    progress: float = 0.0
+    downloaded_bytes: int = 0
+    total_bytes: int = 0
+    speed_bps: float = 0.0
+    eta_sec: int | None = None
+    output_path: str = ""
+    error: str = ""
+    cancel_event: threading.Event = field(default_factory=threading.Event)
+
+    @property
+    def remaining_bytes(self) -> int:
+        if self.total_bytes > 0:
+            return max(0, self.total_bytes - self.downloaded_bytes)
+        return 0
+
+
+class DownloadManager:
+    """Manages background yt-dlp audio/video downloads."""
+
+    def __init__(self, yt: YouTubeService, on_update: Callable[[DownloadTask, str], None] | None = None) -> None:
+        self.yt = yt
+        self.on_update = on_update
+        self.tasks: list[DownloadTask] = []
+        self._lock = threading.Lock()
+
+    def start_download(self, title: str, url: str, mode: str) -> DownloadTask:
+        task = DownloadTask(task_id=uuid.uuid4().hex[:8], title=title, url=url, mode=mode, status="downloading")
+        with self._lock:
+            self.tasks.insert(0, task)
+        if self.on_update:
+            self.on_update(task, "started")
+
+        def _worker() -> None:
+            try:
+                def _prog(info: dict) -> None:
+                    task.status = str(info.get("status") or "downloading")
+                    task.progress = float(info.get("percent") or 0.0)
+                    task.downloaded_bytes = int(info.get("downloaded_bytes") or 0)
+                    task.total_bytes = int(info.get("total_bytes") or 0)
+                    task.speed_bps = float(info.get("speed") or 0.0)
+                    task.eta_sec = info.get("eta")
+                    if self.on_update:
+                        self.on_update(task, "progress")
+
+                out = self.yt.download_media(url, mode, progress_cb=_prog, cancel_event=task.cancel_event)
+                task.status = "done"
+                task.progress = 100.0
+                if task.total_bytes > 0:
+                    task.downloaded_bytes = task.total_bytes
+                task.eta_sec = 0
+                task.output_path = out
+                if self.on_update:
+                    self.on_update(task, "done")
+            except Exception as exc:
+                task.status = "error"
+                task.error = str(exc)
+                if self.on_update:
+                    self.on_update(task, "error")
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return task
+
+    def get_active_summary(self) -> str:
+        with self._lock:
+            active = [t for t in self.tasks if t.status in ("queued", "downloading", "converting")]
+            if not active:
+                if self.tasks:
+                    last = self.tasks[0]
+                    st = _(f"downloads.status.{last.status}")
+                    return _("downloads.summary_last", title=last.title, status=st)
+                return _("downloads.summary_none")
+
+            parts: list[str] = []
+            for t in active:
+                dl_s = format_bytes(t.downloaded_bytes)
+                tot_s = format_bytes(t.total_bytes) if t.total_bytes > 0 else "?"
+                rem_s = format_bytes(t.remaining_bytes) if t.total_bytes > 0 else "?"
+                eta_s = f"{t.eta_sec}s" if t.eta_sec is not None else "?"
+                parts.append(
+                    _(
+                        "downloads.summary_item",
+                        title=t.title,
+                        mode=t.mode.upper(),
+                        pct=f"{t.progress:.0f}",
+                        downloaded=dl_s,
+                        total=tot_s,
+                        remaining=rem_s,
+                        eta=eta_s,
+                    )
+                )
+            return " | ".join(parts)
+
+
+class DownloadsDialog(wx.Dialog):
+    """Accessible download queue viewer with downloaded/remaining/ETA details."""
+
+    def __init__(self, parent: wx.Window, manager: DownloadManager, config: ConfigManager) -> None:
+        super().__init__(
+            parent,
+            title=_("downloads.title"),
+            size=(780, 420),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.manager = manager
+        self.config = config
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.list_ctrl = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.list_ctrl.InsertColumn(0, _("downloads.col.title"), width=220)
+        self.list_ctrl.InsertColumn(1, _("downloads.col.type"), width=65)
+        self.list_ctrl.InsertColumn(2, _("downloads.col.status"), width=110)
+        self.list_ctrl.InsertColumn(3, _("downloads.col.progress"), width=75)
+        self.list_ctrl.InsertColumn(4, _("downloads.col.downloaded"), width=120)
+        self.list_ctrl.InsertColumn(5, _("downloads.col.remaining"), width=140)
+        vbox.Add(self.list_ctrl, 1, wx.ALL | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        open_btn = wx.Button(panel, label=_("downloads.open_folder"))
+        cancel_dl_btn = wx.Button(panel, label=_("common.cancel"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(open_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(cancel_dl_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        open_btn.Bind(wx.EVT_BUTTON, self._on_open_folder)
+        cancel_dl_btn.Bind(wx.EVT_BUTTON, self._on_cancel_task)
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+
+        self.timer = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, lambda _e: self.refresh_list(), self.timer)
+        self.timer.Start(700)
+        self.Bind(wx.EVT_CLOSE, self._on_close)
+
+        self.refresh_list()
+        self.list_ctrl.SetFocus()
+
+    def _on_close(self, event: wx.CloseEvent) -> None:
+        self.timer.Stop()
+        event.Skip()
+
+    def refresh_list(self) -> None:
+        sel = self.list_ctrl.GetFirstSelected()
+        self.list_ctrl.DeleteAllItems()
+        for idx, t in enumerate(self.manager.tasks):
+            row = self.list_ctrl.InsertItem(idx, t.title)
+            self.list_ctrl.SetItem(row, 1, t.mode.upper())
+            st_key = f"downloads.status.{t.status}"
+            st_label = _(st_key)
+            if t.status == "error" and t.error:
+                st_label = f"{st_label}: {t.error[:40]}"
+            self.list_ctrl.SetItem(row, 2, st_label)
+            self.list_ctrl.SetItem(row, 3, f"{t.progress:.0f}%")
+            dl_txt = f"{format_bytes(t.downloaded_bytes)} / {format_bytes(t.total_bytes)}" if t.total_bytes > 0 else format_bytes(t.downloaded_bytes)
+            self.list_ctrl.SetItem(row, 4, dl_txt)
+            rem_txt = f"{format_bytes(t.remaining_bytes)}" + (f" ({t.eta_sec}s)" if t.eta_sec else "") if t.total_bytes > 0 else "-"
+            self.list_ctrl.SetItem(row, 5, rem_txt)
+        if 0 <= sel < len(self.manager.tasks):
+            self.list_ctrl.Select(sel)
+
+    def _on_open_folder(self, _event: wx.CommandEvent) -> None:
+        folder = str(self.config.get("download", "folder", default="") or ".")
+        if os.path.isdir(folder):
+            os.startfile(folder)  # type: ignore[attr-defined]
+
+    def _on_cancel_task(self, _event: wx.CommandEvent) -> None:
+        sel = self.list_ctrl.GetFirstSelected()
+        if 0 <= sel < len(self.manager.tasks):
+            self.manager.tasks[sel].cancel_event.set()

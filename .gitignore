@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+build/
+dist/
+bin/
+*.spec
+data/
+downloads/
+ytdlp_ext/
+.pytest_cache/
+_tmp_dl/

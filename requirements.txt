@@ -1,0 +1,10 @@
+wxPython>=4.2.0
+yt-dlp>=2026.1.1
+python-mpv>=1.0.7
+accessible-output2>=0.17
+google-api-python-client>=2.100.0
+google-auth-oauthlib>=1.2.0
+google-auth-httplib2>=0.2.0
+requests>=2.31.0
+aiohttp>=3.9.0
+pyinstaller>=6.0.0

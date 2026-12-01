@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+from app.paths import DATA_DIR, DEFAULT_DOWNLOADS_DIR, ensure_portable_dirs
+
+CONFIG_FILE = DATA_DIR / "config.json"
+
+DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
+    "play_selected": {"shortcut": "Return", "enabled": True},
+    "play_video": {"shortcut": "Shift+Return", "enabled": True},
+    "play_audio_only": {"shortcut": "Ctrl+Return", "enabled": True},
+    "toggle_pause": {"shortcut": "Space", "enabled": True},
+    "stop_playback": {"shortcut": "Escape", "enabled": True},
+    "seek_backward": {"shortcut": "Left", "enabled": True},
+    "seek_forward": {"shortcut": "Right", "enabled": True},
+    "seek_backward_big": {"shortcut": "Ctrl+Left", "enabled": True},
+    "seek_forward_big": {"shortcut": "Ctrl+Right", "enabled": True},
+    "volume_up": {"shortcut": "Ctrl+Up", "enabled": True},
+    "volume_down": {"shortcut": "Ctrl+Down", "enabled": True},
+    "mute_toggle": {"shortcut": "M", "enabled": True},
+    "speed_down": {"shortcut": "[", "enabled": True},
+    "speed_up": {"shortcut": "]", "enabled": True},
+    "speed_reset": {"shortcut": "Back", "enabled": True},
+    "download_audio": {"shortcut": "Ctrl+D", "enabled": True},
+    "download_video": {"shortcut": "Ctrl+Shift+D", "enabled": True},
+    "announce_downloads": {"shortcut": "F6", "enabled": True},
+    "open_downloads": {"shortcut": "Ctrl+J", "enabled": True},
+    "view_description": {"shortcut": "I", "enabled": True},
+    "view_comments": {"shortcut": "C", "enabled": True},
+    "like_video": {"shortcut": "Ctrl+L", "enabled": True},
+    "dislike_video": {"shortcut": "Ctrl+Shift+L", "enabled": True},
+    "open_channel": {"shortcut": "Ctrl+H", "enabled": True},
+    "subscribe_local": {"shortcut": "Ctrl+B", "enabled": True},
+    "copy_url": {"shortcut": "Ctrl+Shift+C", "enabled": True},
+    "open_in_browser": {"shortcut": "Ctrl+O", "enabled": True},
+    "focus_search": {"shortcut": "Ctrl+F", "enabled": True},
+    "load_subscriptions": {"shortcut": "Ctrl+S", "enabled": True},
+    "open_settings": {"shortcut": "Ctrl+,", "enabled": True},
+    "open_user_guide": {"shortcut": "F1", "enabled": True},
+}
+
+DEFAULT_CONFIG: dict[str, Any] = {
+    "language": "system",
+    "speech_announcements": True,
+    "search_limit": 25,
+    "comments_limit": 40,
+    "playback": {
+        "audio_only_default": True,
+        "show_video_panel": True,
+        "volume": 80,
+        "speed": 1.0,
+        "seek_step": 10,
+        "seek_step_big": 60,
+        "speed_step": 0.25,
+        "max_video_height": 1080,
+        "hwdec": "auto",
+    },
+    "engine": {
+        "js_runtime": "auto",  # auto | quickjs | deno | node | none
+        "js_runtime_path": "",
+        "ytdlp_channel": "stable",  # stable | beta
+        "check_updates_on_start": False,
+        "app_channel": "stable",  # stable | beta
+        "check_app_updates_on_start": True,
+    },
+    "download": {
+        "folder": str(DEFAULT_DOWNLOADS_DIR),
+        "audio_format": "mp3",  # mp3 | m4a | opus
+        "mp3_bitrate": "192",  # 64 | 96 | 128 | 192 | 256 | 320
+        "video_format": "mp4",  # mp4 | mkv | webm
+        "video_quality": "1080",  # best | 2160 | 1440 | 1080 | 720 | 480 | 360
+    },
+    "account": {
+        "mode": "none",  # none | google_oauth | local_import | both
+        "use_cookies": False,
+        "cookies_file": str(DATA_DIR / "cookies.txt"),
+    },
+    "hotkeys": copy.deepcopy(DEFAULT_HOTKEYS),
+}
+
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    result = copy.deepcopy(base)
+    for k, v in override.items():
+        if isinstance(v, dict) and isinstance(result.get(k), dict):
+            result[k] = _deep_merge(result[k], v)
+        else:
+            result[k] = v
+    return result
+
+
+class ConfigManager:
+    """Loads and saves portable JSON configuration."""
+
+    def __init__(self, path: Path | None = None) -> None:
+        ensure_portable_dirs()
+        self.path = path or CONFIG_FILE
+        self.data: dict[str, Any] = copy.deepcopy(DEFAULT_CONFIG)
+        self.load()
+
+    def load(self) -> dict[str, Any]:
+        if self.path.is_file():
+            try:
+                raw = json.loads(self.path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    self.data = _deep_merge(DEFAULT_CONFIG, raw)
+            except Exception:
+                self.data = copy.deepcopy(DEFAULT_CONFIG)
+        else:
+            self.save()
+        return self.data
+
+    def save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def get(self, *keys: str, default: Any = None) -> Any:
+        cur: Any = self.data
+        for key in keys:
+            if not isinstance(cur, dict) or key not in cur:
+                return default
+            cur = cur[key]
+        return cur
+
+    def set(self, *keys_and_value: Any) -> None:
+        if len(keys_and_value) < 2:
+            raise ValueError("Need at least one key and a value")
+        *keys, value = keys_and_value
+        cur = self.data
+        for key in keys[:-1]:
+            if key not in cur or not isinstance(cur[key], dict):
+                cur[key] = {}
+            cur = cur[key]
+        cur[keys[-1]] = value
+        self.save()

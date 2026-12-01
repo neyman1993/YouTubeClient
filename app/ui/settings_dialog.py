@@ -1,0 +1,620 @@
+from __future__ import annotations
+
+import copy
+import threading
+import webbrowser
+from typing import Any
+
+import wx
+
+from app.accessibility import speaker
+from app.app_updater import AppUpdateResult, check_app_updates
+from app.config import DEFAULT_HOTKEYS, ConfigManager
+from app.hotkeys import ACTION_ORDER
+from app.i18n import _
+from app.ui.hotkey_dialog import HotkeyCaptureDialog
+from app.version import APP_VERSION, GITHUB_REPO
+from app.ytdlp_updater import (
+    UpdateCheckResult,
+    check_for_updates,
+    get_current_ytdlp_info,
+    install_update,
+)
+
+LANG_CHOICES = [
+    ("system", "settings.lang.system"),
+    ("ru", "settings.lang.ru"),
+    ("en", "settings.lang.en"),
+    ("tr", "settings.lang.tr"),
+    ("az", "settings.lang.az"),
+]
+
+AUDIO_FORMATS = ["mp3", "m4a", "opus"]
+MP3_BITRATES = ["64", "96", "128", "192", "256", "320"]
+VIDEO_FORMATS = ["mp4", "mkv", "webm"]
+VIDEO_QUALITIES = ["best", "2160", "1440", "1080", "720", "480", "360"]
+STREAM_HEIGHTS = ["2160", "1440", "1080", "720", "480", "360"]
+SPEED_STEPS = ["0.1", "0.25", "0.5"]
+HWDEC_MODES = ["auto", "d3d11va", "no"]
+JS_ENGINES = [
+    ("auto", "settings.engine_js_auto"),
+    ("quickjs", "settings.engine_js_quickjs"),
+    ("deno", "settings.engine_js_deno"),
+    ("node", "settings.engine_js_node"),
+    ("none", "settings.engine_js_none"),
+]
+UPDATE_CHANNELS = [
+    ("stable", "settings.upd_channel_stable"),
+    ("beta", "settings.upd_channel_beta"),
+]
+
+
+class SettingsDialog(wx.Dialog):
+    """Tabbed accessible settings dialog."""
+
+    def __init__(self, parent: wx.Window, config: ConfigManager) -> None:
+        super().__init__(
+            parent,
+            title=_("settings.title"),
+            size=(720, 560),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.config = config
+        self.language_changed = False
+        self._hotkeys_draft: dict[str, dict[str, Any]] = copy.deepcopy(
+            self.config.get("hotkeys", default=DEFAULT_HOTKEYS) or DEFAULT_HOTKEYS
+        )
+        self._last_update_check: UpdateCheckResult | None = None
+        self._last_app_update: AppUpdateResult | None = None
+
+        panel = wx.Panel(self)
+        root = wx.BoxSizer(wx.VERTICAL)
+
+        self.notebook = wx.Notebook(panel)
+        self._build_general_tab()
+        self._build_downloads_tab()
+        self._build_playback_tab()
+        self._build_updates_tab()
+        self._build_hotkeys_tab()
+
+        root.Add(self.notebook, 1, wx.ALL | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        btn_row.AddStretchSpacer(1)
+        ok_btn = wx.Button(panel, wx.ID_OK, label=_("common.save"))
+        cancel_btn = wx.Button(panel, wx.ID_CANCEL, label=_("common.cancel"))
+        btn_row.Add(ok_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(cancel_btn, 0)
+        root.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        panel.SetSizer(root)
+        self.CentreOnParent()
+
+        ok_btn.Bind(wx.EVT_BUTTON, self._on_save)
+
+    # ------------------------------------------------------------------
+    # Tab 1: General & Language
+    # ------------------------------------------------------------------
+
+    def _build_general_tab(self) -> None:
+        page = wx.Panel(self.notebook)
+        grid = wx.FlexGridSizer(cols=2, vgap=12, hgap=12)
+        grid.AddGrowableCol(1, 1)
+
+        grid.Add(wx.StaticText(page, label=_("settings.lang_label")), 0, wx.ALIGN_CENTER_VERTICAL)
+        lang_labels = [_(k) for _code, k in LANG_CHOICES]
+        self.lang_choice = wx.Choice(page, choices=lang_labels)
+        cur_lang = str(self.config.get("language", default="system") or "system")
+        lang_idx = next((i for i, (code, _lbl) in enumerate(LANG_CHOICES) if code == cur_lang), 0)
+        self.lang_choice.SetSelection(lang_idx)
+        grid.Add(self.lang_choice, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=_("settings.search_limit")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.search_limit_spin = wx.SpinCtrl(
+            page,
+            min=5,
+            max=100,
+            initial=int(self.config.get("search_limit", default=25) or 25),
+        )
+        grid.Add(self.search_limit_spin, 0)
+
+        grid.Add(wx.StaticText(page, label=_("settings.comments_limit")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.comments_limit_spin = wx.SpinCtrl(
+            page,
+            min=5,
+            max=200,
+            initial=int(self.config.get("comments_limit", default=40) or 40),
+        )
+        grid.Add(self.comments_limit_spin, 0)
+
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 14)
+
+        self.speech_cb = wx.CheckBox(page, label=_("settings.speech_announce"))
+        self.speech_cb.SetValue(bool(self.config.get("speech_announcements", default=True)))
+        vbox.Add(self.speech_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 14)
+
+        page.SetSizer(vbox)
+        self.notebook.AddPage(page, _("settings.tab.general"))
+
+    # ------------------------------------------------------------------
+    # Tab 2: Downloads
+    # ------------------------------------------------------------------
+
+    def _build_downloads_tab(self) -> None:
+        page = wx.Panel(self.notebook)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        folder_row = wx.BoxSizer(wx.HORIZONTAL)
+        folder_row.Add(wx.StaticText(page, label=_("settings.dl_folder")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.dl_folder_txt = wx.TextCtrl(page, value=str(self.config.get("download", "folder", default="") or ""))
+        browse_btn = wx.Button(page, label=_("settings.dl_browse"))
+        folder_row.Add(self.dl_folder_txt, 1, wx.RIGHT, 8)
+        folder_row.Add(browse_btn, 0)
+        vbox.Add(folder_row, 0, wx.ALL | wx.EXPAND, 14)
+
+        grid = wx.FlexGridSizer(cols=2, vgap=12, hgap=12)
+        grid.AddGrowableCol(1, 1)
+
+        grid.Add(wx.StaticText(page, label=_("settings.dl_audio_fmt")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.audio_fmt_choice = wx.Choice(page, choices=[f.upper() for f in AUDIO_FORMATS])
+        cur_af = str(self.config.get("download", "audio_format", default="mp3") or "mp3").lower()
+        self.audio_fmt_choice.SetSelection(AUDIO_FORMATS.index(cur_af) if cur_af in AUDIO_FORMATS else 0)
+        grid.Add(self.audio_fmt_choice, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=_("settings.dl_mp3_bitrate")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.bitrate_choice = wx.Choice(page, choices=MP3_BITRATES)
+        cur_br = str(self.config.get("download", "mp3_bitrate", default="192") or "192")
+        self.bitrate_choice.SetSelection(MP3_BITRATES.index(cur_br) if cur_br in MP3_BITRATES else 3)
+        grid.Add(self.bitrate_choice, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=_("settings.dl_video_fmt")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.video_fmt_choice = wx.Choice(page, choices=[f.upper() for f in VIDEO_FORMATS])
+        cur_vf = str(self.config.get("download", "video_format", default="mp4") or "mp4").lower()
+        self.video_fmt_choice.SetSelection(VIDEO_FORMATS.index(cur_vf) if cur_vf in VIDEO_FORMATS else 0)
+        grid.Add(self.video_fmt_choice, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=_("settings.dl_video_quality")), 0, wx.ALIGN_CENTER_VERTICAL)
+        vq_labels = [_("settings.dl_quality_best") if q == "best" else f"{q}p" for q in VIDEO_QUALITIES]
+        self.video_quality_choice = wx.Choice(page, choices=vq_labels)
+        cur_vq = str(self.config.get("download", "video_quality", default="1080") or "1080").lower()
+        self.video_quality_choice.SetSelection(VIDEO_QUALITIES.index(cur_vq) if cur_vq in VIDEO_QUALITIES else 3)
+        grid.Add(self.video_quality_choice, 0, wx.EXPAND)
+
+        vbox.Add(grid, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 14)
+        page.SetSizer(vbox)
+        self.notebook.AddPage(page, _("settings.tab.downloads"))
+
+        browse_btn.Bind(wx.EVT_BUTTON, self._on_browse_dl_folder)
+
+    def _on_browse_dl_folder(self, _event: wx.CommandEvent) -> None:
+        with wx.DirDialog(self, message=_("settings.dl_folder"), defaultPath=self.dl_folder_txt.GetValue()) as dlg:
+            if dlg.ShowModal() == wx.ID_OK:
+                self.dl_folder_txt.SetValue(dlg.GetPath())
+
+    # ------------------------------------------------------------------
+    # Tab 3: Playback & Engine
+    # ------------------------------------------------------------------
+
+    def _build_playback_tab(self) -> None:
+        page = wx.Panel(self.notebook)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.pb_audio_only_cb = wx.CheckBox(page, label=_("settings.pb_audio_only"))
+        self.pb_audio_only_cb.SetValue(bool(self.config.get("playback", "audio_only_default", default=False)))
+        vbox.Add(self.pb_audio_only_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 12)
+
+        self.pb_show_video_cb = wx.CheckBox(page, label=_("settings.pb_show_video"))
+        self.pb_show_video_cb.SetValue(bool(self.config.get("playback", "show_video_panel", default=True)))
+        vbox.Add(self.pb_show_video_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 8)
+
+        grid = wx.FlexGridSizer(cols=2, vgap=8, hgap=12)
+        grid.AddGrowableCol(1, 1)
+
+        grid.Add(wx.StaticText(page, label=_("settings.pb_volume")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.pb_vol_spin = wx.SpinCtrl(page, min=0, max=150, initial=int(self.config.get("playback", "volume", default=80) or 80))
+        grid.Add(self.pb_vol_spin, 0)
+
+        grid.Add(wx.StaticText(page, label=_("settings.pb_seek_step")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.pb_seek_spin = wx.SpinCtrl(page, min=1, max=300, initial=int(self.config.get("playback", "seek_step", default=10) or 10))
+        grid.Add(self.pb_seek_spin, 0)
+
+        grid.Add(wx.StaticText(page, label=_("settings.pb_seek_step_big")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.pb_seek_big_spin = wx.SpinCtrl(page, min=5, max=600, initial=int(self.config.get("playback", "seek_step_big", default=60) or 60))
+        grid.Add(self.pb_seek_big_spin, 0)
+
+        grid.Add(wx.StaticText(page, label=_("settings.pb_speed_step")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.speed_step_choice = wx.Choice(page, choices=SPEED_STEPS)
+        cur_ss = str(self.config.get("playback", "speed_step", default=0.25))
+        self.speed_step_choice.SetSelection(SPEED_STEPS.index(cur_ss) if cur_ss in SPEED_STEPS else 1)
+        grid.Add(self.speed_step_choice, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=_("settings.pb_max_stream_height")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.stream_height_choice = wx.Choice(page, choices=[f"{h}p" for h in STREAM_HEIGHTS])
+        cur_sh = str(self.config.get("playback", "max_video_height", default=1080))
+        self.stream_height_choice.SetSelection(STREAM_HEIGHTS.index(cur_sh) if cur_sh in STREAM_HEIGHTS else 2)
+        grid.Add(self.stream_height_choice, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=_("settings.pb_hwdec")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.hwdec_choice = wx.Choice(page, choices=HWDEC_MODES)
+        cur_hw = str(self.config.get("playback", "hwdec", default="auto") or "auto")
+        self.hwdec_choice.SetSelection(HWDEC_MODES.index(cur_hw) if cur_hw in HWDEC_MODES else 0)
+        grid.Add(self.hwdec_choice, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=_("settings.engine_js_label")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.js_engine_choice = wx.Choice(page, choices=[_(k) for _code, k in JS_ENGINES])
+        cur_js = str(self.config.get("engine", "js_runtime", default="auto") or "auto")
+        js_idx = next((i for i, (code, _lbl) in enumerate(JS_ENGINES) if code == cur_js), 0)
+        self.js_engine_choice.SetSelection(js_idx)
+        grid.Add(self.js_engine_choice, 0, wx.EXPAND)
+
+        vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 12)
+
+        path_row = wx.BoxSizer(wx.HORIZONTAL)
+        path_row.Add(wx.StaticText(page, label=_("settings.engine_js_path")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.js_path_txt = wx.TextCtrl(page, value=str(self.config.get("engine", "js_runtime_path", default="") or ""))
+        js_browse_btn = wx.Button(page, label=_("settings.dl_browse"))
+        path_row.Add(self.js_path_txt, 1, wx.RIGHT, 8)
+        path_row.Add(js_browse_btn, 0)
+        vbox.Add(path_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        page.SetSizer(vbox)
+        self.notebook.AddPage(page, _("settings.tab.playback"))
+        js_browse_btn.Bind(wx.EVT_BUTTON, self._on_browse_js)
+
+    def _on_browse_js(self, _event: wx.CommandEvent) -> None:
+        with wx.FileDialog(self, message=_("settings.engine_js_path"), wildcard="Executable (*.exe)|*.exe|All (*.*)|*.*") as dlg:
+            if dlg.ShowModal() == wx.ID_OK:
+                self.js_path_txt.SetValue(dlg.GetPath())
+
+    # ------------------------------------------------------------------
+    # Tab 4: App (GitHub) & yt-dlp Updates (Release / Beta)
+    # ------------------------------------------------------------------
+
+    def _build_updates_tab(self) -> None:
+        page = wx.Panel(self.notebook)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        # Box 1: App GitHub Updates
+        app_box = wx.StaticBox(page, label=_("settings.app_upd_box", repo=GITHUB_REPO))
+        app_sizer = wx.StaticBoxSizer(app_box, wx.VERTICAL)
+        app_sizer.Add(wx.StaticText(page, label=_("settings.app_upd_current", version=APP_VERSION)), 0, wx.ALL, 6)
+
+        app_ch_row = wx.BoxSizer(wx.HORIZONTAL)
+        app_ch_row.Add(wx.StaticText(page, label=_("settings.upd_channel")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.app_channel_choice = wx.Choice(page, choices=[_(k) for _code, k in UPDATE_CHANNELS])
+        cur_app_ch = str(self.config.get("engine", "app_channel", default="stable") or "stable")
+        app_ch_idx = next((i for i, (code, _lbl) in enumerate(UPDATE_CHANNELS) if code == cur_app_ch), 0)
+        self.app_channel_choice.SetSelection(app_ch_idx)
+        app_ch_row.Add(self.app_channel_choice, 0)
+        app_sizer.Add(app_ch_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        self.app_upd_startup_cb = wx.CheckBox(page, label=_("settings.app_upd_on_start"))
+        self.app_upd_startup_cb.SetValue(bool(self.config.get("engine", "check_app_updates_on_start", default=True)))
+        app_sizer.Add(self.app_upd_startup_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        app_btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.app_check_btn = wx.Button(page, label=_("settings.app_upd_check_btn"))
+        self.app_open_btn = wx.Button(page, label=_("settings.app_upd_open_btn"))
+        self.app_open_btn.Enable(False)
+        app_btn_row.Add(self.app_check_btn, 0, wx.RIGHT, 8)
+        app_btn_row.Add(self.app_open_btn, 0)
+        app_sizer.Add(app_btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        self.app_upd_status_txt = wx.TextCtrl(page, value="", style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 72))
+        app_sizer.Add(self.app_upd_status_txt, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 6)
+        vbox.Add(app_sizer, 0, wx.ALL | wx.EXPAND, 10)
+
+        # Box 2: yt-dlp Updates
+        yt_box = wx.StaticBox(page, label=_("settings.yt_upd_box"))
+        yt_sizer = wx.StaticBoxSizer(yt_box, wx.VERTICAL)
+
+        ver, src = get_current_ytdlp_info()
+        self.upd_ver_lbl = wx.StaticText(page, label=_("settings.upd_current", version=ver))
+        self.upd_src_lbl = wx.StaticText(page, label=_("settings.upd_source", source=src))
+        yt_sizer.Add(self.upd_ver_lbl, 0, wx.LEFT | wx.TOP | wx.RIGHT, 6)
+        yt_sizer.Add(self.upd_src_lbl, 0, wx.LEFT | wx.TOP | wx.RIGHT, 4)
+
+        ch_row = wx.BoxSizer(wx.HORIZONTAL)
+        ch_row.Add(wx.StaticText(page, label=_("settings.upd_channel")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.upd_channel_choice = wx.Choice(page, choices=[_(k) for _code, k in UPDATE_CHANNELS])
+        cur_ch = str(self.config.get("engine", "ytdlp_channel", default="stable") or "stable")
+        ch_idx = next((i for i, (code, _lbl) in enumerate(UPDATE_CHANNELS) if code == cur_ch), 0)
+        self.upd_channel_choice.SetSelection(ch_idx)
+        ch_row.Add(self.upd_channel_choice, 0)
+        yt_sizer.Add(ch_row, 0, wx.ALL, 6)
+
+        self.upd_startup_cb = wx.CheckBox(page, label=_("settings.upd_on_start"))
+        self.upd_startup_cb.SetValue(bool(self.config.get("engine", "check_updates_on_start", default=False)))
+        yt_sizer.Add(self.upd_startup_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.upd_check_btn = wx.Button(page, label=_("settings.upd_check_btn"))
+        self.upd_install_btn = wx.Button(page, label=_("settings.upd_install_btn"))
+        self.upd_install_btn.Enable(False)
+        btn_row.Add(self.upd_check_btn, 0, wx.RIGHT, 10)
+        btn_row.Add(self.upd_install_btn, 0)
+        yt_sizer.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        self.upd_status_txt = wx.TextCtrl(page, value="", style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 72))
+        yt_sizer.Add(self.upd_status_txt, 1, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 6)
+        vbox.Add(yt_sizer, 1, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        page.SetSizer(vbox)
+        self.notebook.AddPage(page, _("settings.tab.updates"))
+
+        self.app_check_btn.Bind(wx.EVT_BUTTON, self._on_check_app_updates)
+        self.app_open_btn.Bind(wx.EVT_BUTTON, self._on_open_app_release)
+        self.upd_check_btn.Bind(wx.EVT_BUTTON, self._on_check_updates)
+        self.upd_install_btn.Bind(wx.EVT_BUTTON, self._on_install_update)
+
+    def _selected_app_channel(self) -> str:
+        idx = self.app_channel_choice.GetSelection()
+        if 0 <= idx < len(UPDATE_CHANNELS):
+            return UPDATE_CHANNELS[idx][0]
+        return "stable"
+
+    def _on_check_app_updates(self, _event: wx.CommandEvent) -> None:
+        ch = self._selected_app_channel()
+        self.app_check_btn.Enable(False)
+        self.app_open_btn.Enable(False)
+        self.app_upd_status_txt.SetValue(_("settings.upd_checking"))
+        speaker.say(_("settings.upd_checking"))
+
+        def _worker() -> None:
+            try:
+                res = check_app_updates(channel=ch)
+                wx.CallAfter(self._on_app_check_done, res, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_app_check_done, None, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_app_check_done(self, res: AppUpdateResult | None, err: str | None) -> None:
+        if not self:
+            return
+        self.app_check_btn.Enable(True)
+        if err or res is None:
+            msg = _("settings.upd_failed", error=err or "Unknown")
+            self.app_upd_status_txt.SetValue(msg)
+            speaker.say(msg)
+            return
+
+        self._last_app_update = res
+        if res.update_available:
+            header = _("settings.app_upd_available", latest=res.latest_version, current=res.current_version)
+            self.app_open_btn.Enable(True)
+        else:
+            header = _("settings.upd_up_to_date", version=res.current_version)
+            self.app_open_btn.Enable(bool(res.release_url))
+        text = f"{header}\r\n{res.notes}" if res.notes else header
+        self.app_upd_status_txt.SetValue(text.replace("\n", "\r\n"))
+        speaker.say(header)
+
+    def _on_open_app_release(self, _event: wx.CommandEvent) -> None:
+        if not self._last_app_update:
+            return
+        target = self._last_app_update.download_url or self._last_app_update.release_url
+        if target:
+            webbrowser.open(target)
+
+    def _selected_channel(self) -> str:
+        idx = self.upd_channel_choice.GetSelection()
+        if 0 <= idx < len(UPDATE_CHANNELS):
+            return UPDATE_CHANNELS[idx][0]
+        return "stable"
+
+    def _on_check_updates(self, _event: wx.CommandEvent) -> None:
+        ch = self._selected_channel()
+        self.upd_check_btn.Enable(False)
+        self.upd_install_btn.Enable(False)
+        self.upd_status_txt.SetValue(_("settings.upd_checking"))
+        speaker.say(_("settings.upd_checking"))
+
+        def _worker() -> None:
+            try:
+                res = check_for_updates(channel=ch)
+                wx.CallAfter(self._on_check_done, res, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_check_done, None, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_check_done(self, res: UpdateCheckResult | None, err: str | None) -> None:
+        if not self:
+            return
+        self.upd_check_btn.Enable(True)
+        if err or res is None:
+            msg = _("settings.upd_failed", error=err or "Unknown")
+            self.upd_status_txt.SetValue(msg)
+            speaker.say(msg)
+            return
+
+        self._last_update_check = res
+        if res.update_available:
+            msg = _("settings.upd_available", latest=res.latest_version, current=res.current_version)
+            self.upd_install_btn.Enable(True)
+        else:
+            msg = _("settings.upd_up_to_date", version=res.current_version)
+            # Also allow reinstalling/switching channel if user wants
+            self.upd_install_btn.Enable(res.channel == "beta")
+        self.upd_status_txt.SetValue(msg)
+        speaker.say(msg)
+
+    def _on_install_update(self, _event: wx.CommandEvent) -> None:
+        if not self._last_update_check:
+            return
+        res = self._last_update_check
+        self.upd_check_btn.Enable(False)
+        self.upd_install_btn.Enable(False)
+        msg = _("settings.upd_downloading", version=res.latest_version)
+        self.upd_status_txt.SetValue(msg)
+        speaker.say(msg)
+
+        def _worker() -> None:
+            try:
+                install_update(res.download_url)
+                wx.CallAfter(self._on_install_done, res.latest_version, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_install_done, res.latest_version, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_install_done(self, version: str, err: str | None) -> None:
+        if not self:
+            return
+        self.upd_check_btn.Enable(True)
+        if err:
+            msg = _("settings.upd_failed", error=err)
+            self.upd_status_txt.SetValue(msg)
+            speaker.say(msg)
+        else:
+            msg = _("settings.upd_installed", version=version)
+            self.upd_status_txt.SetValue(msg)
+            speaker.say(msg)
+            wx.MessageBox(msg, _("settings.tab.updates"), wx.OK | wx.ICON_INFORMATION, self)
+
+    # ------------------------------------------------------------------
+    # Tab 5: Hotkeys
+    # ------------------------------------------------------------------
+
+    def _build_hotkeys_tab(self) -> None:
+        page = wx.Panel(self.notebook)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.hk_list = wx.ListCtrl(page, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.hk_list.InsertColumn(0, _("settings.hk_col_action"), width=320)
+        self.hk_list.InsertColumn(1, _("settings.hk_col_shortcut"), width=180)
+        self.hk_list.InsertColumn(2, _("settings.hk_col_enabled"), width=110)
+        vbox.Add(self.hk_list, 1, wx.ALL | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        edit_btn = wx.Button(page, label=_("settings.hk_edit"))
+        toggle_btn = wx.Button(page, label=_("settings.hk_toggle"))
+        clear_btn = wx.Button(page, label=_("settings.hk_clear"))
+        reset_one_btn = wx.Button(page, label=_("settings.hk_reset_one"))
+        reset_all_btn = wx.Button(page, label=_("settings.hk_reset_all"))
+
+        btn_row.Add(edit_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(toggle_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(clear_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(reset_one_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(reset_all_btn, 0)
+        vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        page.SetSizer(vbox)
+        self.notebook.AddPage(page, _("settings.tab.hotkeys"))
+
+        self._refresh_hotkeys_list(0)
+
+        self.hk_list.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._edit_selected_hotkey())
+        edit_btn.Bind(wx.EVT_BUTTON, lambda _e: self._edit_selected_hotkey())
+        toggle_btn.Bind(wx.EVT_BUTTON, lambda _e: self._toggle_selected_hotkey())
+        clear_btn.Bind(wx.EVT_BUTTON, lambda _e: self._clear_selected_hotkey())
+        reset_one_btn.Bind(wx.EVT_BUTTON, lambda _e: self._reset_one_hotkey())
+        reset_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._reset_all_hotkeys())
+
+    def _refresh_hotkeys_list(self, select_idx: int = -1) -> None:
+        self.hk_list.DeleteAllItems()
+        for idx, action in enumerate(ACTION_ORDER):
+            entry = self._hotkeys_draft.get(action, DEFAULT_HOTKEYS[action])
+            shortcut = str(entry.get("shortcut") or "")
+            enabled = bool(entry.get("enabled", True)) and bool(shortcut)
+            row = self.hk_list.InsertItem(idx, _(f"action.{action}"))
+            self.hk_list.SetItem(row, 1, shortcut if shortcut else _("settings.hk_empty_text"))
+            self.hk_list.SetItem(row, 2, _("common.enabled") if enabled else _("common.disabled"))
+        if 0 <= select_idx < len(ACTION_ORDER):
+            self.hk_list.Select(select_idx)
+            self.hk_list.Focus(select_idx)
+
+    def _selected_hk_action(self) -> tuple[int, str] | None:
+        idx = self.hk_list.GetFirstSelected()
+        if 0 <= idx < len(ACTION_ORDER):
+            return idx, ACTION_ORDER[idx]
+        return None
+
+    def _edit_selected_hotkey(self) -> None:
+        sel = self._selected_hk_action()
+        if not sel:
+            return
+        idx, action = sel
+        cur = str(self._hotkeys_draft.get(action, {}).get("shortcut", ""))
+        with HotkeyCaptureDialog(self, _(f"action.{action}"), cur) as dlg:
+            if dlg.ShowModal() == wx.ID_OK:
+                new_sc = dlg.shortcut
+                self._hotkeys_draft[action] = {"shortcut": new_sc, "enabled": bool(new_sc)}
+                self._refresh_hotkeys_list(idx)
+
+    def _toggle_selected_hotkey(self) -> None:
+        sel = self._selected_hk_action()
+        if not sel:
+            return
+        idx, action = sel
+        entry = self._hotkeys_draft.setdefault(action, copy.deepcopy(DEFAULT_HOTKEYS[action]))
+        if not entry.get("shortcut"):
+            return
+        entry["enabled"] = not bool(entry.get("enabled", True))
+        self._refresh_hotkeys_list(idx)
+
+    def _clear_selected_hotkey(self) -> None:
+        sel = self._selected_hk_action()
+        if not sel:
+            return
+        idx, action = sel
+        self._hotkeys_draft[action] = {"shortcut": "", "enabled": False}
+        self._refresh_hotkeys_list(idx)
+
+    def _reset_one_hotkey(self) -> None:
+        sel = self._selected_hk_action()
+        if not sel:
+            return
+        idx, action = sel
+        self._hotkeys_draft[action] = copy.deepcopy(DEFAULT_HOTKEYS[action])
+        self._refresh_hotkeys_list(idx)
+
+    def _reset_all_hotkeys(self) -> None:
+        self._hotkeys_draft = copy.deepcopy(DEFAULT_HOTKEYS)
+        self._refresh_hotkeys_list(0)
+
+    # ------------------------------------------------------------------
+    # Save
+    # ------------------------------------------------------------------
+
+    def _on_save(self, _event: wx.CommandEvent) -> None:
+        old_lang = self.config.get("language", default="system")
+        new_lang = LANG_CHOICES[self.lang_choice.GetSelection()][0]
+        self.language_changed = old_lang != new_lang
+
+        self.config.data["language"] = new_lang
+        self.config.data["speech_announcements"] = self.speech_cb.GetValue()
+        self.config.data["search_limit"] = self.search_limit_spin.GetValue()
+        self.config.data["comments_limit"] = self.comments_limit_spin.GetValue()
+
+        dl = self.config.data.setdefault("download", {})
+        dl["folder"] = self.dl_folder_txt.GetValue().strip()
+        dl["audio_format"] = AUDIO_FORMATS[self.audio_fmt_choice.GetSelection()]
+        dl["mp3_bitrate"] = MP3_BITRATES[self.bitrate_choice.GetSelection()]
+        dl["video_format"] = VIDEO_FORMATS[self.video_fmt_choice.GetSelection()]
+        dl["video_quality"] = VIDEO_QUALITIES[self.video_quality_choice.GetSelection()]
+
+        pb = self.config.data.setdefault("playback", {})
+        pb["audio_only_default"] = self.pb_audio_only_cb.GetValue()
+        pb["show_video_panel"] = self.pb_show_video_cb.GetValue()
+        pb["volume"] = self.pb_vol_spin.GetValue()
+        pb["seek_step"] = self.pb_seek_spin.GetValue()
+        pb["seek_step_big"] = self.pb_seek_big_spin.GetValue()
+        pb["speed_step"] = float(SPEED_STEPS[self.speed_step_choice.GetSelection()])
+        pb["max_video_height"] = int(STREAM_HEIGHTS[self.stream_height_choice.GetSelection()])
+        pb["hwdec"] = HWDEC_MODES[self.hwdec_choice.GetSelection()]
+
+        eng = self.config.data.setdefault("engine", {})
+        eng["js_runtime"] = JS_ENGINES[self.js_engine_choice.GetSelection()][0]
+        eng["js_runtime_path"] = self.js_path_txt.GetValue().strip()
+        eng["ytdlp_channel"] = self._selected_channel()
+        eng["check_updates_on_start"] = self.upd_startup_cb.GetValue()
+        eng["app_channel"] = self._selected_app_channel()
+        eng["check_app_updates_on_start"] = self.app_upd_startup_cb.GetValue()
+
+        self.config.data["hotkeys"] = copy.deepcopy(self._hotkeys_draft)
+        self.config.save()
+        self.EndModal(wx.ID_OK)

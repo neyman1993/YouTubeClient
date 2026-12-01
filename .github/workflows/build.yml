@@ -1,0 +1,106 @@
+name: Build Portable Windows Release
+
+on:
+  push:
+    branches: [ "main", "master" ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Download portable binaries (libmpv, QuickJS, FFmpeg)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path bin, _tmp | Out-Null
+
+          # QuickJS
+          $qjsRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/quickjs-ng/quickjs/releases/latest' -Headers @{'User-Agent'='CI'}
+          $qjsAsset = $qjsRel.assets | Where-Object { $_.name -eq 'qjs-windows-x86_64.exe' } | Select-Object -First 1
+          Invoke-WebRequest -Uri $qjsAsset.browser_download_url -OutFile bin\qjs.exe
+
+          # libmpv
+          $mpvRel = Invoke-RestMethod -Uri 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest' -Headers @{'User-Agent'='CI'}
+          $mpvAsset = $mpvRel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-[0-9].*\.7z$' } | Select-Object -First 1
+          Invoke-WebRequest -Uri $mpvAsset.browser_download_url -OutFile _tmp\mpv.7z
+          tar -xf _tmp\mpv.7z -C _tmp
+          $dll = Get-ChildItem -Path _tmp -Recurse -Filter 'libmpv-2.dll' | Select-Object -First 1
+          Copy-Item $dll.FullName bin\libmpv-2.dll -Force
+
+          # FFmpeg
+          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile _tmp\ffmpeg.zip
+          Expand-Archive _tmp\ffmpeg.zip -DestinationPath _tmp\ff
+          $ffexe = Get-ChildItem -Path _tmp\ff -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
+          $fpexe = Get-ChildItem -Path _tmp\ff -Recurse -Filter 'ffprobe.exe' | Select-Object -First 1
+          Copy-Item $ffexe.FullName bin\ffmpeg.exe -Force
+          Copy-Item $fpexe.FullName bin\ffprobe.exe -Force
+          Remove-Item -Recurse -Force _tmp
+
+      - name: Run unit tests
+        run: pytest tests/test_core.py -v
+
+      - name: Build portable EXE
+        run: python build_portable.py
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist\YouTubeClient\* -DestinationPath YouTubeClient-windows-x64.zip -Force
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YouTubeClient-windows-x64
+          path: YouTubeClient-windows-x64.zip
+
+      - name: Publish Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "YouTube Client v1.0.0"
+          body: |
+            [lang:ru]
+            ### Что нового в версии 1.0.0:
+            - Портативный клиент YouTube на wxPython для пользователей скринридеров (NVDA / JAWS)
+            - Вход в аккаунт Google / YouTube через браузер без ключей API и импорт подписок из Google Takeout
+            - Скачивание аудио (MP3 с настройкой битрейта) и видео + озвучивание прогресса загрузки по F6
+            - Просмотр описания, комментариев, лайки/дизлайки, настройка горячих клавиш и обновления с GitHub
+
+            [lang:tr]
+            ### Sürüm 1.0.0 yenilikleri:
+            - Ekran okuyucular (NVDA / JAWS) için erişilebilir taşınabilir wxPython YouTube istemcisi
+            - API anahtarı olmadan tarayıcı üzerinden Google / YouTube girişi ve Google Takeout abonelik içe aktarma
+            - Ses (bit hızı ayarlı MP3) ve video indirme + F6 ile indirme durumu seslendirme
+
+            [lang:en]
+            ### What's new in v1.0.0:
+            - Accessible portable wxPython YouTube client built for screen readers (NVDA / JAWS)
+            - Keyless browser-based Google / YouTube login plus Google Takeout subscription import
+            - MP3 audio (configurable bitrate) and video downloading with F6 progress announcement
+
+            [lang:az]
+            ### 1.0.0 versiyasındakı yeniliklər:
+            - Ekran oxuyucular (NVDA / JAWS) üçün əlçatan portativ wxPython YouTube klienti
+            - API açarsız brauzer vasitəsilə Google / YouTube girişi və Google Takeout abunəlik idxalı
+            - Səs (bitreyt sazlamalı MP3) və video yükləmə + F6 ilə yükləmə gedişatının səsləndirilməsi
+          files: YouTubeClient-windows-x64.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

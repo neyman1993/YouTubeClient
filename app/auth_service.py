@@ -1,0 +1,475 @@
+from __future__ import annotations
+
+import csv
+import json
+import re
+import shutil
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import requests
+
+from app.config import ConfigManager
+from app.innertube_client import (
+    COOKIES_TXT_FILE,
+    InnerTubeAuthClient,
+    import_cookies_from_installed_browser,
+    interactive_browser_login,
+)
+from app.paths import DATA_DIR, ensure_portable_dirs
+from app.youtube_service import VideoItem
+
+CLIENT_SECRET_FILE = DATA_DIR / "client_secret.json"
+GOOGLE_TOKEN_FILE = DATA_DIR / "google_token.json"
+SUBSCRIPTIONS_FILE = DATA_DIR / "subscriptions.json"
+
+SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]
+CHANNEL_ID_RE = re.compile(r"\b(UC[A-Za-z0-9_-]{22})\b")
+
+
+@dataclass
+class SubscribedChannel:
+    channel_id: str
+    title: str
+    url: str
+    source: str = "local"  # local | import | google
+
+
+class AuthAndSubscriptionsService:
+    """Handles keyless browser Google/YouTube login (InnerTube), optional OAuth, imports, RSS feeds, and rating."""
+
+    def __init__(self, config: ConfigManager) -> None:
+        ensure_portable_dirs()
+        self.config = config
+        self.channels: dict[str, SubscribedChannel] = {}
+        self.load_subscriptions()
+
+    # ------------------------------------------------------------------
+    # Local / Cached Subscriptions Persistence & Import
+    # ------------------------------------------------------------------
+
+    def load_subscriptions(self) -> list[SubscribedChannel]:
+        self.channels = {}
+        if SUBSCRIPTIONS_FILE.is_file():
+            try:
+                raw = json.loads(SUBSCRIPTIONS_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    for item in raw:
+                        cid = str(item.get("channel_id") or "").strip()
+                        if not cid:
+                            continue
+                        title = str(item.get("title") or cid).strip()
+                        url = str(item.get("url") or f"https://www.youtube.com/channel/{cid}").strip()
+                        source = str(item.get("source") or "local")
+                        self.channels[cid] = SubscribedChannel(cid, title, url, source)
+            except Exception:
+                self.channels = {}
+        return self.get_subscriptions()
+
+    def save_subscriptions(self) -> None:
+        payload = [
+            {
+                "channel_id": ch.channel_id,
+                "title": ch.title,
+                "url": ch.url,
+                "source": ch.source,
+            }
+            for ch in sorted(self.channels.values(), key=lambda c: c.title.lower())
+        ]
+        SUBSCRIPTIONS_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def get_subscriptions(self) -> list[SubscribedChannel]:
+        return sorted(self.channels.values(), key=lambda c: c.title.lower())
+
+    def is_subscribed(self, channel_id: str) -> bool:
+        return bool(channel_id and channel_id in self.channels)
+
+    def add_subscription(self, channel_id: str, title: str, url: str = "", source: str = "local") -> bool:
+        cid = channel_id.strip()
+        if not cid:
+            return False
+        if not url:
+            url = f"https://www.youtube.com/channel/{cid}"
+        is_new = cid not in self.channels
+        self.channels[cid] = SubscribedChannel(cid, title.strip() or cid, url, source)
+        self.save_subscriptions()
+        return is_new
+
+    def remove_subscription(self, channel_id: str) -> bool:
+        if channel_id in self.channels:
+            del self.channels[channel_id]
+            self.save_subscriptions()
+            return True
+        return False
+
+    def clear_local_subscriptions(self) -> None:
+        self.channels.clear()
+        self.save_subscriptions()
+
+    def import_subscriptions_file(self, file_path: str | Path) -> tuple[int, int]:
+        """Import Google Takeout CSV, JSON, or OPML subscriptions file."""
+        path = Path(file_path)
+        if not path.is_file():
+            raise FileNotFoundError(str(path))
+
+        ext = path.suffix.lower()
+        if ext == ".csv":
+            parsed = self._parse_takeout_csv(path)
+        elif ext == ".json":
+            parsed = self._parse_json_subs(path)
+        elif ext in (".opml", ".xml"):
+            parsed = self._parse_opml_subs(path)
+        else:
+            text = path.read_text(encoding="utf-8-sig", errors="replace").lstrip()
+            if text.startswith("{") or text.startswith("["):
+                parsed = self._parse_json_subs(path)
+            elif text.startswith("<"):
+                parsed = self._parse_opml_subs(path)
+            else:
+                parsed = self._parse_takeout_csv(path)
+
+        added = 0
+        for ch in parsed:
+            if ch.channel_id not in self.channels:
+                added += 1
+            self.channels[ch.channel_id] = ch
+
+        self.save_subscriptions()
+        return added, len(self.channels)
+
+    def _parse_takeout_csv(self, path: Path) -> list[SubscribedChannel]:
+        results: list[SubscribedChannel] = []
+        raw_text = path.read_text(encoding="utf-8-sig", errors="replace")
+        reader = csv.reader(raw_text.splitlines())
+        for row_idx, row in enumerate(reader):
+            if not row:
+                continue
+            joined = " ".join(row)
+            match = CHANNEL_ID_RE.search(joined)
+            if not match:
+                continue
+            cid = match.group(1)
+            url = f"https://www.youtube.com/channel/{cid}"
+            title = ""
+            for cell in row:
+                c = cell.strip()
+                if not c:
+                    continue
+                if "youtube.com/" in c or c.startswith("http"):
+                    url = c
+                elif c != cid:
+                    title = c
+            if row_idx == 0 and title.lower() in ("channel title", "название канала"):
+                continue
+            results.append(SubscribedChannel(cid, title or cid, url, source="import"))
+        return results
+
+    def _parse_json_subs(self, path: Path) -> list[SubscribedChannel]:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        results: list[SubscribedChannel] = []
+        items = data if isinstance(data, list) else data.get("items", [])
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            snippet = entry.get("snippet")
+            if isinstance(snippet, dict):
+                res = snippet.get("resourceId") or {}
+                cid = str(res.get("channelId") or entry.get("channelId") or "").strip()
+                title = str(snippet.get("title") or cid).strip()
+            else:
+                cid = str(entry.get("channel_id") or entry.get("channelId") or entry.get("id") or "").strip()
+                title = str(entry.get("title") or entry.get("channelTitle") or cid).strip()
+                if not cid:
+                    m = CHANNEL_ID_RE.search(json.dumps(entry))
+                    if m:
+                        cid = m.group(1)
+            if cid:
+                url = str(entry.get("url") or f"https://www.youtube.com/channel/{cid}")
+                results.append(SubscribedChannel(cid, title or cid, url, source="import"))
+        return results
+
+    def _parse_opml_subs(self, path: Path) -> list[SubscribedChannel]:
+        tree = ET.parse(path)
+        root = tree.getroot()
+        results: list[SubscribedChannel] = []
+        for outline in root.iter("outline"):
+            xml_url = outline.attrib.get("xmlUrl") or outline.attrib.get("htmlUrl") or ""
+            m = CHANNEL_ID_RE.search(xml_url)
+            if not m:
+                continue
+            cid = m.group(1)
+            title = (outline.attrib.get("title") or outline.attrib.get("text") or cid).strip()
+            results.append(
+                SubscribedChannel(
+                    cid,
+                    title,
+                    f"https://www.youtube.com/channel/{cid}",
+                    source="import",
+                )
+            )
+        return results
+
+    # ------------------------------------------------------------------
+    # Keyless Browser Account (InnerTube) + Optional OAuth 2.0
+    # ------------------------------------------------------------------
+
+    def _get_innertube(self) -> InnerTubeAuthClient | None:
+        return InnerTubeAuthClient.load_saved()
+
+    def _get_oauth_credentials(self) -> Any | None:
+        if not GOOGLE_TOKEN_FILE.is_file():
+            return None
+        from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
+
+        creds = Credentials.from_authorized_user_file(str(GOOGLE_TOKEN_FILE), SCOPES)
+        if creds and creds.expired and creds.refresh_token:
+            creds.refresh(Request())
+            GOOGLE_TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+        if creds and creds.valid:
+            return creds
+        return None
+
+    def is_google_signed_in(self) -> bool:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return True
+        try:
+            return self._get_oauth_credentials() is not None
+        except Exception:
+            return False
+
+    def get_google_account_label(self) -> str:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.account_label or "Google / YouTube"
+        creds = self._get_oauth_credentials()
+        if not creds:
+            return ""
+        try:
+            import googleapiclient.discovery
+
+            yt = googleapiclient.discovery.build("youtube", "v3", credentials=creds)
+            resp = yt.channels().list(part="snippet", mine=True).execute()
+            items = resp.get("items") or []
+            if items:
+                return str(items[0]["snippet"].get("title") or "Google Account")
+        except Exception:
+            pass
+        return "Google Account"
+
+    def sign_in_via_browser(self) -> str:
+        """Open Edge/Chrome login window (no API keys required) and capture session."""
+        _cookies, label = interactive_browser_login()
+        self.config.set("account", "use_cookies", True)
+        self.config.set("account", "cookies_file", str(COOKIES_TXT_FILE))
+        return label
+
+    def import_session_from_browser(self, browser_name: str) -> str:
+        """Grab session cookies directly from an already signed-in desktop browser."""
+        label = import_cookies_from_installed_browser(browser_name)
+        self.config.set("account", "use_cookies", True)
+        self.config.set("account", "cookies_file", str(COOKIES_TXT_FILE))
+        return label
+
+    def has_client_secret(self) -> bool:
+        return CLIENT_SECRET_FILE.is_file()
+
+    def set_client_secret(self, src_path: str | Path) -> Path:
+        shutil.copy2(str(src_path), str(CLIENT_SECRET_FILE))
+        return CLIENT_SECRET_FILE
+
+    def sign_in_google(self) -> str:
+        """Primary sign-in: uses keyless browser sign-in unless OAuth client_secret is explicitly used."""
+        return self.sign_in_via_browser()
+
+    def sign_out_google(self) -> None:
+        InnerTubeAuthClient.clear_session()
+        if GOOGLE_TOKEN_FILE.is_file():
+            GOOGLE_TOKEN_FILE.unlink()
+        if COOKIES_TXT_FILE.is_file():
+            COOKIES_TXT_FILE.unlink()
+        self.config.set("account", "use_cookies", False)
+
+    def _build_youtube_api(self) -> Any:
+        creds = self._get_oauth_credentials()
+        if not creds:
+            raise RuntimeError("Not signed in to Google Account")
+        import googleapiclient.discovery
+
+        return googleapiclient.discovery.build("youtube", "v3", credentials=creds)
+
+    def sync_google_subscriptions(self) -> list[SubscribedChannel]:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            raw = it.fetch_subscribed_channels()
+            synced: list[SubscribedChannel] = []
+            for item in raw:
+                ch = SubscribedChannel(
+                    channel_id=item["channel_id"],
+                    title=item["title"],
+                    url=item["url"],
+                    source="google",
+                )
+                self.channels[ch.channel_id] = ch
+                synced.append(ch)
+            self.save_subscriptions()
+            return synced
+
+        yt = self._build_youtube_api()
+        req = yt.subscriptions().list(part="snippet", mine=True, maxResults=50)
+        synced = []
+        while req is not None:
+            resp = req.execute()
+            for item in resp.get("items", []):
+                snippet = item.get("snippet") or {}
+                cid = str((snippet.get("resourceId") or {}).get("channelId") or "")
+                title = str(snippet.get("title") or cid)
+                if cid:
+                    ch = SubscribedChannel(
+                        channel_id=cid,
+                        title=title,
+                        url=f"https://www.youtube.com/channel/{cid}",
+                        source="google",
+                    )
+                    self.channels[cid] = ch
+                    synced.append(ch)
+            req = yt.subscriptions().list_next(req, resp)
+        self.save_subscriptions()
+        return synced
+
+    def fetch_subscriptions_feed(self, max_per_channel: int = 5) -> list[VideoItem]:
+        # If signed in via InnerTube, fetch live personalized subscriptions feed first!
+        it = self._get_innertube()
+        if it and it.is_valid():
+            try:
+                live = it.fetch_subscriptions_feed(limit=50)
+                if live:
+                    return live
+            except Exception:
+                pass
+
+        channels = self.get_subscriptions()
+        if not channels:
+            return []
+
+        items: list[VideoItem] = []
+
+        def _fetch_one(ch: SubscribedChannel) -> list[VideoItem]:
+            rss_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={ch.channel_id}"
+            resp = requests.get(rss_url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
+            if not resp.ok:
+                return []
+            ns = {
+                "atom": "http://www.w3.org/2005/Atom",
+                "yt": "http://www.youtube.com/xml/schemas/2015",
+            }
+            root = ET.fromstring(resp.content)
+            out: list[VideoItem] = []
+            for entry in root.findall("atom:entry", ns)[:max_per_channel]:
+                vid_el = entry.find("yt:videoId", ns)
+                title_el = entry.find("atom:title", ns)
+                pub_el = entry.find("atom:published", ns)
+                author_el = entry.find("atom:author/atom:name", ns)
+                if vid_el is None or not vid_el.text:
+                    continue
+                vid = vid_el.text.strip()
+                pub_raw = (pub_el.text or "").strip() if pub_el is not None else ""
+                pub_fmt = pub_raw[:10]
+                if len(pub_fmt) == 10 and pub_fmt[4] == "-":
+                    pub_fmt = f"{pub_fmt[8:10]}.{pub_fmt[5:7]}.{pub_fmt[0:4]}"
+                out.append(
+                    VideoItem(
+                        video_id=vid,
+                        title=(title_el.text or vid).strip() if title_el is not None else vid,
+                        url=f"https://www.youtube.com/watch?v={vid}",
+                        channel=(author_el.text or ch.title).strip() if author_el is not None else ch.title,
+                        channel_id=ch.channel_id,
+                        channel_url=ch.url,
+                        published=pub_fmt,
+                        item_type="video",
+                    )
+                )
+            return out
+
+        with ThreadPoolExecutor(max_workers=min(12, max(1, len(channels)))) as pool:
+            futures = [pool.submit(_fetch_one, ch) for ch in channels]
+            for fut in as_completed(futures):
+                try:
+                    items.extend(fut.result())
+                except Exception:
+                    pass
+
+        def _sort_key(v: VideoItem) -> str:
+            p = v.published
+            if len(p) == 10 and p[2] == "." and p[5] == ".":
+                return f"{p[6:10]}-{p[3:5]}-{p[0:2]}"
+            return p
+
+        items.sort(key=_sort_key, reverse=True)
+        return items
+
+    def fetch_google_playlists(self) -> list[VideoItem]:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.fetch_playlists()
+
+        yt = self._build_youtube_api()
+        resp = yt.playlists().list(part="snippet,contentDetails", mine=True, maxResults=50).execute()
+        out: list[VideoItem] = []
+        for item in resp.get("items", []):
+            pid = str(item.get("id") or "")
+            snippet = item.get("snippet") or {}
+            count = (item.get("contentDetails") or {}).get("itemCount", 0)
+            out.append(
+                VideoItem(
+                    video_id=pid,
+                    title=str(snippet.get("title") or pid),
+                    url=f"https://www.youtube.com/playlist?list={pid}",
+                    channel=str(snippet.get("channelTitle") or ""),
+                    published=f"{count} videos",
+                    item_type="playlist",
+                )
+            )
+        return out
+
+    def fetch_google_liked_videos(self, max_results: int = 30) -> list[VideoItem]:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.fetch_liked_videos(limit=max_results)
+
+        yt = self._build_youtube_api()
+        resp = yt.videos().list(part="snippet,contentDetails", myRating="like", maxResults=max_results).execute()
+        out: list[VideoItem] = []
+        for item in resp.get("items", []):
+            vid = str(item.get("id") or "")
+            snippet = item.get("snippet") or {}
+            pub = str(snippet.get("publishedAt") or "")[:10]
+            if len(pub) == 10 and pub[4] == "-":
+                pub = f"{pub[8:10]}.{pub[5:7]}.{pub[0:4]}"
+            out.append(
+                VideoItem(
+                    video_id=vid,
+                    title=str(snippet.get("title") or vid),
+                    url=f"https://www.youtube.com/watch?v={vid}",
+                    channel=str(snippet.get("channelTitle") or ""),
+                    channel_id=str(snippet.get("channelId") or ""),
+                    published=pub,
+                    item_type="video",
+                )
+            )
+        return out
+
+    def rate_video(self, video_id: str, rating: str) -> None:
+        """Rate video: 'like', 'dislike', or 'none'."""
+        if rating not in ("like", "dislike", "none"):
+            raise ValueError(f"Unsupported rating: {rating}")
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.rate_video(video_id, rating)
+            return
+        yt = self._build_youtube_api()
+        yt.videos().rate(id=video_id, rating=rating).execute()

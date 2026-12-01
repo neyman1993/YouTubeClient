@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+
+def get_app_dir() -> Path:
+    """Return the portable application root directory."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent.parent
+
+
+APP_DIR = get_app_dir()
+BIN_DIR = APP_DIR / "bin"
+DATA_DIR = APP_DIR / "data"
+YTDLP_EXT_DIR = APP_DIR / "ytdlp_ext"
+LOCALES_DIR = Path(__file__).resolve().parent / "locales"
+DEFAULT_DOWNLOADS_DIR = APP_DIR / "downloads"
+
+
+def ensure_portable_dirs() -> None:
+    """Create required portable directories if missing."""
+    for d in (BIN_DIR, DATA_DIR, YTDLP_EXT_DIR, DEFAULT_DOWNLOADS_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def setup_portable_environment() -> None:
+    """Configure PATH, DLL directories, and external yt-dlp override before imports."""
+    ensure_portable_dirs()
+
+    # Allow live-updated external yt_dlp package to take precedence over frozen/site-packages
+    ext_pkg = YTDLP_EXT_DIR / "yt_dlp" / "__init__.py"
+    if ext_pkg.exists():
+        ext_str = str(YTDLP_EXT_DIR)
+        if ext_str not in sys.path:
+            sys.path.insert(0, ext_str)
+
+    # Ensure libmpv-2.dll, ffmpeg.exe, ffprobe.exe, qjs.exe are discoverable
+    search_dirs = [str(BIN_DIR), str(APP_DIR)]
+    current_path = os.environ.get("PATH", "")
+    os.environ["PATH"] = os.pathsep.join(search_dirs + ([current_path] if current_path else []))
+
+    if hasattr(os, "add_dll_directory"):
+        for d in search_dirs:
+            if os.path.isdir(d):
+                try:
+                    os.add_dll_directory(d)
+                except OSError:
+                    pass
+
+
+def find_binary(name: str) -> str | None:
+    """Locate a bundled binary inside bin/ or app root, falling back to PATH."""
+    for base in (BIN_DIR, APP_DIR):
+        candidate = base / name
+        if candidate.is_file():
+            return str(candidate)
+    import shutil
+
+    return shutil.which(name)

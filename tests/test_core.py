@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from app.paths import setup_portable_environment
+
+setup_portable_environment()
+
+import wx  # noqa: E402
+
+from app.app_updater import _parse_ver, extract_localized_notes  # noqa: E402
+from app.auth_service import AuthAndSubscriptionsService  # noqa: E402
+from app.config import ConfigManager, DEFAULT_HOTKEYS  # noqa: E402
+from app.hotkeys import HotkeyManager, normalize_shortcut  # noqa: E402
+from app.i18n import Translator  # noqa: E402
+from app.innertube_client import InnerTubeAuthClient, load_cookies_txt_as_list, write_netscape_cookies  # noqa: E402
+from app.player import MpvPlayer  # noqa: E402
+from app.youtube_service import YouTubeService, extract_video_id, format_duration  # noqa: E402
+from app.ytdlp_updater import _parse_ver_tuple  # noqa: E402
+
+
+def test_locales_complete() -> None:
+    tr = Translator()
+    base_keys = set(tr._strings["en"].keys())
+    for lang in ("ru", "tr", "az"):
+        lang_keys = set(tr._strings[lang].keys())
+        missing = base_keys - lang_keys
+        assert not missing, f"Locale {lang} missing keys: {missing}"
+
+
+def test_config_and_hotkeys(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.json"
+    cfg = ConfigManager(path=cfg_path)
+    assert cfg.get("download", "audio_format") == "mp3"
+    assert cfg.get("download", "mp3_bitrate") == "192"
+
+    cfg.set("download", "mp3_bitrate", "320")
+    cfg2 = ConfigManager(path=cfg_path)
+    assert cfg2.get("download", "mp3_bitrate") == "320"
+
+    hm = HotkeyManager(DEFAULT_HOTKEYS)
+    assert hm.match("Return") == "play_selected"
+    assert hm.match("Space") == "toggle_pause"
+    assert hm.match("Escape") == "stop_playback"
+    assert normalize_shortcut("ctrl+shift+d") == "Ctrl+Shift+D"
+
+    # Disabling a hotkey removes match
+    custom = dict(DEFAULT_HOTKEYS)
+    custom["toggle_pause"] = {"shortcut": "Space", "enabled": False}
+    hm.load_from_config(custom)
+    assert hm.match("Space") is None
+
+
+def test_subscription_imports(tmp_path: Path, monkeypatch) -> None:
+    subs_file = tmp_path / "subs.json"
+    monkeypatch.setattr("app.auth_service.SUBSCRIPTIONS_FILE", subs_file)
+
+    cfg = ConfigManager(path=tmp_path / "cfg.json")
+    auth = AuthAndSubscriptionsService(cfg)
+
+    # Localized Russian Google Takeout CSV
+    csv_file = tmp_path / "subscriptions.csv"
+    csv_file.write_text(
+        "Идентификатор канала,URL канала,Название канала\n"
+        "UC_x5XG1OV2P6uZZ5FSM9Ttw,http://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw,Google for Developers\n",
+        encoding="utf-8",
+    )
+    added, total = auth.import_subscriptions_file(csv_file)
+    assert added == 1 and total == 1
+    assert auth.is_subscribed("UC_x5XG1OV2P6uZZ5FSM9Ttw")
+
+    # OPML import
+    opml_file = tmp_path / "subs.opml"
+    opml_file.write_text(
+        '<opml><body><outline text="Test Channel" xmlUrl="https://www.youtube.com/feeds/videos.xml?channel_id=UCBR8-60-B28hp2BmDPdntcQ"/></body></opml>',
+        encoding="utf-8",
+    )
+    added2, total2 = auth.import_subscriptions_file(opml_file)
+    assert added2 == 1 and total2 == 2
+
+    # JSON import
+    json_file = tmp_path / "subs.json"
+    json_file.write_text(
+        json.dumps([{"snippet": {"resourceId": {"channelId": "UCVHFbw7woebKtffvU1A1e_A"}, "title": "Android Developers"}}]),
+        encoding="utf-8",
+    )
+    added3, total3 = auth.import_subscriptions_file(json_file)
+    assert added3 == 1 and total3 == 3
+
+
+def test_yt_helpers_and_updater() -> None:
+    assert extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == "dQw4w9WgXcQ"
+    assert extract_video_id("https://youtu.be/dQw4w9WgXcQ?t=10") == "dQw4w9WgXcQ"
+    assert format_duration(3665) == "1:01:05"
+    assert _parse_ver_tuple("2026.11.24") > _parse_ver_tuple("2026.11.23")
+
+
+def test_mpv_stop_and_space_rule(tmp_path: Path) -> None:
+    cfg = ConfigManager(path=tmp_path / "cfg.json")
+    player = MpvPlayer(cfg)
+    try:
+        assert not player.has_media()
+        # Space (toggle_pause) must do nothing when stopped
+        assert player.toggle_pause() is None
+        player.stop()
+        assert not player.has_media()
+        assert player.toggle_pause() is None
+    finally:
+        player.shutdown()
+
+
+def test_yt_service_options(tmp_path: Path) -> None:
+    cfg = ConfigManager(path=tmp_path / "cfg.json")
+    yt = YouTubeService(cfg)
+    opts = yt._build_base_opts()
+    assert "ffmpeg_location" in opts
+    assert "js_runtimes" in opts
+    assert "quickjs" in opts["js_runtimes"]
+
+
+def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("app.auth_service.SUBSCRIPTIONS_FILE", tmp_path / "subs.json")
+    app = wx.App(False)
+    try:
+        from app.ui.account_dialog import AccountDialog, GuideDialog, UserGuideDialog
+        from app.ui.details_dialogs import DownloadManager, DownloadTask, DownloadsDialog, format_bytes
+        from app.ui.hotkey_dialog import HotkeyCaptureDialog
+        from app.ui.main_frame import MainFrame
+        from app.ui.settings_dialog import SettingsDialog
+
+        cfg = ConfigManager(path=tmp_path / "cfg.json")
+        assert cfg.get("playback", "audio_only_default") is True
+
+        frame = MainFrame(cfg)
+        assert frame.GetMenuBar() is not None
+        assert frame.video_panel.AcceptsFocusFromKeyboard() is False
+        assert not frame.video_panel.IsShown()
+
+        # Verify clean Tab focusable controls on root_panel (only search_ctrl, search_btn, results_list)
+        focusable = [w for w in frame.root_panel.GetChildren() if w.AcceptsFocusFromKeyboard()]
+        assert focusable == [frame.search_ctrl, frame.search_btn, frame.results_list]
+
+        dm = DownloadManager(frame.yt)
+        assert "No active" in dm.get_active_summary() or dm.get_active_summary()
+        t = DownloadTask("1", "Test", "https://youtu.be/dQw4w9WgXcQ", "audio", "downloading", 50.0, 5 * 1024 * 1024, 10 * 1024 * 1024, 1024 * 1024, 5)
+        dm.tasks.append(t)
+        summary = dm.get_active_summary()
+        assert "Test" in summary and "50%" in summary
+        assert format_bytes(10 * 1024 * 1024) == "10.0 MB"
+
+        # Instantiate every dialog cleanly to catch runtime construction errors
+        for dlg in (
+            SettingsDialog(frame, cfg),
+            AccountDialog(frame, cfg, frame.auth),
+            GuideDialog(frame),
+            UserGuideDialog(frame),
+            HotkeyCaptureDialog(frame, "Test", "Space"),
+            DownloadsDialog(frame, dm, cfg),
+        ):
+            dlg.Destroy()
+
+        frame.player.shutdown()
+        frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_innertube_cookies_and_app_updater(tmp_path: Path) -> None:
+    cookies_file = tmp_path / "cookies.txt"
+    sample = [
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1900000000, "name": "SAPISID", "value": "abc123"},
+        {"domain": ".youtube.com", "path": "/", "secure": True, "expires": 1900000000, "name": "SID", "value": "xyz789"},
+    ]
+    write_netscape_cookies(sample, cookies_file)
+    loaded = load_cookies_txt_as_list(cookies_file)
+    client = InnerTubeAuthClient.from_cookies_list(loaded, label="Tester")
+    assert client.is_valid()
+    assert client._sapisid_hash().startswith("SAPISIDHASH ")
+
+    body = "[lang:ru]\nПривет\n[lang:en]\nHello"
+    assert extract_localized_notes(body, "ru") == "Привет"
+    assert extract_localized_notes(body, "en") == "Hello"
+    assert _parse_ver("v1.2.0") > _parse_ver("v1.0.0")
