@@ -26,6 +26,7 @@ ACTION_ORDER: tuple[str, ...] = (
     "go_back",
     "download_audio",
     "download_video",
+    "toggle_mark_item",
     "announce_downloads",
     "open_downloads",
     "view_description",

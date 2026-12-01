@@ -40,12 +40,13 @@ def main() -> None:
     print("Running:", " ".join(cmd))
     subprocess.run(cmd, cwd=str(ROOT), check=True)
 
-    # Copy portable bin/ directory right next to YouTubeClient.exe
-    src_bin = ROOT / "bin"
-    dst_bin = DIST_APP / "bin"
-    if dst_bin.exists():
-        shutil.rmtree(dst_bin)
-    shutil.copytree(src_bin, dst_bin)
+    # Copy portable bin/ and docs/ directories right next to YouTubeClient.exe
+    for folder_name in ("bin", "docs"):
+        src_dir = ROOT / folder_name if folder_name == "bin" else ROOT / "app" / "docs"
+        dst_dir = DIST_APP / folder_name
+        if dst_dir.exists():
+            shutil.rmtree(dst_dir)
+        shutil.copytree(src_dir, dst_dir)
 
     # Create empty portable runtime folders
     for sub in ("data", "downloads", "ytdlp_ext"):

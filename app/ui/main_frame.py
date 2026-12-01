@@ -69,6 +69,7 @@ class MainFrame(wx.Frame):
 
         self.results: list[VideoItem] = []
         self._history: list[tuple[list[VideoItem], int]] = []
+        self._marked_indices: set[int] = set()
         self._current_item: VideoItem | None = None
         self._current_audio_only: bool = True
         self._played_ids: set[str] = set()
@@ -195,10 +196,8 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_file, _("menu.file.exit"), lambda: self.Close())
         mb.Append(m_file, _("menu.file"))
 
-        # View
+        # View (Back stays in hotkeys, not in View Alt-menu)
         m_view = wx.Menu()
-        self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.back"), "go_back"), self._go_back)
-        m_view.AppendSeparator()
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.channels"), "load_subscriptions"), self._show_subscribed_channels)
         self._add_menu_item(m_view, _("menu.view.playlists"), self._show_google_playlists)
         self._add_menu_item(m_view, _("menu.view.liked"), self._show_google_liked)
@@ -331,6 +330,7 @@ class MainFrame(wx.Frame):
             "go_back": self._go_back,
             "download_audio": lambda: self._download_selected("audio"),
             "download_video": lambda: self._download_selected("video"),
+            "toggle_mark_item": self._toggle_mark_selected,
             "announce_downloads": self._announce_downloads,
             "open_downloads": self._open_downloads_dialog,
             "view_description": self._view_description,
@@ -379,6 +379,7 @@ class MainFrame(wx.Frame):
                 self._history.pop(0)
 
         self.results = items
+        self._marked_indices.clear()
         self.results_list.DeleteAllItems()
         for idx, item in enumerate(items):
             row = self.results_list.InsertItem(idx, item.title)
@@ -401,6 +402,21 @@ class MainFrame(wx.Frame):
             return
         prev_items, prev_sel = self._history.pop()
         self._set_results(prev_items, announce=True, push_history=False, select_idx=prev_sel)
+
+    def _toggle_mark_selected(self) -> None:
+        idx = self.results_list.GetFirstSelected()
+        if not (0 <= idx < len(self.results)):
+            speaker.say(_("msg.select_item"))
+            return
+        item = self.results[idx]
+        if idx in self._marked_indices:
+            self._marked_indices.remove(idx)
+            self.results_list.SetItem(idx, 0, item.title)
+            speaker.say(_("batch.unchecked_item", title=item.title))
+        else:
+            self._marked_indices.add(idx)
+            self.results_list.SetItem(idx, 0, f"[✓] {item.title}")
+            speaker.say(_("batch.checked_count", title=item.title, count=len(self._marked_indices)))
 
     def _on_results_context_menu(self, event: wx.ContextMenuEvent) -> None:
         pos = event.GetPosition()
@@ -483,6 +499,10 @@ class MainFrame(wx.Frame):
             menu.AppendSubMenu(rate_sub, _("ctx.group_rating"))
 
             dl_sub = wx.Menu()
+            if self._marked_indices:
+                self._add_menu_item(dl_sub, _("ctx.download_marked_audio", count=len(self._marked_indices), fmt=audio_fmt, bitrate=bitrate), lambda: self._download_marked("audio"))
+                self._add_menu_item(dl_sub, _("ctx.download_marked_video", count=len(self._marked_indices), quality=vq_lbl), lambda: self._download_marked("video"))
+                dl_sub.AppendSeparator()
             self._add_menu_item(dl_sub, _("ctx.download_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
             self._add_menu_item(dl_sub, _("ctx.download_video", quality=vq_lbl), lambda: self._download_selected("video"))
             self._add_menu_item(dl_sub, _("ctx.select_list_for_download"), self._open_batch_select_current_list)
@@ -912,7 +932,28 @@ class MainFrame(wx.Frame):
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _download_marked(self, mode: str) -> None:
+        if not self._marked_indices:
+            return
+        for idx in sorted(self._marked_indices):
+            if 0 <= idx < len(self.results):
+                it = self.results[idx]
+                if it.item_type == "playlist":
+                    self.download_manager.start_collection_download(it.title, it.url, mode, is_channel=False)
+                elif it.item_type == "channel":
+                    self.download_manager.start_collection_download(it.title, it.channel_url or it.url, mode, is_channel=True)
+                else:
+                    self.download_manager.start_download(it.title, it.url, mode, allow_playlist=False)
+        cnt = len(self._marked_indices)
+        self._marked_indices.clear()
+        for i, it in enumerate(self.results):
+            self.results_list.SetItem(i, 0, it.title)
+        self._announce_status(_("batch.queued_count", count=cnt))
+
     def _download_selected(self, mode: str) -> None:
+        if self._marked_indices:
+            self._download_marked(mode)
+            return
         item = self._get_selected_item()
         if not item:
             speaker.say(_("msg.select_item"))
@@ -930,7 +971,13 @@ class MainFrame(wx.Frame):
             if item.item_type == "channel":
                 base = (item.channel_url or item.url).rstrip("/")
                 target_url = base if base.endswith(("/videos", "/shorts", "/streams")) else base + "/videos"
-            self.download_manager.start_download(item.title, target_url, mode, allow_playlist=True)
+            self.download_manager.start_collection_download(
+                item.title,
+                target_url,
+                mode,
+                is_channel=(item.item_type == "channel"),
+                on_error=lambda err: wx.CallAfter(self._report_error, err),
+            )
             return
 
         self.download_manager.start_download(item.title, item.url, mode, allow_playlist=False)
@@ -940,6 +987,7 @@ class MainFrame(wx.Frame):
         if item.item_type == "channel" and not is_channel_playlists:
             base = target.rstrip("/")
             target = base if base.endswith(("/videos", "/shorts", "/streams")) else base + "/videos"
+        sub = item.title if not is_channel_playlists else ""
         with BatchSelectDownloadDialog(
             self,
             self.yt,
@@ -947,6 +995,7 @@ class MainFrame(wx.Frame):
             title=item.title,
             fetch_url=target,
             is_channel_playlists=is_channel_playlists,
+            subfolder=sub,
         ) as dlg:
             dlg.ShowModal()
 

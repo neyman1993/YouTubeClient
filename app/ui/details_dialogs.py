@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import queue
 import re
 import threading
 import uuid
@@ -14,6 +15,7 @@ from app.accessibility import speaker
 from app.app_updater import AppUpdateResult
 from app.config import ConfigManager
 from app.i18n import _, i18n
+from app.paths import resolve_download_folder
 from app.youtube_service import CommentItem, VideoDetails, VideoItem, YouTubeService
 
 
@@ -309,6 +311,8 @@ class DownloadTask:
     eta_sec: int | None = None
     item_index: int = 0
     item_total: int = 0
+    subfolder: str = ""
+    allow_playlist: bool = False
     output_path: str = ""
     error: str = ""
     cancel_event: threading.Event = field(default_factory=threading.Event)
@@ -321,23 +325,31 @@ class DownloadTask:
 
 
 class DownloadManager:
-    """Manages background yt-dlp audio/video downloads."""
+    """Manages queued yt-dlp audio/video downloads so every item is visible individually."""
 
     def __init__(self, yt: YouTubeService, on_update: Callable[[DownloadTask, str], None] | None = None) -> None:
         self.yt = yt
         self.on_update = on_update
         self.tasks: list[DownloadTask] = []
         self._lock = threading.Lock()
+        self._queue: queue.Queue[DownloadTask] = queue.Queue()
+        self._worker_thread = threading.Thread(target=self._queue_loop, daemon=True)
+        self._worker_thread.start()
 
-    def start_download(self, title: str, url: str, mode: str, allow_playlist: bool = False) -> DownloadTask:
-        task = DownloadTask(task_id=uuid.uuid4().hex[:8], title=title, url=url, mode=mode, status="downloading")
-        with self._lock:
-            self.tasks.insert(0, task)
-        if self.on_update:
-            self.on_update(task, "started")
-
-        def _worker() -> None:
+    def _queue_loop(self) -> None:
+        while True:
+            task = self._queue.get()
             try:
+                if task.cancel_event.is_set():
+                    task.status = "error"
+                    task.error = "Cancelled"
+                    if self.on_update:
+                        self.on_update(task, "error")
+                    continue
+                task.status = "downloading"
+                if self.on_update:
+                    self.on_update(task, "started")
+
                 def _prog(info: dict) -> None:
                     task.status = str(info.get("status") or "downloading")
                     task.progress = float(info.get("percent") or 0.0)
@@ -351,11 +363,12 @@ class DownloadManager:
                         self.on_update(task, "progress")
 
                 out = self.yt.download_media(
-                    url,
-                    mode,
+                    task.url,
+                    task.mode,
                     progress_cb=_prog,
                     cancel_event=task.cancel_event,
-                    allow_playlist=allow_playlist,
+                    allow_playlist=task.allow_playlist,
+                    subfolder=task.subfolder,
                 )
                 task.status = "done"
                 task.progress = 100.0
@@ -370,14 +383,65 @@ class DownloadManager:
                 task.error = str(exc)
                 if self.on_update:
                     self.on_update(task, "error")
+            finally:
+                self._queue.task_done()
 
-        threading.Thread(target=_worker, daemon=True).start()
+    def start_download(
+        self,
+        title: str,
+        url: str,
+        mode: str,
+        allow_playlist: bool = False,
+        subfolder: str = "",
+    ) -> DownloadTask:
+        task = DownloadTask(
+            task_id=uuid.uuid4().hex[:8],
+            title=title,
+            url=url,
+            mode=mode,
+            status="queued",
+            allow_playlist=allow_playlist,
+            subfolder=subfolder,
+        )
+        with self._lock:
+            self.tasks.insert(0, task)
+        self._queue.put(task)
         return task
+
+    def start_collection_download(
+        self,
+        collection_title: str,
+        collection_url: str,
+        mode: str,
+        is_channel: bool = False,
+        on_error: Callable[[str], None] | None = None,
+    ) -> None:
+        """Expand a playlist or channel into individual queued DownloadTask rows."""
+        speaker.say(_("batch.expanding", title=collection_title))
+
+        def _expand() -> None:
+            try:
+                if is_channel:
+                    items = self.yt.fetch_channel_videos(collection_url, limit=200)
+                else:
+                    items = self.yt.fetch_url_items(collection_url, limit=200)
+                if not items:
+                    raise RuntimeError("No videos found.")
+                for it in items:
+                    if it.item_type == "video":
+                        self.start_download(it.title, it.url, mode, allow_playlist=False, subfolder=collection_title)
+                speaker.say(_("batch.queued_count", count=len(items)))
+            except Exception as exc:
+                if on_error:
+                    on_error(str(exc))
+
+        threading.Thread(target=_expand, daemon=True).start()
 
     def get_active_summary(self) -> str:
         with self._lock:
-            active = [t for t in self.tasks if t.status in ("queued", "downloading", "converting")]
-            if not active:
+            downloading = [t for t in self.tasks if t.status in ("downloading", "converting")]
+            queued = [t for t in self.tasks if t.status == "queued"]
+            if not downloading and not queued:
                 if self.tasks:
                     last = self.tasks[0]
                     st = _(f"downloads.status.{last.status}")
@@ -385,16 +449,15 @@ class DownloadManager:
                 return _("downloads.summary_none")
 
             parts: list[str] = []
-            for t in active:
+            for t in downloading:
                 dl_s = format_bytes(t.downloaded_bytes)
                 tot_s = format_bytes(t.total_bytes) if t.total_bytes > 0 else "?"
                 rem_s = format_bytes(t.remaining_bytes) if t.total_bytes > 0 else "?"
                 eta_s = f"{t.eta_sec}s" if t.eta_sec is not None else "?"
-                batch_prefix = f"[{t.item_index}/{t.item_total}] " if t.item_total > 1 else ""
                 parts.append(
                     _(
                         "downloads.summary_item",
-                        title=f"{batch_prefix}{t.title}",
+                        title=t.title,
                         mode=t.mode.upper(),
                         pct=f"{t.progress:.0f}",
                         downloaded=dl_s,
@@ -403,6 +466,8 @@ class DownloadManager:
                         eta=eta_s,
                     )
                 )
+            if queued:
+                parts.append(_("downloads.summary_queued", count=len(queued)))
             return " | ".join(parts)
 
 
@@ -482,9 +547,9 @@ class DownloadsDialog(wx.Dialog):
             self.list_ctrl.Select(sel)
 
     def _on_open_folder(self, _event: wx.CommandEvent) -> None:
-        folder = str(self.config.get("download", "folder", default="") or ".")
-        if os.path.isdir(folder):
-            os.startfile(folder)  # type: ignore[attr-defined]
+        folder = resolve_download_folder(str(self.config.get("download", "folder", default="downloads") or "downloads"))
+        folder.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(folder))  # type: ignore[attr-defined]
 
     def _on_cancel_task(self, _event: wx.CommandEvent) -> None:
         sel = self.list_ctrl.GetFirstSelected()
@@ -493,7 +558,7 @@ class DownloadsDialog(wx.Dialog):
 
 
 class BatchSelectDownloadDialog(wx.Dialog):
-    """Accessible checkbox list dialog to select specific videos or playlists for download."""
+    """Accessible ListCtrl-with-checkboxes dialog to select specific videos or playlists for download."""
 
     def __init__(
         self,
@@ -504,11 +569,12 @@ class BatchSelectDownloadDialog(wx.Dialog):
         items: list[VideoItem] | None = None,
         fetch_url: str | None = None,
         is_channel_playlists: bool = False,
+        subfolder: str = "",
     ) -> None:
         super().__init__(
             parent,
             title=_("batch.title", title=title),
-            size=(700, 500),
+            size=(740, 520),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.yt = yt
@@ -516,6 +582,7 @@ class BatchSelectDownloadDialog(wx.Dialog):
         self.items: list[VideoItem] = list(items or [])
         self.fetch_url = fetch_url
         self.is_channel_playlists = is_channel_playlists
+        self.subfolder = subfolder
 
         panel = wx.Panel(self)
         vbox = wx.BoxSizer(wx.VERTICAL)
@@ -523,7 +590,10 @@ class BatchSelectDownloadDialog(wx.Dialog):
         self.status_lbl = wx.StaticText(panel, label=_("batch.hint"))
         vbox.Add(self.status_lbl, 0, wx.ALL, 8)
 
-        self.check_list = wx.CheckListBox(panel, choices=[])
+        self.check_list = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.check_list.EnableCheckBoxes(True)
+        self.check_list.InsertColumn(0, _("main.col.title"), width=480)
+        self.check_list.InsertColumn(1, _("main.col.duration"), width=100)
         self.check_list.SetName(_("batch.title", title=title))
         vbox.Add(self.check_list, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
 
@@ -548,6 +618,9 @@ class BatchSelectDownloadDialog(wx.Dialog):
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 
+        self.check_list.Bind(wx.EVT_LIST_ITEM_CHECKED, self._on_item_checked)
+        self.check_list.Bind(wx.EVT_LIST_ITEM_UNCHECKED, self._on_item_unchecked)
+        self.check_list.Bind(wx.EVT_KEY_DOWN, self._on_list_key)
         self.select_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._set_all(True))
         self.unselect_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._set_all(False))
         self.dl_audio_btn.Bind(wx.EVT_BUTTON, lambda _e: self._download_checked("audio"))
@@ -562,12 +635,30 @@ class BatchSelectDownloadDialog(wx.Dialog):
 
         self.check_list.SetFocus()
 
+    def _on_item_checked(self, event: wx.ListEvent) -> None:
+        idx = event.GetIndex()
+        if 0 <= idx < len(self.items):
+            speaker.say(_("batch.checked_item", title=self.items[idx].title))
+
+    def _on_item_unchecked(self, event: wx.ListEvent) -> None:
+        idx = event.GetIndex()
+        if 0 <= idx < len(self.items):
+            speaker.say(_("batch.unchecked_item", title=self.items[idx].title))
+
+    def _on_list_key(self, event: wx.KeyEvent) -> None:
+        if event.GetKeyCode() == wx.WXK_SPACE and event.ControlDown():
+            idx = self.check_list.GetFirstSelected()
+            if 0 <= idx < self.check_list.GetItemCount():
+                self.check_list.CheckItem(idx, not self.check_list.IsItemChecked(idx))
+                return
+        event.Skip()
+
     def _fetch_worker(self) -> None:
         try:
             if self.is_channel_playlists:
-                loaded = self.yt.fetch_channel_playlists(self.fetch_url or "", limit=60)
+                loaded = self.yt.fetch_channel_playlists(self.fetch_url or "", limit=100)
             else:
-                loaded = self.yt.fetch_url_items(self.fetch_url or "", limit=100)
+                loaded = self.yt.fetch_url_items(self.fetch_url or "", limit=200)
             wx.CallAfter(self._populate, loaded)
         except Exception as exc:
             wx.CallAfter(self._on_fetch_error, str(exc))
@@ -581,30 +672,39 @@ class BatchSelectDownloadDialog(wx.Dialog):
         if not self:
             return
         self.items = items
-        labels = [
-            f"{it.title} ({it.duration_str})" if it.duration_str else it.title
-            for it in items
-        ]
-        self.check_list.Set(labels)
+        self.check_list.DeleteAllItems()
+        for idx, it in enumerate(items):
+            row = self.check_list.InsertItem(idx, it.title)
+            self.check_list.SetItem(row, 1, it.duration_str)
         self.status_lbl.SetLabel(_("batch.hint"))
         if items:
-            self.check_list.SetSelection(0)
+            self.check_list.Select(0)
+            self.check_list.Focus(0)
         speaker.say(_("main.status.found", count=len(items)))
 
     def _set_all(self, checked: bool) -> None:
-        for i in range(self.check_list.GetCount()):
-            self.check_list.Check(i, checked)
+        for i in range(self.check_list.GetItemCount()):
+            self.check_list.CheckItem(i, checked)
+        speaker.say(_("batch.all_checked") if checked else _("batch.all_unchecked"))
 
     def _download_checked(self, mode: str) -> None:
-        checked_indices = self.check_list.GetCheckedItems()
+        checked_indices = [i for i in range(self.check_list.GetItemCount()) if self.check_list.IsItemChecked(i)]
         if not checked_indices:
             wx.MessageBox(_("batch.none_selected"), self.GetTitle(), wx.OK | wx.ICON_INFORMATION, self)
             return
+        queued_total = 0
         for idx in checked_indices:
             item = self.items[idx]
-            allow_pl = item.item_type in ("playlist", "channel")
-            self.manager.start_download(item.title, item.url, mode, allow_playlist=allow_pl)
-        speaker.say(_("batch.queued_count", count=len(checked_indices)))
+            if item.item_type == "playlist":
+                self.manager.start_collection_download(item.title, item.url, mode, is_channel=False)
+                queued_total += 1
+            elif item.item_type == "channel":
+                self.manager.start_collection_download(item.title, item.channel_url or item.url, mode, is_channel=True)
+                queued_total += 1
+            else:
+                self.manager.start_download(item.title, item.url, mode, allow_playlist=False, subfolder=self.subfolder)
+                queued_total += 1
+        speaker.say(_("batch.queued_count", count=queued_total))
         self.EndModal(wx.ID_OK)
 
 

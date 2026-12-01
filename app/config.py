@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.paths import DATA_DIR, DEFAULT_DOWNLOADS_DIR, ensure_portable_dirs
+from app.paths import DATA_DIR, ensure_portable_dirs
 
 CONFIG_FILE = DATA_DIR / "config.json"
 
@@ -28,6 +28,7 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "go_back": {"shortcut": "Back", "enabled": True},
     "download_audio": {"shortcut": "Ctrl+D", "enabled": True},
     "download_video": {"shortcut": "Ctrl+Shift+D", "enabled": True},
+    "toggle_mark_item": {"shortcut": "Ctrl+Space", "enabled": True},
     "announce_downloads": {"shortcut": "F6", "enabled": True},
     "open_downloads": {"shortcut": "Ctrl+J", "enabled": True},
     "view_description": {"shortcut": "I", "enabled": True},
@@ -73,7 +74,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "check_app_updates_on_start": True,
     },
     "download": {
-        "folder": str(DEFAULT_DOWNLOADS_DIR),
+        "folder": "downloads",
         "audio_format": "mp3",  # mp3 | m4a | opus
         "mp3_bitrate": "192",  # 64 | 96 | 128 | 192 | 256 | 320
         "video_format": "mp4",  # mp4 | mkv | webm

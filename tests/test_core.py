@@ -49,7 +49,14 @@ def test_config_and_hotkeys(tmp_path: Path) -> None:
     assert hm.match("Space") == "toggle_pause"
     assert hm.match("Escape") == "stop_playback"
     assert hm.match("Back") == "go_back"
+    assert hm.match("Ctrl+Space") == "toggle_mark_item"
     assert normalize_shortcut("ctrl+shift+d") == "Ctrl+Shift+D"
+
+    from app.paths import APP_DIR, resolve_download_folder
+
+    assert resolve_download_folder("downloads") == APP_DIR / "downloads"
+    assert resolve_download_folder(r"C:\Old\dist_latest\YouTubeClient\downloads") == APP_DIR / "downloads"
+    assert resolve_download_folder(r"D:\MyMusic") == Path(r"D:\MyMusic")
 
     # Disabling a hotkey removes match
     custom = dict(DEFAULT_HOTKEYS)
@@ -191,6 +198,10 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         v1 = [VideoItem("v1", "First", "https://youtube.com/watch?v=dQw4w9WgXcQ")]
         v2 = [VideoItem("v2", "Second", "https://youtube.com/watch?v=jNQXAC9IVRw")]
         frame._set_results(v1, announce=False)
+        frame._toggle_mark_selected()
+        assert 0 in frame._marked_indices
+        frame._toggle_mark_selected()
+        assert 0 not in frame._marked_indices
         frame._set_results(v2, announce=False)
         assert len(frame._history) == 1
         frame._go_back()
@@ -202,6 +213,12 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
 
         dm = DownloadManager(frame.yt)
         assert "No active" in dm.get_active_summary() or dm.get_active_summary()
+        batch_dlg = BatchSelectDownloadDialog(frame, frame.yt, dm, "Test", items=v1)
+        assert batch_dlg.check_list.GetItemCount() == 1
+        batch_dlg.check_list.CheckItem(0, True)
+        assert batch_dlg.check_list.IsItemChecked(0) is True
+        batch_dlg.Destroy()
+
         t = DownloadTask("1", "Test", "https://youtu.be/dQw4w9WgXcQ", "audio", "downloading", 50.0, 5 * 1024 * 1024, 10 * 1024 * 1024, 1024 * 1024, 5)
         dm.tasks.append(t)
         summary = dm.get_active_summary()
@@ -219,7 +236,6 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
             SettingsDialog(frame, cfg),
             GuideDialog(frame),
             AppUpdateDialog(frame, upd_res),
-            BatchSelectDownloadDialog(frame, frame.yt, dm, "Test", items=v1),
             HotkeyCaptureDialog(frame, "Test", "Space"),
             DownloadsDialog(frame, dm, cfg),
         ):

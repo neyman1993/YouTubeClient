@@ -11,7 +11,7 @@ from urllib.parse import quote_plus
 import yt_dlp
 
 from app.config import ConfigManager
-from app.paths import BIN_DIR, find_binary
+from app.paths import BIN_DIR, find_binary, resolve_download_folder
 
 
 @dataclass
@@ -407,9 +407,14 @@ class YouTubeService:
         progress_cb: Callable[[dict[str, Any]], None] | None = None,
         cancel_event: threading.Event | None = None,
         allow_playlist: bool = False,
+        subfolder: str = "",
     ) -> str:
         dl_cfg = self.config.get("download", default={}) or {}
-        folder = Path(str(dl_cfg.get("folder") or "") or ".")
+        folder = resolve_download_folder(str(dl_cfg.get("folder") or "downloads"))
+        if subfolder:
+            safe_sub = re.sub(r'[<>:"/\\|?*]+', "_", subfolder).strip(". ")[:80]
+            if safe_sub:
+                folder = folder / safe_sub
         folder.mkdir(parents=True, exist_ok=True)
 
         opts = self._build_base_opts()

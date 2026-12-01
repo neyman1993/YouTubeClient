@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import threading
 import webbrowser
 from typing import Any
@@ -12,6 +13,7 @@ from app.app_updater import AppUpdateResult, check_app_updates
 from app.config import DEFAULT_HOTKEYS, ConfigManager
 from app.hotkeys import ACTION_ORDER, format_shortcut_display
 from app.i18n import _
+from app.paths import resolve_download_folder
 from app.ui.details_dialogs import AppUpdateDialog
 from app.ui.hotkey_dialog import HotkeyCaptureDialog
 from app.version import APP_VERSION
@@ -153,7 +155,8 @@ class SettingsDialog(wx.Dialog):
 
         folder_row = wx.BoxSizer(wx.HORIZONTAL)
         folder_row.Add(wx.StaticText(page, label=_("settings.dl_folder")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.dl_folder_txt = wx.TextCtrl(page, value=str(self.config.get("download", "folder", default="") or ""))
+        resolved_dl = str(resolve_download_folder(str(self.config.get("download", "folder", default="downloads") or "downloads")))
+        self.dl_folder_txt = wx.TextCtrl(page, value=resolved_dl)
         browse_btn = wx.Button(page, label=_("settings.dl_browse"))
         folder_row.Add(self.dl_folder_txt, 1, wx.RIGHT, 8)
         folder_row.Add(browse_btn, 0)
@@ -613,7 +616,14 @@ class SettingsDialog(wx.Dialog):
         self.config.data["comments_limit"] = self.comments_limit_spin.GetValue()
 
         dl = self.config.data.setdefault("download", {})
-        dl["folder"] = self.dl_folder_txt.GetValue().strip()
+        chosen_folder = self.dl_folder_txt.GetValue().strip()
+        default_resolved = str(resolve_download_folder("downloads").resolve())
+        if not chosen_folder or chosen_folder.lower() == "downloads" or (
+            os.path.normcase(os.path.abspath(chosen_folder)) == os.path.normcase(default_resolved)
+        ):
+            dl["folder"] = "downloads"
+        else:
+            dl["folder"] = chosen_folder
         dl["audio_format"] = AUDIO_FORMATS[self.audio_fmt_choice.GetSelection()]
         dl["mp3_bitrate"] = MP3_BITRATES[self.bitrate_choice.GetSelection()]
         dl["video_format"] = VIDEO_FORMATS[self.video_fmt_choice.GetSelection()]

@@ -17,8 +17,23 @@ BIN_DIR = APP_DIR / "bin"
 DATA_DIR = APP_DIR / "data"
 YTDLP_EXT_DIR = APP_DIR / "ytdlp_ext"
 LOCALES_DIR = Path(__file__).resolve().parent / "locales"
-DOCS_DIR = Path(__file__).resolve().parent / "docs"
+DOCS_DIR = APP_DIR / "docs" if (APP_DIR / "docs").is_dir() else (Path(__file__).resolve().parent / "docs")
 DEFAULT_DOWNLOADS_DIR = APP_DIR / "downloads"
+
+
+def resolve_download_folder(configured: str | None) -> Path:
+    """Resolve download folder cleanly, keeping default 'downloads' portable across moves."""
+    raw = (configured or "").strip()
+    if not raw or raw.lower() == "downloads":
+        return APP_DIR / "downloads"
+    p = Path(raw)
+    if not p.is_absolute():
+        return APP_DIR / p
+    # If config carried an old build folder's ...\YouTubeClient\downloads path that no longer matches APP_DIR
+    parts_low = [part.lower() for part in p.parts]
+    if parts_low[-2:] == ["youtubeclient", "downloads"] and p.parent.resolve() != APP_DIR.resolve():
+        return APP_DIR / "downloads"
+    return p
 
 
 def ensure_portable_dirs() -> None:
