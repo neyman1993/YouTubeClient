@@ -13,7 +13,7 @@ from app.config import DEFAULT_HOTKEYS, ConfigManager
 from app.hotkeys import ACTION_ORDER, format_shortcut_display
 from app.i18n import _
 from app.ui.hotkey_dialog import HotkeyCaptureDialog
-from app.version import APP_VERSION, GITHUB_REPO
+from app.version import APP_VERSION
 from app.ytdlp_updater import (
     UpdateCheckResult,
     check_for_updates,
@@ -268,26 +268,17 @@ class SettingsDialog(wx.Dialog):
                 self.js_path_txt.SetValue(dlg.GetPath())
 
     # ------------------------------------------------------------------
-    # Tab 4: App (GitHub) & yt-dlp Updates (Release / Beta)
+    # Tab 4: App (Release) & yt-dlp Updates (Release / Beta)
     # ------------------------------------------------------------------
 
     def _build_updates_tab(self) -> None:
         page = wx.Panel(self.notebook)
         vbox = wx.BoxSizer(wx.VERTICAL)
 
-        # Box 1: App GitHub Updates
-        app_box = wx.StaticBox(page, label=_("settings.app_upd_box", repo=GITHUB_REPO))
+        # Box 1: App Updates (Release channel only, no GitHub URL shown)
+        app_box = wx.StaticBox(page, label=_("settings.app_upd_box"))
         app_sizer = wx.StaticBoxSizer(app_box, wx.VERTICAL)
         app_sizer.Add(wx.StaticText(page, label=_("settings.app_upd_current", version=APP_VERSION)), 0, wx.ALL, 6)
-
-        app_ch_row = wx.BoxSizer(wx.HORIZONTAL)
-        app_ch_row.Add(wx.StaticText(page, label=_("settings.upd_channel")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.app_channel_choice = wx.Choice(page, choices=[_(k) for _code, k in UPDATE_CHANNELS])
-        cur_app_ch = str(self.config.get("engine", "app_channel", default="stable") or "stable")
-        app_ch_idx = next((i for i, (code, _lbl) in enumerate(UPDATE_CHANNELS) if code == cur_app_ch), 0)
-        self.app_channel_choice.SetSelection(app_ch_idx)
-        app_ch_row.Add(self.app_channel_choice, 0)
-        app_sizer.Add(app_ch_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         self.app_upd_startup_cb = wx.CheckBox(page, label=_("settings.app_upd_on_start"))
         self.app_upd_startup_cb.SetValue(bool(self.config.get("engine", "check_app_updates_on_start", default=True)))
@@ -352,14 +343,7 @@ class SettingsDialog(wx.Dialog):
         self.upd_check_btn.Bind(wx.EVT_BUTTON, self._on_check_updates)
         self.upd_install_btn.Bind(wx.EVT_BUTTON, self._on_install_update)
 
-    def _selected_app_channel(self) -> str:
-        idx = self.app_channel_choice.GetSelection()
-        if 0 <= idx < len(UPDATE_CHANNELS):
-            return UPDATE_CHANNELS[idx][0]
-        return "stable"
-
     def _on_check_app_updates(self, _event: wx.CommandEvent) -> None:
-        ch = self._selected_app_channel()
         self.app_check_btn.Enable(False)
         self.app_open_btn.Enable(False)
         self.app_upd_status_txt.SetValue(_("settings.upd_checking"))
@@ -367,7 +351,7 @@ class SettingsDialog(wx.Dialog):
 
         def _worker() -> None:
             try:
-                res = check_app_updates(channel=ch)
+                res = check_app_updates(channel="stable")
                 wx.CallAfter(self._on_app_check_done, res, None)
             except Exception as exc:
                 wx.CallAfter(self._on_app_check_done, None, str(exc))
@@ -394,6 +378,15 @@ class SettingsDialog(wx.Dialog):
         text = f"{header}\r\n{res.notes}" if res.notes else header
         self.app_upd_status_txt.SetValue(text.replace("\n", "\r\n"))
         speaker.say(header)
+        if res.update_available:
+            confirm = wx.MessageBox(
+                _("settings.app_upd_confirm", latest=res.latest_version, current=res.current_version, notes=f"\n{res.notes}\n" if res.notes else ""),
+                _("settings.app_upd_box"),
+                wx.YES_NO | wx.ICON_QUESTION,
+                self,
+            )
+            if confirm == wx.YES:
+                self._on_open_app_release(wx.CommandEvent())
 
     def _on_open_app_release(self, _event: wx.CommandEvent) -> None:
         if not self._last_app_update:
@@ -631,7 +624,7 @@ class SettingsDialog(wx.Dialog):
         eng["ytdlp_channel"] = self._selected_channel()
         eng["check_updates_on_start"] = self.upd_startup_cb.GetValue()
         eng["auto_update_ytdlp_on_start"] = self.upd_auto_install_cb.GetValue()
-        eng["app_channel"] = self._selected_app_channel()
+        eng["app_channel"] = "stable"
         eng["check_app_updates_on_start"] = self.app_upd_startup_cb.GetValue()
 
         self.config.data["hotkeys"] = copy.deepcopy(self._hotkeys_draft)

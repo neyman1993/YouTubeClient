@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 build/
 dist/
+dist_latest/
 bin/
 *.spec
 data/

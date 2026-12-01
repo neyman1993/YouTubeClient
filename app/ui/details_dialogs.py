@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -10,8 +11,85 @@ import wx
 
 from app.accessibility import speaker
 from app.config import ConfigManager
-from app.i18n import _
+from app.i18n import _, i18n
 from app.youtube_service import CommentItem, VideoDetails, YouTubeService
+
+
+_TIME_UNIT_MAP = {
+    "ru": {
+        "year": "г. назад",
+        "years": "лет назад",
+        "month": "мес. назад",
+        "months": "мес. назад",
+        "week": "нед. назад",
+        "weeks": "нед. назад",
+        "day": "дн. назад",
+        "days": "дн. назад",
+        "hour": "ч. назад",
+        "hours": "ч. назад",
+        "minute": "мин. назад",
+        "minutes": "мин. назад",
+        "second": "сек. назад",
+        "seconds": "сек. назад",
+        "edited": "изменено",
+    },
+    "tr": {
+        "year": "yıl önce",
+        "years": "yıl önce",
+        "month": "ay önce",
+        "months": "ay önce",
+        "week": "hafta önce",
+        "weeks": "hafta önce",
+        "day": "gün önce",
+        "days": "gün önce",
+        "hour": "saat önce",
+        "hours": "saat önce",
+        "minute": "dakika önce",
+        "minutes": "dakika önce",
+        "second": "saniye önce",
+        "seconds": "saniye önce",
+        "edited": "düzenlendi",
+    },
+    "az": {
+        "year": "il əvvəl",
+        "years": "il əvvəl",
+        "month": "ay əvvəl",
+        "months": "ay əvvəl",
+        "week": "həftə əvvəl",
+        "weeks": "həftə əvvəl",
+        "day": "gün əvvəl",
+        "days": "gün əvvəl",
+        "hour": "saat əvvəl",
+        "hours": "saat əvvəl",
+        "minute": "dəqiqə əvvəl",
+        "minutes": "dəqiqə əvvəl",
+        "second": "saniyə əvvəl",
+        "seconds": "saniyə əvvəl",
+        "edited": "redaktə edilib",
+    },
+}
+
+
+def localize_comment_time(raw: str) -> str:
+    if not raw:
+        return ""
+    lang = i18n.active_language
+    table = _TIME_UNIT_MAP.get(lang)
+    if not table:
+        return raw
+    txt = raw.strip()
+    m = re.match(r"^(\d+)\s+(years?|months?|weeks?|days?|hours?|minutes?|seconds?)\s+ago(.*)$", txt, re.IGNORECASE)
+    if m:
+        num = m.group(1)
+        unit = m.group(2).lower()
+        rest = m.group(3)
+        unit_txt = table.get(unit, unit)
+        if "(edited)" in rest.lower():
+            rest = f" ({table['edited']})"
+        return f"{num} {unit_txt}{rest}"
+    if "(edited)" in txt.lower():
+        return re.sub(r"\(edited\)", f"({table['edited']})", txt, flags=re.IGNORECASE)
+    return txt
 
 
 class DescriptionDialog(wx.Dialog):
@@ -118,10 +196,10 @@ class CommentsDialog(wx.Dialog):
         vbox.Add(self.status_lbl, 0, wx.ALL, 8)
 
         self.list_ctrl = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
-        self.list_ctrl.InsertColumn(0, "Author", width=160)
-        self.list_ctrl.InsertColumn(1, "Likes", width=70)
-        self.list_ctrl.InsertColumn(2, "Time", width=110)
-        self.list_ctrl.InsertColumn(3, "Comment", width=330)
+        self.list_ctrl.InsertColumn(0, _("details.col.author"), width=150)
+        self.list_ctrl.InsertColumn(1, _("details.col.comment"), width=330)
+        self.list_ctrl.InsertColumn(2, _("details.col.time"), width=110)
+        self.list_ctrl.InsertColumn(3, _("details.col.likes"), width=70)
         vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
 
         self.detail_txt = wx.TextCtrl(
@@ -175,9 +253,9 @@ class CommentsDialog(wx.Dialog):
         for idx, c in enumerate(items):
             preview = " ".join(c.text.split())
             row = self.list_ctrl.InsertItem(idx, c.author)
-            self.list_ctrl.SetItem(row, 1, c.likes)
-            self.list_ctrl.SetItem(row, 2, c.time_text)
-            self.list_ctrl.SetItem(row, 3, preview[:120])
+            self.list_ctrl.SetItem(row, 1, preview[:120])
+            self.list_ctrl.SetItem(row, 2, localize_comment_time(c.time_text))
+            self.list_ctrl.SetItem(row, 3, c.likes)
 
         self.list_ctrl.Select(0)
         self.list_ctrl.Focus(0)
@@ -187,7 +265,7 @@ class CommentsDialog(wx.Dialog):
     def _show_comment(self, idx: int) -> None:
         if 0 <= idx < len(self.comments):
             c = self.comments[idx]
-            header = _("details.comment_header", author=c.author, likes=c.likes, time=c.time_text)
+            header = _("details.comment_header", author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))
             self.detail_txt.SetValue(f"{header}\r\n\r\n{c.text}")
 
     def _on_select(self, event: wx.ListEvent) -> None:
@@ -195,7 +273,7 @@ class CommentsDialog(wx.Dialog):
 
     def _on_copy(self, _event: wx.CommandEvent) -> None:
         lines = [
-            f"{_('details.comment_header', author=c.author, likes=c.likes, time=c.time_text)}\r\n{c.text}\r\n"
+            f"{_('details.comment_header', author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))}\r\n{c.text}\r\n"
             for c in self.comments
         ]
         if wx.TheClipboard.Open():

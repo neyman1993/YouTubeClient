@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 import webbrowser
 from typing import Callable
@@ -207,8 +208,8 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_help, self._lbl_with_hk(_("menu.help.user_guide"), "open_user_guide"), self._open_user_guide_dialog)
         self._add_menu_item(m_help, _("menu.help.import_guide"), self._open_guide_dialog)
         m_help.AppendSeparator()
-        self._add_menu_item(m_help, _("menu.help.app_update"), lambda: self._open_settings(initial_tab=3))
-        self._add_menu_item(m_help, _("menu.help.ytdlp_update"), lambda: self._open_settings(initial_tab=3))
+        self._add_menu_item(m_help, _("menu.help.app_update"), self._check_app_updates_interactive)
+        self._add_menu_item(m_help, _("menu.help.ytdlp_update"), self._check_ytdlp_updates_interactive)
         m_help.AppendSeparator()
         self._add_menu_item(m_help, _("menu.help.about"), self._show_about)
         mb.Append(m_help, _("menu.help"))
@@ -740,7 +741,8 @@ class MainFrame(wx.Frame):
                 tot_s = format_bytes(task.total_bytes) if task.total_bytes > 0 else "?"
                 self.SetStatusText(f"{task.title}: {task.progress:.0f}% ({dl_s} / {tot_s})")
             elif event_type == "done":
-                msg = _("msg.download_done", path=task.output_path)
+                short_name = os.path.basename(task.output_path) if task.output_path else task.title
+                msg = _("msg.download_done", path=short_name)
                 self.SetStatusText(msg)
                 speaker.say(msg)
             elif event_type == "error":
@@ -819,9 +821,102 @@ class MainFrame(wx.Frame):
             self,
         )
 
+    def _check_app_updates_interactive(self) -> None:
+        self._announce_status(_("settings.upd_checking"))
+
+        def _worker() -> None:
+            try:
+                res = check_app_updates(channel="stable")
+                wx.CallAfter(self._on_app_update_popup, res, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_app_update_popup, None, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_app_update_popup(self, res, err: str | None) -> None:
+        if not self:
+            return
+        if err or res is None:
+            msg = _("settings.upd_failed", error=err or "Unknown")
+            self.SetStatusText(msg)
+            wx.MessageBox(msg, _("settings.app_upd_box"), wx.OK | wx.ICON_ERROR, self)
+            return
+        if res.update_available:
+            confirm = wx.MessageBox(
+                _("settings.app_upd_confirm", latest=res.latest_version, current=res.current_version, notes=f"\n{res.notes}\n" if res.notes else ""),
+                _("settings.app_upd_box"),
+                wx.YES_NO | wx.ICON_QUESTION,
+                self,
+            )
+            if confirm == wx.YES:
+                target = res.download_url or res.release_url
+                if target:
+                    webbrowser.open(target)
+        else:
+            msg = _("settings.upd_up_to_date", version=res.current_version)
+            self.SetStatusText(msg)
+            wx.MessageBox(msg, _("settings.app_upd_box"), wx.OK | wx.ICON_INFORMATION, self)
+
+    def _check_ytdlp_updates_interactive(self) -> None:
+        ch = str(self.config.get("engine", "ytdlp_channel", default="stable") or "stable")
+        self._announce_status(_("settings.upd_checking"))
+
+        def _worker() -> None:
+            try:
+                res = check_for_updates(channel=ch)
+                wx.CallAfter(self._on_ytdlp_update_popup, res, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_ytdlp_update_popup, None, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_ytdlp_update_popup(self, res, err: str | None) -> None:
+        if not self:
+            return
+        if err or res is None:
+            msg = _("settings.upd_failed", error=err or "Unknown")
+            self.SetStatusText(msg)
+            wx.MessageBox(msg, _("settings.yt_upd_box"), wx.OK | wx.ICON_ERROR, self)
+            return
+        if res.update_available:
+            confirm = wx.MessageBox(
+                _("settings.upd_confirm_install", latest=res.latest_version, current=res.current_version),
+                _("settings.yt_upd_box"),
+                wx.YES_NO | wx.ICON_QUESTION,
+                self,
+            )
+            if confirm == wx.YES:
+                self._announce_status(_("settings.upd_downloading", version=res.latest_version))
+
+                def _install_worker() -> None:
+                    try:
+                        install_update(res.download_url)
+                        wx.CallAfter(
+                            lambda: wx.MessageBox(
+                                _("settings.upd_installed", version=res.latest_version),
+                                _("settings.yt_upd_box"),
+                                wx.OK | wx.ICON_INFORMATION,
+                                self,
+                            )
+                        )
+                    except Exception as exc:
+                        wx.CallAfter(
+                            lambda: wx.MessageBox(
+                                _("settings.upd_failed", error=str(exc)),
+                                _("settings.yt_upd_box"),
+                                wx.OK | wx.ICON_ERROR,
+                                self,
+                            )
+                        )
+
+                threading.Thread(target=_install_worker, daemon=True).start()
+        else:
+            msg = _("settings.upd_up_to_date", version=res.current_version)
+            self.SetStatusText(msg)
+            wx.MessageBox(msg, _("settings.yt_upd_box"), wx.OK | wx.ICON_INFORMATION, self)
+
     def _silent_startup_update_check(self) -> None:
         check_app = bool(self.config.get("engine", "check_app_updates_on_start", default=True))
-        app_ch = str(self.config.get("engine", "app_channel", default="stable") or "stable")
         check_yt = bool(self.config.get("engine", "check_updates_on_start", default=False))
         auto_yt = bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False))
         yt_ch = str(self.config.get("engine", "ytdlp_channel", default="stable") or "stable")
@@ -829,7 +924,7 @@ class MainFrame(wx.Frame):
         def _worker() -> None:
             if check_app:
                 try:
-                    ares = check_app_updates(channel=app_ch)
+                    ares = check_app_updates(channel="stable")
                     if ares.update_available:
                         wx.CallAfter(
                             self.SetStatusText,

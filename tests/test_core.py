@@ -153,7 +153,7 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
     app = wx.App(False)
     try:
         from app.ui.account_dialog import AccountDialog, GuideDialog, UserGuideDialog
-        from app.ui.details_dialogs import DownloadManager, DownloadTask, DownloadsDialog, format_bytes
+        from app.ui.details_dialogs import DownloadManager, DownloadTask, DownloadsDialog, format_bytes, localize_comment_time
         from app.ui.hotkey_dialog import HotkeyCaptureDialog
         from app.ui.main_frame import MainFrame
         from app.ui.settings_dialog import SettingsDialog
@@ -193,6 +193,16 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         frame.Destroy()
     finally:
         app.Destroy()
+
+
+    i18n.set_language("ru")
+    assert localize_comment_time("1 year ago") == "1 г. назад"
+    assert localize_comment_time("2 months ago (edited)") == "2 мес. назад (изменено)"
+    i18n.set_language("tr")
+    assert localize_comment_time("3 days ago") == "3 gün önce"
+    i18n.set_language("az")
+    assert localize_comment_time("1 year ago") == "1 il əvvəl"
+    i18n.set_language("en")
 
 
 def test_innertube_cookies_and_app_updater(tmp_path: Path) -> None:
