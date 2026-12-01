@@ -64,6 +64,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "js_runtime_path": "",
         "ytdlp_channel": "stable",  # stable | beta
         "check_updates_on_start": False,
+        "auto_update_ytdlp_on_start": False,
         "app_channel": "stable",  # stable | beta
         "check_app_updates_on_start": True,
     },

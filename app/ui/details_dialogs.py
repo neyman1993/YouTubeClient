@@ -342,7 +342,7 @@ class DownloadsDialog(wx.Dialog):
 
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         open_btn = wx.Button(panel, label=_("downloads.open_folder"))
-        cancel_dl_btn = wx.Button(panel, label=_("common.cancel"))
+        cancel_dl_btn = wx.Button(panel, label=_("downloads.cancel_selected"))
         close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
         btn_row.Add(open_btn, 0, wx.RIGHT, 8)
         btn_row.Add(cancel_dl_btn, 0, wx.RIGHT, 8)

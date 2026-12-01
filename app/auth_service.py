@@ -19,10 +19,11 @@ from app.innertube_client import (
     import_cookies_from_installed_browser,
     interactive_browser_login,
 )
-from app.paths import DATA_DIR, ensure_portable_dirs
+from app.paths import APP_DIR, DATA_DIR, ensure_portable_dirs
 from app.youtube_service import VideoItem
 
 CLIENT_SECRET_FILE = DATA_DIR / "client_secret.json"
+APP_CLIENT_SECRET_FILE = APP_DIR / "client_secret.json"
 GOOGLE_TOKEN_FILE = DATA_DIR / "google_token.json"
 SUBSCRIPTIONS_FILE = DATA_DIR / "subscriptions.json"
 
@@ -262,7 +263,16 @@ class AuthAndSubscriptionsService:
         return "Google Account"
 
     def sign_in_via_browser(self) -> str:
-        """Open Edge/Chrome login window (no API keys required) and capture session."""
+        """Sign in using system browser OAuth if bundled client_secret.json exists, else keyless browser window."""
+        secret_path = CLIENT_SECRET_FILE if CLIENT_SECRET_FILE.is_file() else (APP_CLIENT_SECRET_FILE if APP_CLIENT_SECRET_FILE.is_file() else None)
+        if secret_path is not None:
+            from google_auth_oauthlib.flow import InstalledAppFlow
+
+            flow = InstalledAppFlow.from_client_secrets_file(str(secret_path), SCOPES)
+            creds = flow.run_local_server(port=0, open_browser=True)
+            GOOGLE_TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
+            return self.get_google_account_label() or "Google Account"
+
         _cookies, label = interactive_browser_login()
         self.config.set("account", "use_cookies", True)
         self.config.set("account", "cookies_file", str(COOKIES_TXT_FILE))

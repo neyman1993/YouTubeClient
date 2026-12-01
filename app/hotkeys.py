@@ -5,6 +5,7 @@ from typing import Any
 import wx
 
 from app.config import DEFAULT_HOTKEYS
+from app.i18n import _
 
 ACTION_ORDER: tuple[str, ...] = (
     "play_selected",
@@ -163,6 +164,31 @@ def normalize_shortcut(shortcut: str) -> str:
 
     ordered_mods = [m for m in ("Ctrl", "Alt", "Shift") if m in mods]
     return "+".join(ordered_mods + [key])
+
+
+_KEY_DISPLAY_MAP: dict[str, str] = {
+    "Return": "key.return",
+    "Space": "key.space",
+    "Back": "key.back",
+    "Escape": "key.escape",
+    "Left": "key.left",
+    "Right": "key.right",
+    "Up": "key.up",
+    "Down": "key.down",
+    "Delete": "key.delete",
+}
+
+
+def format_shortcut_display(shortcut: str) -> str:
+    """Format canonical shortcut token into localized human/screen-reader readable form."""
+    if not shortcut:
+        return ""
+    parts = [p.strip() for p in shortcut.split("+") if p.strip()]
+    out: list[str] = []
+    for p in parts:
+        loc_key = _KEY_DISPLAY_MAP.get(p)
+        out.append(_(loc_key) if loc_key else p)
+    return "+".join(out)
 
 
 class HotkeyManager:

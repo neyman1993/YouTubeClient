@@ -10,7 +10,7 @@ from app.accessibility import speaker
 from app.app_updater import check_app_updates
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
-from app.hotkeys import HotkeyManager, TEXT_SAFE_PASS_KEYS, key_event_to_shortcut
+from app.hotkeys import HotkeyManager, TEXT_SAFE_PASS_KEYS, format_shortcut_display, key_event_to_shortcut
 from app.i18n import _, i18n
 from app.player import MpvPlayer
 from app.ui.account_dialog import AccountDialog, GuideDialog, UserGuideDialog
@@ -25,7 +25,7 @@ from app.ui.details_dialogs import (
 from app.ui.settings_dialog import SettingsDialog
 from app.version import APP_VERSION, GITHUB_REPO
 from app.youtube_service import VideoItem, YouTubeService, format_duration
-from app.ytdlp_updater import check_for_updates
+from app.ytdlp_updater import check_for_updates, install_update
 
 
 class NoFocusVideoSurface(wx.Window):
@@ -77,6 +77,7 @@ class MainFrame(wx.Frame):
 
         if (
             self.config.get("engine", "check_updates_on_start", default=False)
+            or self.config.get("engine", "auto_update_ytdlp_on_start", default=False)
             or self.config.get("engine", "check_app_updates_on_start", default=True)
         ):
             self._silent_startup_update_check()
@@ -148,7 +149,9 @@ class MainFrame(wx.Frame):
         if not action:
             return text
         sc = self.hotkeys.get_shortcut(action)
-        return f"{text} [{sc}]" if sc else text
+        if not sc:
+            return text
+        return f"{text} [{format_shortcut_display(sc)}]"
 
     def _build_menubar(self) -> None:
         mb = wx.MenuBar()
@@ -156,7 +159,6 @@ class MainFrame(wx.Frame):
         # File
         m_file = wx.Menu()
         self._add_menu_item(m_file, _("menu.file.open_url"), self._open_url_dialog)
-        self._add_menu_item(m_file, self._lbl_with_hk(_("menu.file.announce_downloads"), "announce_downloads"), self._announce_downloads)
         self._add_menu_item(m_file, self._lbl_with_hk(_("menu.file.downloads"), "open_downloads"), self._open_downloads_dialog)
         m_file.AppendSeparator()
         self._add_menu_item(m_file, self._lbl_with_hk(_("menu.file.settings"), "open_settings"), self._open_settings)
@@ -821,6 +823,7 @@ class MainFrame(wx.Frame):
         check_app = bool(self.config.get("engine", "check_app_updates_on_start", default=True))
         app_ch = str(self.config.get("engine", "app_channel", default="stable") or "stable")
         check_yt = bool(self.config.get("engine", "check_updates_on_start", default=False))
+        auto_yt = bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False))
         yt_ch = str(self.config.get("engine", "ytdlp_channel", default="stable") or "stable")
 
         def _worker() -> None:
@@ -834,14 +837,21 @@ class MainFrame(wx.Frame):
                         )
                 except Exception:
                     pass
-            if check_yt:
+            if check_yt or auto_yt:
                 try:
                     res = check_for_updates(channel=yt_ch)
                     if res.update_available:
-                        wx.CallAfter(
-                            self.SetStatusText,
-                            _("settings.upd_available", latest=res.latest_version, current=res.current_version),
-                        )
+                        if auto_yt:
+                            install_update(res.download_url)
+                            wx.CallAfter(
+                                self._announce_status,
+                                _("settings.upd_installed", version=res.latest_version),
+                            )
+                        else:
+                            wx.CallAfter(
+                                self.SetStatusText,
+                                _("settings.upd_available", latest=res.latest_version, current=res.current_version),
+                            )
                 except Exception:
                     pass
 

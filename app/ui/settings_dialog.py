@@ -10,7 +10,7 @@ import wx
 from app.accessibility import speaker
 from app.app_updater import AppUpdateResult, check_app_updates
 from app.config import DEFAULT_HOTKEYS, ConfigManager
-from app.hotkeys import ACTION_ORDER
+from app.hotkeys import ACTION_ORDER, format_shortcut_display
 from app.i18n import _
 from app.ui.hotkey_dialog import HotkeyCaptureDialog
 from app.version import APP_VERSION, GITHUB_REPO
@@ -326,7 +326,11 @@ class SettingsDialog(wx.Dialog):
 
         self.upd_startup_cb = wx.CheckBox(page, label=_("settings.upd_on_start"))
         self.upd_startup_cb.SetValue(bool(self.config.get("engine", "check_updates_on_start", default=False)))
-        yt_sizer.Add(self.upd_startup_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        yt_sizer.Add(self.upd_startup_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 4)
+
+        self.upd_auto_install_cb = wx.CheckBox(page, label=_("settings.upd_auto_install"))
+        self.upd_auto_install_cb.SetValue(bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False)))
+        yt_sizer.Add(self.upd_auto_install_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         self.upd_check_btn = wx.Button(page, label=_("settings.upd_check_btn"))
@@ -431,15 +435,28 @@ class SettingsDialog(wx.Dialog):
             return
 
         self._last_update_check = res
-        if res.update_available:
-            msg = _("settings.upd_available", latest=res.latest_version, current=res.current_version)
+        if res.update_available or res.channel == "beta":
+            if res.update_available:
+                msg = _("settings.upd_available", latest=res.latest_version, current=res.current_version)
+            else:
+                msg = _("settings.upd_up_to_date", version=res.current_version)
             self.upd_install_btn.Enable(True)
+            self.upd_status_txt.SetValue(msg)
+            speaker.say(msg)
+            if res.update_available:
+                confirm = wx.MessageBox(
+                    _("settings.upd_confirm_install", latest=res.latest_version, current=res.current_version),
+                    _("settings.yt_upd_box"),
+                    wx.YES_NO | wx.ICON_QUESTION,
+                    self,
+                )
+                if confirm == wx.YES:
+                    self._on_install_update(wx.CommandEvent())
         else:
             msg = _("settings.upd_up_to_date", version=res.current_version)
-            # Also allow reinstalling/switching channel if user wants
-            self.upd_install_btn.Enable(res.channel == "beta")
-        self.upd_status_txt.SetValue(msg)
-        speaker.say(msg)
+            self.upd_install_btn.Enable(False)
+            self.upd_status_txt.SetValue(msg)
+            speaker.say(msg)
 
     def _on_install_update(self, _event: wx.CommandEvent) -> None:
         if not self._last_update_check:
@@ -521,7 +538,8 @@ class SettingsDialog(wx.Dialog):
             shortcut = str(entry.get("shortcut") or "")
             enabled = bool(entry.get("enabled", True)) and bool(shortcut)
             row = self.hk_list.InsertItem(idx, _(f"action.{action}"))
-            self.hk_list.SetItem(row, 1, shortcut if shortcut else _("settings.hk_empty_text"))
+            disp_sc = format_shortcut_display(shortcut) if shortcut else _("settings.hk_empty_text")
+            self.hk_list.SetItem(row, 1, disp_sc)
             self.hk_list.SetItem(row, 2, _("common.enabled") if enabled else _("common.disabled"))
         if 0 <= select_idx < len(ACTION_ORDER):
             self.hk_list.Select(select_idx)
@@ -612,6 +630,7 @@ class SettingsDialog(wx.Dialog):
         eng["js_runtime_path"] = self.js_path_txt.GetValue().strip()
         eng["ytdlp_channel"] = self._selected_channel()
         eng["check_updates_on_start"] = self.upd_startup_cb.GetValue()
+        eng["auto_update_ytdlp_on_start"] = self.upd_auto_install_cb.GetValue()
         eng["app_channel"] = self._selected_app_channel()
         eng["check_app_updates_on_start"] = self.app_upd_startup_cb.GetValue()
 

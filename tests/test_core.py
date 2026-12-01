@@ -17,12 +17,12 @@ import wx  # noqa: E402
 from app.app_updater import _parse_ver, extract_localized_notes  # noqa: E402
 from app.auth_service import AuthAndSubscriptionsService  # noqa: E402
 from app.config import ConfigManager, DEFAULT_HOTKEYS  # noqa: E402
-from app.hotkeys import HotkeyManager, normalize_shortcut  # noqa: E402
-from app.i18n import Translator  # noqa: E402
+from app.hotkeys import HotkeyManager, format_shortcut_display, normalize_shortcut  # noqa: E402
+from app.i18n import Translator, i18n  # noqa: E402
 from app.innertube_client import InnerTubeAuthClient, load_cookies_txt_as_list, write_netscape_cookies  # noqa: E402
 from app.player import MpvPlayer  # noqa: E402
 from app.youtube_service import YouTubeService, extract_video_id, format_duration  # noqa: E402
-from app.ytdlp_updater import _parse_ver_tuple  # noqa: E402
+from app.ytdlp_updater import _parse_ver_tuple, _pick_wheel_or_zip  # noqa: E402
 
 
 def test_locales_complete() -> None:
@@ -99,6 +99,30 @@ def test_yt_helpers_and_updater() -> None:
     assert extract_video_id("https://youtu.be/dQw4w9WgXcQ?t=10") == "dQw4w9WgXcQ"
     assert format_duration(3665) == "1:01:05"
     assert _parse_ver_tuple("2026.11.24") > _parse_ver_tuple("2026.11.23")
+
+    nightly_rel = {
+        "assets": [
+            {"name": "yt-dlp.exe", "browser_download_url": "https://example.com/yt-dlp.exe"},
+            {"name": "yt-dlp", "browser_download_url": "https://example.com/yt-dlp"},
+            {"name": "yt-dlp.tar.gz", "browser_download_url": "https://example.com/yt-dlp.tar.gz"},
+        ],
+        "zipball_url": "https://example.com/zipball",
+    }
+    assert _pick_wheel_or_zip(nightly_rel) == "https://example.com/yt-dlp"
+
+
+def test_hotkey_display_localization() -> None:
+    i18n.set_language("ru")
+    assert format_shortcut_display("Return") == "Enter"
+    assert format_shortcut_display("Shift+Return") == "Shift+Enter"
+    assert format_shortcut_display("Space") == "Пробел"
+    assert format_shortcut_display("Back") == "Backspace"
+    assert format_shortcut_display("Left") == "Стрелка влево"
+
+    i18n.set_language("en")
+    assert format_shortcut_display("Return") == "Enter"
+    assert format_shortcut_display("Space") == "Space"
+    assert format_shortcut_display("Back") == "Backspace"
 
 
 def test_mpv_stop_and_space_rule(tmp_path: Path) -> None:

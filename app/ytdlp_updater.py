@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import tarfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,14 +52,21 @@ def _parse_ver_tuple(ver: str) -> tuple[int, ...]:
 
 def _pick_wheel_or_zip(release_json: dict) -> str:
     assets = release_json.get("assets") or []
+    # 1. Pure-Python wheel (available on stable releases)
     for asset in assets:
         name = str(asset.get("name", ""))
         if name.endswith(".whl") and "yt_dlp-" in name:
             return str(asset.get("browser_download_url", ""))
+    # 2. Pure-Python zipapp 'yt-dlp' (available on both stable and nightly-builds)
+    for asset in assets:
+        name = str(asset.get("name", ""))
+        if name == "yt-dlp":
+            return str(asset.get("browser_download_url", ""))
+    # 3. Source tarball 'yt-dlp.tar.gz'
     for asset in assets:
         name = str(asset.get("name", ""))
         if name == "yt-dlp.tar.gz":
-            continue
+            return str(asset.get("browser_download_url", ""))
     return str(release_json.get("zipball_url", ""))
 
 
@@ -118,7 +126,7 @@ def install_update(
         shutil.rmtree(tmp_dir, ignore_errors=True)
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
-    archive_path = tmp_dir / "yt_dlp_pkg.zip"
+    archive_path = tmp_dir / "yt_dlp_pkg.bin"
     headers = {"User-Agent": "PortableYouTubeClient/1.0"}
     with requests.get(download_url, headers=headers, stream=True, timeout=timeout) as resp:
         resp.raise_for_status()
@@ -135,16 +143,28 @@ def install_update(
 
     extract_root = tmp_dir / "extracted"
     extract_root.mkdir(parents=True, exist_ok=True)
+    extract_base = extract_root.resolve()
 
-    with zipfile.ZipFile(archive_path, "r") as zf:
-        for member in zf.infolist():
-            member_path = Path(member.filename)
-            if member_path.is_absolute() or ".." in member_path.parts:
-                continue
-            target = (extract_root / member_path).resolve()
-            if not str(target).startswith(str(extract_root.resolve())):
-                continue
-            zf.extract(member, extract_root)
+    if zipfile.is_zipfile(archive_path):
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            for member in zf.infolist():
+                member_path = Path(member.filename)
+                if member_path.is_absolute() or ".." in member_path.parts:
+                    continue
+                target = (extract_root / member_path).resolve()
+                if not str(target).startswith(str(extract_base)):
+                    continue
+                zf.extract(member, extract_root)
+    else:
+        with tarfile.open(archive_path, "r:*") as tf:
+            for member in tf.getmembers():
+                member_path = Path(member.name)
+                if member_path.is_absolute() or ".." in member_path.parts:
+                    continue
+                target = (extract_root / member_path).resolve()
+                if not str(target).startswith(str(extract_base)):
+                    continue
+                tf.extract(member, extract_root)
 
     # Locate yt_dlp/__init__.py inside extracted wheel or source zipball
     found_init = next(extract_root.rglob("yt_dlp/__init__.py"), None)

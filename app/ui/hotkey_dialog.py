@@ -3,7 +3,7 @@ from __future__ import annotations
 import wx
 
 from app.accessibility import speaker
-from app.hotkeys import key_event_to_shortcut
+from app.hotkeys import format_shortcut_display, key_event_to_shortcut
 from app.i18n import _
 
 
@@ -23,7 +23,7 @@ class HotkeyCaptureDialog(wx.Dialog):
 
         self.display_ctrl = wx.TextCtrl(
             panel,
-            value=current_shortcut or _("settings.hk_empty_text"),
+            value=format_shortcut_display(current_shortcut) or _("settings.hk_empty_text"),
             style=wx.TE_READONLY | wx.TE_CENTER,
         )
         self.display_ctrl.SetName(_("settings.hk_prompt_title"))
@@ -70,5 +70,6 @@ class HotkeyCaptureDialog(wx.Dialog):
         if not captured:
             return
         self.shortcut = captured
-        self.display_ctrl.SetValue(captured)
-        speaker.say(_("settings.hk_current", key=captured))
+        disp = format_shortcut_display(captured)
+        self.display_ctrl.SetValue(disp)
+        speaker.say(_("settings.hk_current", key=disp))
