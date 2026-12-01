@@ -302,3 +302,17 @@ def test_innertube_cookies_and_app_updater(tmp_path: Path) -> None:
         assert res2.update_available is True
     finally:
         requests.get = orig_get
+
+    # Self-update script generation & extracted root discovery
+    from app.app_updater import _find_extracted_app_root, build_self_update_script
+
+    ext_root = tmp_path / "ext"
+    nested = ext_root / "YouTubeClient"
+    nested.mkdir(parents=True)
+    (nested / "YouTubeClient.exe").write_bytes(b"MZ")
+    assert _find_extracted_app_root(ext_root) == nested
+    script = build_self_update_script(99999, nested, tmp_path / "app", tmp_path / "app" / "YouTubeClient.exe", tmp_path / "tmp")
+    txt = script.read_text(encoding="utf-8")
+    assert "/XD _internal data downloads ytdlp_ext _update_tmp" in txt
+    assert 'start ""' in txt
+    script.unlink(missing_ok=True)

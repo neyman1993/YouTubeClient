@@ -630,15 +630,18 @@ class BatchSelectDownloadDialog(wx.Dialog):
         if self.items:
             self._populate(self.items)
         elif self.fetch_url:
-            self.status_lbl.SetLabel(_("main.status.loading_subs"))
+            self.status_lbl.SetLabel(_("batch.loading"))
             threading.Thread(target=self._fetch_worker, daemon=True).start()
 
         self.check_list.SetFocus()
 
+    def _checked_total(self) -> int:
+        return sum(1 for i in range(self.check_list.GetItemCount()) if self.check_list.IsItemChecked(i))
+
     def _on_item_checked(self, event: wx.ListEvent) -> None:
         idx = event.GetIndex()
         if 0 <= idx < len(self.items):
-            speaker.say(_("batch.checked_item", title=self.items[idx].title))
+            speaker.say(_("batch.checked_count", title=self.items[idx].title, count=self._checked_total()))
 
     def _on_item_unchecked(self, event: wx.ListEvent) -> None:
         idx = event.GetIndex()
@@ -646,7 +649,7 @@ class BatchSelectDownloadDialog(wx.Dialog):
             speaker.say(_("batch.unchecked_item", title=self.items[idx].title))
 
     def _on_list_key(self, event: wx.KeyEvent) -> None:
-        if event.GetKeyCode() == wx.WXK_SPACE and event.ControlDown():
+        if event.GetKeyCode() == wx.WXK_SPACE and not event.AltDown():
             idx = self.check_list.GetFirstSelected()
             if 0 <= idx < self.check_list.GetItemCount():
                 self.check_list.CheckItem(idx, not self.check_list.IsItemChecked(idx))
@@ -709,16 +712,17 @@ class BatchSelectDownloadDialog(wx.Dialog):
 
 
 class AppUpdateDialog(wx.Dialog):
-    """Accessible dialog displaying localized 'What's new' release notes from GitHub."""
+    """Accessible dialog displaying localized 'What's new' release notes and automatic self-update."""
 
     def __init__(self, parent: wx.Window, res: AppUpdateResult) -> None:
         super().__init__(
             parent,
             title=_("settings.app_upd_box"),
-            size=(620, 440),
+            size=(640, 480),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.res = res
+        self._last_pct = -1
 
         panel = wx.Panel(self)
         vbox = wx.BoxSizer(wx.VERTICAL)
@@ -739,22 +743,111 @@ class AppUpdateDialog(wx.Dialog):
         self.notes_ctrl.SetName(_("settings.app_upd_notes_label"))
         vbox.Add(self.notes_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
 
+        self.progress_lbl = wx.StaticText(panel, label="")
+        self.progress_lbl.Hide()
+        vbox.Add(self.progress_lbl, 0, wx.LEFT | wx.RIGHT | wx.TOP, 10)
+
+        self.gauge = wx.Gauge(panel, range=100)
+        self.gauge.Hide()
+        vbox.Add(self.gauge, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
-        open_btn = wx.Button(panel, label=_("settings.app_upd_open_btn"))
-        open_btn.Enable(bool(res.download_url or res.release_url))
-        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
-        btn_row.Add(open_btn, 0, wx.RIGHT, 8)
+        self.auto_btn = wx.Button(panel, label=_("settings.app_upd_auto_btn"))
+        self.auto_btn.Enable(bool(res.update_available and res.download_url))
+        self.open_btn = wx.Button(panel, label=_("settings.app_upd_open_btn"))
+        self.open_btn.Enable(bool(res.download_url or res.release_url))
+        self.close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(self.auto_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(self.open_btn, 0, wx.RIGHT, 8)
         btn_row.AddStretchSpacer(1)
-        btn_row.Add(close_btn, 0)
+        btn_row.Add(self.close_btn, 0)
         vbox.Add(btn_row, 0, wx.ALL | wx.EXPAND, 10)
 
         panel.SetSizer(vbox)
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 
-        open_btn.Bind(wx.EVT_BUTTON, self._on_open)
-        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.auto_btn.Bind(wx.EVT_BUTTON, self._on_auto_update)
+        self.open_btn.Bind(wx.EVT_BUTTON, self._on_open)
+        self.close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        if self.auto_btn.IsEnabled():
+            self.auto_btn.SetDefault()
         self.notes_ctrl.SetFocus()
+
+    def _on_auto_update(self, _event: wx.CommandEvent) -> None:
+        import sys
+        from app.app_updater import download_and_prepare_app_update, launch_self_update_script
+
+        if not getattr(sys, "frozen", False):
+            wx.MessageBox(_("settings.app_upd_frozen_only"), _("settings.app_upd_box"), wx.OK | wx.ICON_INFORMATION, self)
+            self._on_open(_event)
+            return
+
+        self.auto_btn.Enable(False)
+        self.open_btn.Enable(False)
+        self.close_btn.Enable(False)
+        self.progress_lbl.Show()
+        self.gauge.Show()
+        self.gauge.SetValue(0)
+        self.Layout()
+        self._last_pct = -1
+
+        def _progress(done: int, total: int, stage: str) -> None:
+            if stage == "extracting":
+                wx.CallAfter(self._update_status_ui, 100, _("settings.app_upd_extracting"), True)
+                return
+            pct = int(done * 100 / total) if total > 0 else 0
+            if pct != self._last_pct and (pct % 5 == 0 or pct >= 99):
+                self._last_pct = pct
+                msg = _(
+                    "settings.app_upd_downloading",
+                    version=self.res.latest_version,
+                    pct=pct,
+                    done=format_bytes(done),
+                    total=format_bytes(total) if total else "?",
+                )
+                wx.CallAfter(self._update_status_ui, pct, msg, False)
+
+        def _worker() -> None:
+            try:
+                script_path = download_and_prepare_app_update(self.res.download_url, progress_cb=_progress)
+                wx.CallAfter(self._finish_self_update, script_path)
+            except Exception as exc:
+                wx.CallAfter(self._on_self_update_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _update_status_ui(self, pct: int, msg: str, speak: bool) -> None:
+        if not self:
+            return
+        self.gauge.SetValue(max(0, min(100, pct)))
+        self.progress_lbl.SetLabel(msg)
+        if speak:
+            speaker.say(msg)
+
+    def _finish_self_update(self, script_path) -> None:
+        if not self:
+            return
+        from app.app_updater import launch_self_update_script
+
+        speaker.say(_("settings.app_upd_restarting"))
+        launch_self_update_script(script_path)
+        self.EndModal(wx.ID_OK)
+        app = wx.GetApp()
+        top = app.GetTopWindow() if app else None
+        if top:
+            wx.CallAfter(top.Close)
+
+    def _on_self_update_error(self, err: str) -> None:
+        if not self:
+            return
+        self.auto_btn.Enable(bool(self.res.update_available and self.res.download_url))
+        self.open_btn.Enable(bool(self.res.download_url or self.res.release_url))
+        self.close_btn.Enable(True)
+        msg = _("settings.upd_failed", error=err)
+        self.progress_lbl.SetLabel(msg)
+        speaker.say(msg)
+        wx.MessageBox(msg, _("settings.app_upd_box"), wx.OK | wx.ICON_ERROR, self)
 
     def _on_open(self, _event: wx.CommandEvent) -> None:
         target = self.res.download_url or self.res.release_url

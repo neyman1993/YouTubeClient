@@ -290,6 +290,10 @@ class MainFrame(wx.Frame):
             event.Skip()
             return
 
+        if focused is self.results_list and shortcut == "Space" and self._marked_indices and not self.player.has_media():
+            self._toggle_mark_selected()
+            return
+
         action = self.hotkeys.match(shortcut)
         if not action:
             event.Skip()
@@ -1207,10 +1211,7 @@ class MainFrame(wx.Frame):
                 try:
                     ares = check_app_updates(channel="stable")
                     if ares.update_available:
-                        wx.CallAfter(
-                            self.SetStatusText,
-                            _("settings.app_upd_available", latest=ares.latest_version, current=ares.current_version),
-                        )
+                        wx.CallAfter(self._on_startup_app_update_found, ares)
                 except Exception:
                     pass
             if check_yt or auto_yt:
@@ -1232,6 +1233,15 @@ class MainFrame(wx.Frame):
                     pass
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_startup_app_update_found(self, ares) -> None:
+        if not self:
+            return
+        msg = _("settings.app_upd_available", latest=ares.latest_version, current=ares.current_version)
+        self._announce_status(msg)
+        if self.IsShownOnScreen():
+            with AppUpdateDialog(self, ares) as dlg:
+                dlg.ShowModal()
 
     def _announce_status(self, msg: str) -> None:
         self.SetStatusText(msg)

@@ -69,12 +69,22 @@ def setup_portable_environment() -> None:
     # Ensure TLS CA bundle points to a valid existing cacert.pem (for requests & curl_cffi)
     try:
         import certifi
+        import shutil
 
         ca_path = Path(certifi.where())
         if not ca_path.is_file():
             alt = APP_DIR / "_internal" / "certifi" / "cacert.pem"
             if alt.is_file():
                 ca_path = alt
+        backup_ca = DATA_DIR / "cacert.pem"
+        if ca_path.is_file():
+            if not backup_ca.is_file() or backup_ca.stat().st_size != ca_path.stat().st_size:
+                try:
+                    shutil.copy2(ca_path, backup_ca)
+                except OSError:
+                    pass
+        elif backup_ca.is_file():
+            ca_path = backup_ca
         if ca_path.is_file():
             ca_str = str(ca_path)
             os.environ["SSL_CERT_FILE"] = ca_str
