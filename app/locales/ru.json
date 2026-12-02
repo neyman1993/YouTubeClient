@@ -321,6 +321,7 @@
   "batch.all_checked": "Отмечены все элементы.",
   "batch.all_unchecked": "Отметки сняты со всех элементов.",
   "batch.queued_count": "Добавлено в очередь загрузок: {count}.",
+  "batch.mark_cancelled": "Режим выбора отменён.",
 
   "key.return": "Enter",
   "key.space": "Пробел",

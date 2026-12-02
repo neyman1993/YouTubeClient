@@ -570,6 +570,7 @@ class BatchSelectDownloadDialog(wx.Dialog):
         fetch_url: str | None = None,
         is_channel_playlists: bool = False,
         subfolder: str = "",
+        auth=None,
     ) -> None:
         super().__init__(
             parent,
@@ -583,6 +584,7 @@ class BatchSelectDownloadDialog(wx.Dialog):
         self.fetch_url = fetch_url
         self.is_channel_playlists = is_channel_playlists
         self.subfolder = subfolder
+        self.auth = auth
 
         panel = wx.Panel(self)
         vbox = wx.BoxSizer(wx.VERTICAL)
@@ -661,7 +663,20 @@ class BatchSelectDownloadDialog(wx.Dialog):
             if self.is_channel_playlists:
                 loaded = self.yt.fetch_channel_playlists(self.fetch_url or "", limit=100)
             else:
-                loaded = self.yt.fetch_url_items(self.fetch_url or "", limit=200)
+                loaded = []
+                last_err: Exception | None = None
+                try:
+                    loaded = self.yt.fetch_url_items(self.fetch_url or "", limit=200)
+                except Exception as exc:
+                    last_err = exc
+                if not loaded and self.auth and self.auth.is_google_signed_in():
+                    try:
+                        loaded = self.auth.fetch_playlist_videos(self.fetch_url or "", limit=200)
+                    except Exception as exc2:
+                        if last_err is None:
+                            last_err = exc2
+                if not loaded and last_err is not None:
+                    raise last_err
             wx.CallAfter(self._populate, loaded)
         except Exception as exc:
             wx.CallAfter(self._on_fetch_error, str(exc))

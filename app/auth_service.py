@@ -282,14 +282,14 @@ class AuthAndSubscriptionsService:
 
         _cookies, label = interactive_browser_login()
         self.config.set("account", "use_cookies", True)
-        self.config.set("account", "cookies_file", str(COOKIES_TXT_FILE))
+        self.config.set("account", "cookies_file", "data/cookies.txt")
         return label
 
     def import_session_from_browser(self, browser_name: str) -> str:
         """Grab session cookies directly from an already signed-in desktop browser."""
         label = import_cookies_from_installed_browser(browser_name)
         self.config.set("account", "use_cookies", True)
-        self.config.set("account", "cookies_file", str(COOKIES_TXT_FILE))
+        self.config.set("account", "cookies_file", "data/cookies.txt")
         return label
 
     def has_client_secret(self) -> bool:
@@ -479,6 +479,12 @@ class AuthAndSubscriptionsService:
                 )
             )
         return out
+
+    def fetch_playlist_videos(self, playlist_id_or_url: str, limit: int = 200) -> list[VideoItem]:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.fetch_playlist_videos(playlist_id_or_url, limit=limit)
+        return []
 
     def rate_video(self, video_id: str, rating: str) -> None:
         """Rate video: 'like', 'dislike', or 'none'."""

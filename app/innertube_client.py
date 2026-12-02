@@ -450,34 +450,88 @@ class InnerTubeAuthClient:
         return _extract_videos_from_browse(data, limit=limit)
 
     def fetch_liked_videos(self, limit: int = 40) -> list[VideoItem]:
-        data = self._post("browse", {"browseId": "VLLL"})
-        return _extract_videos_from_browse(data, limit=limit)
+        return self.fetch_playlist_videos("LL", limit=limit)
+
+    def fetch_playlist_videos(self, playlist_id_or_url: str, limit: int = 200) -> list[VideoItem]:
+        pid = playlist_id_or_url.strip()
+        m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", pid)
+        if m:
+            pid = m.group(1)
+        browse_id = pid if pid.startswith(("VL", "PL", "LL", "WL", "RD", "UU", "OL")) and pid.startswith("VL") else f"VL{pid}"
+        items: list[VideoItem] = []
+        seen_ids: set[str] = set()
+        seen_tokens: set[str] = set()
+
+        data = self._post("browse", {"browseId": browse_id})
+        queue: list[str] = []
+        while True:
+            page_items = _extract_videos_from_browse(data, limit=limit - len(items))
+            for it in page_items:
+                if it.video_id not in seen_ids:
+                    seen_ids.add(it.video_id)
+                    items.append(it)
+            if len(items) >= limit:
+                break
+            for node in _iter_dicts(data):
+                cc = node.get("continuationCommand")
+                if isinstance(cc, dict) and cc.get("token"):
+                    tok = str(cc["token"])
+                    if tok not in seen_tokens:
+                        queue.append(tok)
+            while queue and queue[0] in seen_tokens:
+                queue.pop(0)
+            if not queue or len(seen_tokens) >= 10:
+                break
+            tok = queue.pop(0)
+            seen_tokens.add(tok)
+            data = self._post("browse", {"continuation": tok})
+
+        return items[:limit]
 
     def fetch_playlists(self) -> list[VideoItem]:
-        data = self._post("guide", {})
-        out: list[VideoItem] = []
-        seen: set[str] = set()
-        for node in _iter_dicts(data):
-            if "guideEntryRenderer" in node:
-                ge = node["guideEntryRenderer"]
-                nav = ge.get("navigationEndpoint") or {}
-                browse = nav.get("browseEndpoint") or {}
+        playlists: dict[str, VideoItem] = {}
+
+        # 1. Library Playlists tab (contains all user-created and saved playlists + LL + WL)
+        for root_bid in ("FEplaylist_aggregation", "FElibrary"):
+            try:
+                data = self._post("browse", {"browseId": root_bid})
+                queue = _extract_playlists_from_payload(data, playlists)
+                seen_tokens: set[str] = set()
+                pages = 0
+                while queue and pages < 10:
+                    tok = queue.pop(0)
+                    if tok in seen_tokens:
+                        continue
+                    seen_tokens.add(tok)
+                    pages += 1
+                    next_data = self._post("browse", {"continuation": tok})
+                    queue.extend(_extract_playlists_from_payload(next_data, playlists))
+            except Exception:
+                pass
+
+        # 2. Sidebar guide fallback (catches Watch Later / Liked Videos if omitted)
+        try:
+            gdata = self._post("guide", {})
+            for node in _iter_dicts(gdata):
+                ge = node.get("guideEntryRenderer")
+                if not isinstance(ge, dict):
+                    continue
+                browse = (ge.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
                 bid = str(browse.get("browseId") or "")
                 if bid.startswith("VL"):
                     pid = bid[2:]
-                    if pid in seen:
-                        continue
-                    seen.add(pid)
-                    title = _runs_text(ge.get("title")) or str(ge.get("formattedTitle", {}).get("simpleText") or pid)
-                    out.append(
-                        VideoItem(
+                    if pid and pid not in playlists:
+                        title = _runs_text(ge.get("title")) or str(ge.get("formattedTitle", {}).get("simpleText") or pid)
+                        playlists[pid] = VideoItem(
                             video_id=pid,
                             title=title,
                             url=f"https://www.youtube.com/playlist?list={pid}",
                             item_type="playlist",
                         )
-                    )
-        return out
+        except Exception:
+            pass
+
+        return list(playlists.values())
 
     def rate_video(self, video_id: str, rating: str) -> None:
         endpoint = {
@@ -600,3 +654,50 @@ def _extract_videos_from_browse(data: dict[str, Any], limit: int = 50) -> list[V
             if len(items) >= limit:
                 break
     return items
+
+
+def _extract_playlists_from_payload(payload: dict[str, Any], out: dict[str, VideoItem]) -> list[str]:
+    """Collect playlist items (classic renderers + newer lockupViewModel) and continuation tokens."""
+    tokens: list[str] = []
+    for node in _iter_dicts(payload):
+        for key in ("playlistRenderer", "gridPlaylistRenderer", "compactPlaylistRenderer"):
+            pr = node.get(key)
+            if isinstance(pr, dict):
+                pid = str(pr.get("playlistId") or "")
+                if pid and pid not in out:
+                    title = _runs_text(pr.get("title")) or pid
+                    channel = _runs_text(pr.get("shortBylineText")) or _runs_text(pr.get("longBylineText"))
+                    count_txt = _runs_text(pr.get("videoCountText")) or _runs_text(pr.get("videoCountShortText"))
+                    out[pid] = VideoItem(
+                        video_id=pid,
+                        title=title,
+                        url=f"https://www.youtube.com/playlist?list={pid}",
+                        channel=channel,
+                        published=count_txt,
+                        item_type="playlist",
+                    )
+
+        lvm = node.get("lockupViewModel")
+        if isinstance(lvm, dict) and lvm.get("contentType") == "LOCKUP_CONTENT_TYPE_PLAYLIST":
+            pid = str(lvm.get("contentId") or "")
+            if pid and pid not in out:
+                meta = (lvm.get("metadata") or {}).get("lockupMetadataViewModel") or {}
+                title = str((meta.get("title") or {}).get("content") or pid)
+                channel = ""
+                rows = ((meta.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or []
+                if rows:
+                    parts0 = rows[0].get("metadataParts") or []
+                    if parts0:
+                        channel = str((parts0[0].get("text") or {}).get("content") or "")
+                out[pid] = VideoItem(
+                    video_id=pid,
+                    title=title,
+                    url=f"https://www.youtube.com/playlist?list={pid}",
+                    channel=channel,
+                    item_type="playlist",
+                )
+
+        cc = node.get("continuationCommand")
+        if isinstance(cc, dict) and cc.get("token"):
+            tokens.append(str(cc["token"]))
+    return tokens

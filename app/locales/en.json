@@ -321,6 +321,7 @@
   "batch.all_checked": "All items checked.",
   "batch.all_unchecked": "All items unchecked.",
   "batch.queued_count": "Queued {count} items for download.",
+  "batch.mark_cancelled": "Selection mode cancelled.",
 
   "key.return": "Enter",
   "key.space": "Space",

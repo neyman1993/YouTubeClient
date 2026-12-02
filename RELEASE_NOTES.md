@@ -1,27 +1,32 @@
 [lang:ru]
-### Что нового в версии 1.1.1:
-- **Автоматическое обновление программы**: в окне обновления появилась кнопка «Скачать и обновить сейчас (автоматически)» — программа сама скачивает архив с GitHub, распаковывает, обновляет файлы (сохраняя ваши настройки, аккаунт и загрузки) и автоматически перезапускается
-- При запуске, если доступна новая версия, сразу открывается окно обновления с описанием изменений на русском языке
-- **Пробел при массовом выборе**: если вы начали отмечать элементы в списке через `Ctrl+Пробел`, дальнейшую отметку и снятие отметок в этом списке можно делать обычным `Пробелом` с озвучиванием названия и счётчика (а также в диалоге пакетного выбора `Выбор для скачивания`)
-- Исправлен текст загрузки в окне пакетного выбора и добавлено резервирование сертификатов `certifi` в папку `data`
+### Что нового в версии 1.1.2:
+- **Все ваши плейлисты в «Моих плейлистах»**: исправлена загрузка личных и сохранённых плейлистов YouTube (`FEplaylist_aggregation` + пагинация + `FElibrary` + `guide`), а не только «Посмотреть позже» и «Понравившиеся»
+- **Исправлено открытие плейлиста «Понравившиеся» (`LL`) и личных плейлистов**: добавлен переносимый поиск `cookies.txt` между сборками и прямой fallback через авторизованный InnerTube при открытии или пакетном скачивании
+- **Полноценный доступный режим выбора по `Ctrl+Пробел`**:
+  - При нажатии `Ctrl+Пробел` в списке результатов включаются системные флажки (NVDA и JAWS озвучивают «отмечено / не отмечено» при каждом переходе стрелками вверх/вниз) и обычный `Пробел` переключает флажки
+  - По `Tab` под списком появляются кнопки «Отметить все», «Снять все», «Скачать отмеченные (Аудио MP3)», «Скачать отмеченные (Видео)» и «Отмена»
+  - `Escape` полностью отменяет режим выбора и возвращает чистый список
 
 [lang:tr]
-### Sürüm 1.1.1 yenilikleri:
-- **Otomatik uygulama güncellemesi**: güncelleme penceresine eklenen «Şimdi İndir ve Güncelle (Otomatik)» düğmesiyle uygulama GitHub sürümünü indirir, ayarları ve indirmeleri koruyarak günceller ve otomatik yeniden başlatır
-- Başlangıçta yeni sürüm bulunduğunda yenilikler penceresi doğrudan açılır
-- **Toplu işaretlemede Boşluk tuşu**: `Ctrl+Space` ile işaretleme başlatıldıktan sonra aynı listede (ve toplu seçim penceresinde) `Boşluk` tuşuyla öğe adları seslendirilerek işaretlenip kaldırılabilir
-- Toplu seçim penceresindeki yükleme etiketi düzeltildi ve `certifi` sertifikaları yedeklendi
+### Sürüm 1.1.2 yenilikleri:
+- **Tüm oynatma listeleriniz «Oynatma Listelerim» bölümünde**: yalnızca Daha Sonra İzle ve Beğenilenler değil, tüm oluşturduğunuz ve kaydettiğiniz listeler artık yükleniyor
+- **Beğenilen videolar (`LL`) ve kişisel oynatma listesi hatası düzeltildi**: taşınabilir `cookies.txt` yolu çözümü ve yetkili InnerTube yedek yüklemesi eklendi
+- **Erişilebilir `Ctrl+Space` seçim kipi**:
+  - `Ctrl+Space` basıldığında sistem onay kutuları açılır (NVDA/JAWS ok tuşlarıyla gezinirken işaretli/işaretsiz durumunu okur) ve `Boşluk` ile işaretlenip kaldırılır
+  - `Tab` sırasıyla «Tümünü Seç», «Seçimi Kaldır», «Seçilenleri İndir (MP3/Video)» ve «İptal» düğmeleri görünür; `Escape` seçim kipini kapatır
 
 [lang:en]
-### What's new in v1.1.1:
-- **Automatic in-app self-update**: click "Download & Update Now (Automatic)" in the update dialog to download the GitHub ZIP, update binaries while preserving `data/`, `downloads/`, and `ytdlp_ext/`, and relaunch automatically
-- Startup update check opens the update dialog automatically with localized release notes when a new version is found
-- **Space toggle during mass selection**: once marking starts with `Ctrl+Space` in the results list (and inside Batch Selection), plain `Space` toggles items with spoken title & count feedback
-- Fixed the batch dialog loading label and added a resilient `cacert.pem` backup in `data/`
+### What's new in v1.1.2:
+- **Full My Playlists support**: loads all created and saved YouTube playlists via `FEplaylist_aggregation` (paginated) + `FElibrary` + `guide` instead of only Watch Later and Liked Videos
+- **Fixed opening Liked Videos (`LL`) and private playlists**: portable `cookies.txt` resolution across builds plus authenticated InnerTube `VL<id>` fallback
+- **Accessible `Ctrl+Space` Marking Mode**:
+  - Enables native list checkboxes so screen readers announce checked/unchecked state on every arrow move, with `Space` toggling items
+  - Reveals Tab-accessible actions ("Select All", "Unselect All", "Download Selected Audio/Video", "Cancel") while active, and `Escape` cancels cleanly
 
 [lang:az]
-### 1.1.1 versiyasındakı yeniliklər:
-- **Avtomatik proqram yeniləməsi**: yeniləmə pəncərəsində «İndi Endir və Yenilə (Avtomatik)» düyməsi ilə proqram GitHub arxivini endirir, ayarları və yükləmələri qoruyaraq faylları yeniləyir və avtomatik yenidən başlayır
-- Başlanğıcda yeni versiya tapıldıqda yeniləmə pəncərəsi birbaşa açılır
-- **Kütləvi işarələmədə Boşluq düyməsi**: `Ctrl+Space` ilə işarələmə başladıldıqdan sonra siyahıda (və toplu seçmə pəncərəsində) adi `Boşluq` düyməsi ilə elementlər səsləndirilərək işarələnir və ya işarə götürülür
-- Toplu seçmə pəncərəsindəki yükləmə yazısı düzəldildi və `certifi` sertifikatları `data` qovluğuna ehtiyat nüsxələndi
+### 1.1.2 versiyasındakı yeniliklər:
+- **Bütün pleylistləriniz «Mənim pleylistlərim» bölməsində**: yalnız Sonra İzlə və Bəyənilənlər deyil, bütün yaratdığınız və saxladığınız pleylistlər yüklənir
+- **Bəyənilən videolar (`LL`) və şəxsi pleylistlərin açılma xətası düzəldildi**: daşınan `cookies.txt` yolu həlli və səlahiyyətli InnerTube ehtiyat yükləməsi əlavə edildi
+- **Əlçatan `Ctrl+Space` işarələmə rejimi**:
+  - `Ctrl+Space` basıldıqda sistem işarə xanaları açılır (NVDA/JAWS ox düymələri ilə gəzərkən işarə vəziyyətini oxuyur) və `Boşluq` ilə dəyişdirilir
+  - `Tab` ilə «Hamısını seç», «Seçimi ləğv et», «Seçilmişləri yüklə (MP3/Video)» və «Ləğv et» düymələri açılır; `Escape` rejimi bağlayır

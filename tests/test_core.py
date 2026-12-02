@@ -194,14 +194,21 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         focusable = [w for w in frame.root_panel.GetChildren() if w.AcceptsFocusFromKeyboard()]
         assert focusable == [frame.search_ctrl, frame.search_type_choice, frame.search_btn, frame.results_list]
 
-        # Test history Back navigation
+        # Test mark mode + history Back navigation
         v1 = [VideoItem("v1", "First", "https://youtube.com/watch?v=dQw4w9WgXcQ")]
         v2 = [VideoItem("v2", "Second", "https://youtube.com/watch?v=jNQXAC9IVRw")]
         frame._set_results(v1, announce=False)
         frame._toggle_mark_selected()
         assert 0 in frame._marked_indices
+        assert frame.results_list.HasCheckBoxes() is True
+        assert frame.selection_panel.IsShown() is True
+        assert frame.results_list.IsItemChecked(0) is True
         frame._toggle_mark_selected()
         assert 0 not in frame._marked_indices
+        assert frame.results_list.IsItemChecked(0) is False
+        frame._exit_mark_mode(announce=False)
+        assert frame.results_list.HasCheckBoxes() is False
+        assert not frame.selection_panel.IsShown()
         frame._set_results(v2, announce=False)
         assert len(frame._history) == 1
         frame._go_back()
@@ -268,6 +275,26 @@ def test_innertube_cookies_and_app_updater(tmp_path: Path) -> None:
     client = InnerTubeAuthClient.from_cookies_list(loaded, label="Tester")
     assert client.is_valid()
     assert client._sapisid_hash().startswith("SAPISIDHASH ")
+
+    from app.innertube_client import _extract_playlists_from_payload
+    pls_map: dict = {}
+    _extract_playlists_from_payload(
+        {
+            "contents": [
+                {"playlistRenderer": {"playlistId": "PL111", "title": {"simpleText": "Classic PL"}}},
+                {
+                    "lockupViewModel": {
+                        "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+                        "contentId": "PL222",
+                        "metadata": {"lockupMetadataViewModel": {"title": {"content": "Modern PL"}}},
+                    }
+                },
+            ]
+        },
+        pls_map,
+    )
+    assert set(pls_map.keys()) == {"PL111", "PL222"}
+    assert pls_map["PL222"].title == "Modern PL"
 
     body = "[lang:ru]\nПривет\n[lang:en]\nHello"
     assert extract_localized_notes(body, "ru") == "Привет"

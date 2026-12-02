@@ -36,6 +36,21 @@ def resolve_download_folder(configured: str | None) -> Path:
     return p
 
 
+def resolve_cookies_file(configured: str | None) -> str:
+    """Resolve cookies.txt cleanly across portable folder moves."""
+    raw = (configured or "").strip()
+    if raw:
+        p = Path(raw)
+        if not p.is_absolute():
+            p = APP_DIR / p
+        if p.is_file():
+            return str(p)
+    fallback = DATA_DIR / "cookies.txt"
+    if fallback.is_file():
+        return str(fallback)
+    return ""
+
+
 def ensure_portable_dirs() -> None:
     """Create required portable directories if missing."""
     for d in (BIN_DIR, DATA_DIR, YTDLP_EXT_DIR, DEFAULT_DOWNLOADS_DIR):

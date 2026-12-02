@@ -54,6 +54,13 @@ class NoFocusVideoSurface(wx.Window):
         return False
 
 
+class CollapsibleActionPanel(wx.Panel):
+    """Toolbar panel excluded from keyboard Tab navigation while hidden."""
+
+    def AcceptsFocusFromKeyboard(self) -> bool:
+        return bool(self.IsShown() and self.IsEnabled())
+
+
 class MainFrame(wx.Frame):
     """Accessible, keyboard-first main window for the portable YouTube client."""
 
@@ -70,6 +77,8 @@ class MainFrame(wx.Frame):
         self.results: list[VideoItem] = []
         self._history: list[tuple[list[VideoItem], int]] = []
         self._marked_indices: set[int] = set()
+        self._mark_mode: bool = False
+        self._suppress_mark_events: bool = False
         self._current_item: VideoItem | None = None
         self._current_audio_only: bool = True
         self._played_ids: set[str] = set()
@@ -145,6 +154,25 @@ class MainFrame(wx.Frame):
         self.results_list.InsertColumn(3, _("main.col.published"), width=180)
         vbox.Add(self.results_list, 1, wx.ALL | wx.EXPAND, 8)
 
+        # Hidden Mass Selection Toolbar (shown only when Ctrl+Space marking starts)
+        self.selection_panel = CollapsibleActionPanel(self.root_panel)
+        sel_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        self.sel_all_btn = wx.Button(self.selection_panel, label=_("batch.select_all"))
+        self.unsel_all_btn = wx.Button(self.selection_panel, label=_("batch.unselect_all"))
+        self.sel_audio_btn = wx.Button(self.selection_panel, label=_("batch.dl_audio"))
+        self.sel_video_btn = wx.Button(self.selection_panel, label=_("batch.dl_video"))
+        self.sel_cancel_btn = wx.Button(self.selection_panel, label=_("common.cancel"))
+        sel_sizer.Add(self.sel_all_btn, 0, wx.RIGHT, 6)
+        sel_sizer.Add(self.unsel_all_btn, 0, wx.RIGHT, 6)
+        sel_sizer.Add(self.sel_audio_btn, 0, wx.RIGHT, 6)
+        sel_sizer.Add(self.sel_video_btn, 0, wx.RIGHT, 6)
+        sel_sizer.AddStretchSpacer(1)
+        sel_sizer.Add(self.sel_cancel_btn, 0)
+        self.selection_panel.SetSizer(sel_sizer)
+        self.selection_panel.Disable()
+        self.selection_panel.Hide()
+        vbox.Add(self.selection_panel, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 8)
+
         # Non-focusable Video Surface (only shown when actively playing video)
         self.video_panel = NoFocusVideoSurface(self.root_panel, size=(-1, 220))
         self.video_panel.SetBackgroundColour(wx.BLACK)
@@ -174,6 +202,14 @@ class MainFrame(wx.Frame):
 
         self.results_list.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._play_selected(audio_only=None))
         self.results_list.Bind(wx.EVT_CONTEXT_MENU, self._on_results_context_menu)
+        self.results_list.Bind(wx.EVT_LIST_ITEM_CHECKED, self._on_results_item_checked)
+        self.results_list.Bind(wx.EVT_LIST_ITEM_UNCHECKED, self._on_results_item_unchecked)
+
+        self.sel_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._mark_select_all(True))
+        self.unsel_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._mark_select_all(False))
+        self.sel_audio_btn.Bind(wx.EVT_BUTTON, lambda _e: self._download_marked("audio"))
+        self.sel_video_btn.Bind(wx.EVT_BUTTON, lambda _e: self._download_marked("video"))
+        self.sel_cancel_btn.Bind(wx.EVT_BUTTON, lambda _e: self._exit_mark_mode(announce=True))
 
     def _lbl_with_hk(self, text: str, action: str | None = None) -> str:
         if not action:
@@ -290,12 +326,15 @@ class MainFrame(wx.Frame):
             event.Skip()
             return
 
-        if focused is self.results_list and shortcut == "Space" and self._marked_indices and not self.player.has_media():
+        if focused is self.results_list and shortcut == "Space" and self._mark_mode and not self.player.has_media():
             self._toggle_mark_selected()
             return
 
         action = self.hotkeys.match(shortcut)
         if not action:
+            if shortcut == "Escape" and self._mark_mode and not self.player.has_media():
+                self._exit_mark_mode(announce=True)
+                return
             event.Skip()
             return
 
@@ -308,6 +347,8 @@ class MainFrame(wx.Frame):
         if action == "stop_playback":
             if self.player.has_media():
                 self._action_stop()
+            elif self._mark_mode:
+                self._exit_mark_mode(announce=True)
             else:
                 event.Skip()
             return
@@ -382,8 +423,8 @@ class MainFrame(wx.Frame):
             if len(self._history) > 25:
                 self._history.pop(0)
 
+        self._exit_mark_mode(announce=False, refocus=False)
         self.results = items
-        self._marked_indices.clear()
         self.results_list.DeleteAllItems()
         for idx, item in enumerate(items):
             row = self.results_list.InsertItem(idx, item.title)
@@ -407,20 +448,80 @@ class MainFrame(wx.Frame):
         prev_items, prev_sel = self._history.pop()
         self._set_results(prev_items, announce=True, push_history=False, select_idx=prev_sel)
 
+    def _enter_mark_mode(self) -> None:
+        if not self._mark_mode:
+            self._mark_mode = True
+            if not self.results_list.HasCheckBoxes():
+                self.results_list.EnableCheckBoxes(True)
+            self.selection_panel.Enable()
+            self.selection_panel.Show(True)
+            self.root_panel.Layout()
+
+    def _exit_mark_mode(self, announce: bool = True, refocus: bool = True) -> None:
+        self._suppress_mark_events = True
+        try:
+            if self.results_list.HasCheckBoxes():
+                for i in range(self.results_list.GetItemCount()):
+                    if self.results_list.IsItemChecked(i):
+                        self.results_list.CheckItem(i, False)
+                self.results_list.EnableCheckBoxes(False)
+            self._marked_indices.clear()
+        finally:
+            self._suppress_mark_events = False
+        was_active = self._mark_mode
+        self._mark_mode = False
+        if hasattr(self, "selection_panel") and self.selection_panel.IsShown():
+            self.selection_panel.Disable()
+            self.selection_panel.Hide()
+            self.root_panel.Layout()
+        if refocus and self.results:
+            self.results_list.SetFocus()
+        if announce and was_active:
+            self._announce_status(_("batch.mark_cancelled"))
+
+    def _mark_select_all(self, checked: bool) -> None:
+        if not self.results:
+            return
+        self._enter_mark_mode()
+        self._suppress_mark_events = True
+        try:
+            for i in range(self.results_list.GetItemCount()):
+                self.results_list.CheckItem(i, checked)
+            if checked:
+                self._marked_indices = set(range(len(self.results)))
+            else:
+                self._marked_indices.clear()
+        finally:
+            self._suppress_mark_events = False
+        speaker.say(_("batch.all_checked") if checked else _("batch.all_unchecked"))
+
+    def _on_results_item_checked(self, event: wx.ListEvent) -> None:
+        if self._suppress_mark_events:
+            return
+        idx = event.GetIndex()
+        if 0 <= idx < len(self.results):
+            self._marked_indices.add(idx)
+            speaker.say(_("batch.checked_count", title=self.results[idx].title, count=len(self._marked_indices)))
+
+    def _on_results_item_unchecked(self, event: wx.ListEvent) -> None:
+        if self._suppress_mark_events:
+            return
+        idx = event.GetIndex()
+        if 0 <= idx < len(self.results):
+            self._marked_indices.discard(idx)
+            speaker.say(_("batch.unchecked_item", title=self.results[idx].title))
+
     def _toggle_mark_selected(self) -> None:
-        idx = self.results_list.GetFirstSelected()
-        if not (0 <= idx < len(self.results)):
+        if not self.results:
             speaker.say(_("msg.select_item"))
             return
-        item = self.results[idx]
-        if idx in self._marked_indices:
-            self._marked_indices.remove(idx)
-            self.results_list.SetItem(idx, 0, item.title)
-            speaker.say(_("batch.unchecked_item", title=item.title))
-        else:
-            self._marked_indices.add(idx)
-            self.results_list.SetItem(idx, 0, f"[✓] {item.title}")
-            speaker.say(_("batch.checked_count", title=item.title, count=len(self._marked_indices)))
+        idx = self.results_list.GetFirstSelected()
+        if not (0 <= idx < len(self.results)):
+            idx = 0
+            self.results_list.Select(idx)
+            self.results_list.Focus(idx)
+        self._enter_mark_mode()
+        self.results_list.CheckItem(idx, not self.results_list.IsItemChecked(idx))
 
     def _on_results_context_menu(self, event: wx.ContextMenuEvent) -> None:
         pos = event.GetPosition()
@@ -741,7 +842,20 @@ class MainFrame(wx.Frame):
 
     def _load_playlist_worker(self, url: str) -> None:
         try:
-            items = self.yt.fetch_url_items(url)
+            items: list[VideoItem] = []
+            last_err: Exception | None = None
+            try:
+                items = self.yt.fetch_url_items(url, limit=200)
+            except Exception as exc:
+                last_err = exc
+            if not items and self.auth.is_google_signed_in():
+                try:
+                    items = self.auth.fetch_playlist_videos(url, limit=200)
+                except Exception as exc2:
+                    if last_err is None:
+                        last_err = exc2
+            if not items and last_err is not None:
+                raise last_err
             wx.CallAfter(self._set_results, items, True)
         except Exception as exc:
             wx.CallAfter(self._report_error, str(exc))
@@ -938,8 +1052,11 @@ class MainFrame(wx.Frame):
 
     def _download_marked(self, mode: str) -> None:
         if not self._marked_indices:
+            speaker.say(_("batch.none_selected"))
             return
-        for idx in sorted(self._marked_indices):
+        selected = sorted(self._marked_indices)
+        cnt = len(selected)
+        for idx in selected:
             if 0 <= idx < len(self.results):
                 it = self.results[idx]
                 if it.item_type == "playlist":
@@ -948,10 +1065,7 @@ class MainFrame(wx.Frame):
                     self.download_manager.start_collection_download(it.title, it.channel_url or it.url, mode, is_channel=True)
                 else:
                     self.download_manager.start_download(it.title, it.url, mode, allow_playlist=False)
-        cnt = len(self._marked_indices)
-        self._marked_indices.clear()
-        for i, it in enumerate(self.results):
-            self.results_list.SetItem(i, 0, it.title)
+        self._exit_mark_mode(announce=False)
         self._announce_status(_("batch.queued_count", count=cnt))
 
     def _download_selected(self, mode: str) -> None:
@@ -1000,6 +1114,7 @@ class MainFrame(wx.Frame):
             fetch_url=target,
             is_channel_playlists=is_channel_playlists,
             subfolder=sub,
+            auth=self.auth,
         ) as dlg:
             dlg.ShowModal()
 

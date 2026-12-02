@@ -321,6 +321,7 @@
   "batch.all_checked": "Tüm öğeler işaretlendi.",
   "batch.all_unchecked": "Tüm işaretler kaldırıldı.",
   "batch.queued_count": "{count} öğe indirme sırasına eklendi.",
+  "batch.mark_cancelled": "Seçim kipi iptal edildi.",
 
   "key.return": "Enter",
   "key.space": "Boşluk",

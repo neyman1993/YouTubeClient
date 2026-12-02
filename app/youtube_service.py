@@ -11,7 +11,7 @@ from urllib.parse import quote_plus
 import yt_dlp
 
 from app.config import ConfigManager
-from app.paths import BIN_DIR, find_binary, resolve_download_folder
+from app.paths import BIN_DIR, find_binary, resolve_cookies_file, resolve_download_folder
 
 
 @dataclass
@@ -107,8 +107,8 @@ class YouTubeService:
             opts["ffmpeg_location"] = str(BIN_DIR)
 
         if self.config.get("account", "use_cookies", default=False):
-            cookie_file = str(self.config.get("account", "cookies_file", default="") or "")
-            if cookie_file and os.path.isfile(cookie_file):
+            cookie_file = resolve_cookies_file(str(self.config.get("account", "cookies_file", default="") or ""))
+            if cookie_file:
                 opts["cookiefile"] = cookie_file
 
         js_runtimes = self._build_js_runtimes()

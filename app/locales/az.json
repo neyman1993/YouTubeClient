@@ -321,6 +321,7 @@
   "batch.all_checked": "Bütün elementlər işarələndi.",
   "batch.all_unchecked": "Bütün işarələr götürüldü.",
   "batch.queued_count": "{count} element yükləmə növbəsinə əlavə edildi.",
+  "batch.mark_cancelled": "Seçim rejimi ləğv edildi.",
 
   "key.return": "Enter",
   "key.space": "Boşluq",
