@@ -154,6 +154,7 @@ def test_yt_service_options(tmp_path: Path) -> None:
     assert "ffmpeg_location" in opts
     assert "js_runtimes" in opts
     assert "quickjs" in opts["js_runtimes"]
+    assert opts.get("remote_components") == ["ejs:github"]
 
 
 def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:

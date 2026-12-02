@@ -1,5 +1,6 @@
 wxPython>=4.2.0
 yt-dlp>=2026.1.1
+yt-dlp-ejs>=0.8.0
 python-mpv>=1.0.7
 accessible-output2>=0.17
 google-api-python-client>=2.100.0

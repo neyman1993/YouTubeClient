@@ -30,6 +30,8 @@ def main() -> None:
         "--collect-all",
         "yt_dlp",
         "--collect-all",
+        "yt_dlp_ejs",
+        "--collect-all",
         "googleapiclient",
         "--collect-data",
         "certifi",

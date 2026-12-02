@@ -114,6 +114,8 @@ class YouTubeService:
         js_runtimes = self._build_js_runtimes()
         if js_runtimes is not None:
             opts["js_runtimes"] = js_runtimes
+            if js_runtimes:
+                opts["remote_components"] = ["ejs:github"]
 
         return opts
 
@@ -369,8 +371,16 @@ class YouTubeService:
         else:
             opts["format"] = f"bestvideo[height<={max_height}]+bestaudio/best[height<={max_height}]/best"
 
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=False)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+        except Exception:
+            if "cookiefile" not in opts:
+                raise
+            retry_opts = dict(opts)
+            retry_opts.pop("cookiefile", None)
+            with yt_dlp.YoutubeDL(retry_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
 
         if not info:
             raise RuntimeError("No stream information returned.")
@@ -500,13 +510,23 @@ class YouTubeService:
         opts["progress_hooks"] = [_hook]
         opts["postprocessor_hooks"] = [_pp_hook]
 
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            if not final_path["value"] and info:
-                requested = info.get("requested_downloads")
-                if isinstance(requested, list) and requested:
-                    final_path["value"] = str(requested[0].get("filepath") or "")
-                if not final_path["value"]:
-                    final_path["value"] = ydl.prepare_filename(info)
+        def _run_dl(dl_opts: dict[str, Any]) -> None:
+            with yt_dlp.YoutubeDL(dl_opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                if not final_path["value"] and info:
+                    requested = info.get("requested_downloads")
+                    if isinstance(requested, list) and requested:
+                        final_path["value"] = str(requested[0].get("filepath") or "")
+                    if not final_path["value"]:
+                        final_path["value"] = ydl.prepare_filename(info)
+
+        try:
+            _run_dl(opts)
+        except Exception:
+            if "cookiefile" not in opts or (cancel_event and cancel_event.is_set()):
+                raise
+            retry_opts = dict(opts)
+            retry_opts.pop("cookiefile", None)
+            _run_dl(retry_opts)
 
         return final_path["value"] or str(folder)
