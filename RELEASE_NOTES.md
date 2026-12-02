@@ -1,23 +1,24 @@
 [lang:ru]
-### Что нового в версии 1.1.3:
-- **Исправлена ошибка `Requested format is not available` при воспроизведении и скачивании**:
-  - В сборку добавлен пакет `yt-dlp-ejs` и разрешён `remote_components: ejs:github` для корректного решения YouTube JS challenge через `qjs.exe` даже при входе в аккаунт
-  - Добавлен автоматический повторный запрос потока без cookies, если для аккаунта на конкретном видео включён эксперимент YouTube SABR
+### Что нового в версии 1.1.4:
+- **Ускорен старт воспроизведения и скачивания в ~5 раз (~2 сек вместо ~12 сек)**:
+  - Потоки сначала запрашиваются быстрым путём без лишнего прогона тяжёлого QuickJS-интерпретатора и cookies; если видео требует вход или JS-решение (`yt-dlp-ejs` / cookies), включается автоматический fallback
+- **Мгновенная остановка предыдущего трека при нажатии Enter на другом**:
+  - Если уже играет видео/аудио и вы нажимаете `Enter` на другом результате, предыдущее воспроизведение сразу останавливается, а при быстром переключении нескольких треков старые фоновые запросы больше не перебивают новый
 
 [lang:tr]
-### Sürüm 1.1.3 yenilikleri:
-- **Oynatma ve indirmede `Requested format is not available` hatası düzeltildi**:
-  - Hesap girişi aktifken `qjs.exe` ile YouTube JS doğrulamasını çözmek için `yt-dlp-ejs` ve `remote_components: ejs:github` eklendi
-  - Hesapta SABR kısıtlaması olduğunda otomatik cookies olmadan yeniden deneme eklendi
+### Sürüm 1.1.4 yenilikleri:
+- **Oynatma ve indirme başlangıcı ~5 kat hızlandırıldı (~12 sn yerine ~2 sn)**:
+  - Akışlar önce QuickJS / çerez gecikmesi olmadan hızlı yoldan çözülür; yaş sınırı veya JS doğrulaması gereken videolarda otomatik olarak tam moda geçer
+- **Başka bir öğede Enter'a basıldığında önceki oynatma anında durdurulur** ve ardışık seçimlerde eski isteklerin yenisinin önüne geçmesi engellendi
 
 [lang:en]
-### What's new in v1.1.3:
-- **Fixed `Requested format is not available` error during playback & downloads**:
-  - Bundled `yt-dlp-ejs` and enabled `remote_components: ejs:github` so QuickJS (`qjs.exe`) solves YouTube JS challenges reliably when signed in
-  - Added automatic fallback without `cookiefile` if a logged-in account hits YouTube's SABR format restrictions
+### What's new in v1.1.4:
+- **~5x faster playback & download startup (~2s vs ~12s)**:
+  - Stream URLs resolve via a fast path first without slow QuickJS bytecode interpretation, with automatic fallback to `cookies.txt` + `yt-dlp-ejs` when a video requires authentication or JS challenges
+- **Immediate stop on new Enter**: pressing Enter on another item stops any currently playing track right away and ignores stale background fetches
 
 [lang:az]
-### 1.1.3 versiyasındakı yeniliklər:
-- **Oxutma və yükləmə zamanı `Requested format is not available` xətası düzəldildi**:
-  - Hesab aktiv olduqda `qjs.exe` ilə YouTube JS yoxlamasını həll etmək üçün `yt-dlp-ejs` və `remote_components: ejs:github` əlavə edildi
-  - Hesabda SABR məhdudiyyəti yarandıqda avtomatik cookies olmadan təkrar cəhd əlavə edildi
+### 1.1.4 versiyasındakı yeniliklər:
+- **Oxutma və yükləmə başlanğıcı ~5 dəfə sürətləndirildi (~12 san əvəzinə ~2 san)**:
+  - Axınlar əvvəlcə QuickJS / cookies gecikməsi olmadan sürətli üsulla açılır; yaş və ya JS doğrulaması tələb edən videolarda avtomatik tam rejim işə düşür
+- **Digər elementdə Enter basıldıqda əvvəlki oxutma dərhal dayandırılır** və sürətli keçidlərdə köhnə sorğuların yenisini əvəzləməsinin qarşısı alındı

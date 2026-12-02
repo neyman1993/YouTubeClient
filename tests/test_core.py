@@ -215,6 +215,26 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         frame._go_back()
         assert frame.results[0].video_id == "v1"
 
+        # Test pressing Enter on a new video stops previous active playback & increments _play_seq
+        stopped = []
+        orig_has = frame.player.has_media
+        orig_stop = frame.player.stop
+        orig_resolve = frame.yt.resolve_stream_urls
+        try:
+            frame.player.has_media = lambda: True  # type: ignore[method-assign]
+            frame.player.stop = lambda: stopped.append(True)  # type: ignore[method-assign]
+            frame.yt.resolve_stream_urls = lambda *_a, **_kw: ("https://example.com/a.m4a", None, {}, "T")  # type: ignore[method-assign]
+            prev_seq = frame._play_seq
+            frame._play_video_item(v1[0], audio_only=True)
+            assert stopped == [True]
+            assert frame._play_seq == prev_seq + 1
+            frame._start_mpv_if_current(prev_seq, "https://stale", None, {}, "Stale", True)
+            frame._play_seq += 99
+        finally:
+            frame.player.has_media = orig_has  # type: ignore[method-assign]
+            frame.player.stop = orig_stop  # type: ignore[method-assign]
+            frame.yt.resolve_stream_urls = orig_resolve  # type: ignore[method-assign]
+
         # Test _entry_to_item marks playlist?list= as playlist
         pl_item = frame.yt._entry_to_item({"id": "PL123", "title": "My PL", "url": "https://www.youtube.com/playlist?list=PL123"})
         assert pl_item is not None and pl_item.item_type == "playlist"

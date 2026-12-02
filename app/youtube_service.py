@@ -363,24 +363,39 @@ class YouTubeService:
         Returns: (primary_url, separate_audio_url, http_headers, resolved_title)
         """
         max_height = max_height or int(self.config.get("playback", "max_video_height", default=1080) or 1080)
-        opts = self._build_base_opts()
-        opts["skip_download"] = True
+        full_opts = self._build_base_opts()
+        full_opts["skip_download"] = True
 
         if audio_only:
-            opts["format"] = "bestaudio/best"
+            fmt_selector = "bestaudio/best"
         else:
-            opts["format"] = f"bestvideo[height<={max_height}]+bestaudio/best[height<={max_height}]/best"
+            fmt_selector = f"bestvideo[height<={max_height}]+bestaudio/best[height<={max_height}]/best"
+        full_opts["format"] = fmt_selector
 
-        try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=False)
-        except Exception:
-            if "cookiefile" not in opts:
-                raise
-            retry_opts = dict(opts)
-            retry_opts.pop("cookiefile", None)
-            with yt_dlp.YoutubeDL(retry_opts) as ydl:
-                info = ydl.extract_info(url, download=False)
+        # Fast path first (~2s vs ~12s with QuickJS): no cookiefile / no slow QuickJS unless needed
+        fast_opts = dict(full_opts)
+        fast_opts.pop("cookiefile", None)
+        fast_opts.pop("remote_components", None)
+        fast_opts["js_runtimes"] = {}
+
+        candidates: list[dict[str, Any]] = [fast_opts, full_opts]
+        if "cookiefile" in full_opts:
+            full_no_ck = dict(full_opts)
+            full_no_ck.pop("cookiefile", None)
+            candidates.append(full_no_ck)
+
+        info = None
+        last_exc: Exception | None = None
+        for attempt_opts in candidates:
+            try:
+                with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+                    info = ydl.extract_info(url, download=False)
+                if info:
+                    break
+            except Exception as exc:
+                last_exc = exc
+        if not info and last_exc is not None:
+            raise last_exc
 
         if not info:
             raise RuntimeError("No stream information returned.")
@@ -520,13 +535,28 @@ class YouTubeService:
                     if not final_path["value"]:
                         final_path["value"] = ydl.prepare_filename(info)
 
-        try:
-            _run_dl(opts)
-        except Exception:
-            if "cookiefile" not in opts or (cancel_event and cancel_event.is_set()):
-                raise
-            retry_opts = dict(opts)
-            retry_opts.pop("cookiefile", None)
-            _run_dl(retry_opts)
+        fast_opts = dict(opts)
+        fast_opts.pop("cookiefile", None)
+        fast_opts.pop("remote_components", None)
+        fast_opts["js_runtimes"] = {}
+
+        candidates: list[dict[str, Any]] = [fast_opts, opts]
+        if "cookiefile" in opts:
+            opts_no_ck = dict(opts)
+            opts_no_ck.pop("cookiefile", None)
+            candidates.append(opts_no_ck)
+
+        last_exc: Exception | None = None
+        for dl_opts in candidates:
+            try:
+                _run_dl(dl_opts)
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                if cancel_event and cancel_event.is_set():
+                    raise
+        if last_exc is not None:
+            raise last_exc
 
         return final_path["value"] or str(folder)

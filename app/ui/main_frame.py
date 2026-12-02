@@ -82,6 +82,7 @@ class MainFrame(wx.Frame):
         self._current_item: VideoItem | None = None
         self._current_audio_only: bool = True
         self._played_ids: set[str] = set()
+        self._play_seq: int = 0
 
         self._build_ui()
         self._build_menubar()
@@ -813,6 +814,14 @@ class MainFrame(wx.Frame):
         else:
             use_audio_only = audio_only
 
+        self._play_seq += 1
+        req_seq = self._play_seq
+
+        if hasattr(self, "player") and self.player.has_media():
+            self.player.stop()
+            self._apply_video_panel_visibility()
+            self.time_lbl.SetLabel("0:00 / 0:00")
+
         self._current_item = item
         self._current_audio_only = use_audio_only
 
@@ -828,7 +837,8 @@ class MainFrame(wx.Frame):
                 )
                 title = resolved_title or item.title
                 wx.CallAfter(
-                    self._start_mpv_playback,
+                    self._start_mpv_if_current,
+                    req_seq,
                     primary_url,
                     sep_audio,
                     headers,
@@ -836,9 +846,27 @@ class MainFrame(wx.Frame):
                     use_audio_only,
                 )
             except Exception as exc:
-                wx.CallAfter(self._report_error, str(exc))
+                wx.CallAfter(self._report_play_error_if_current, req_seq, str(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _start_mpv_if_current(
+        self,
+        req_seq: int,
+        primary_url: str,
+        sep_audio: str | None,
+        headers: dict[str, str],
+        title: str,
+        audio_only: bool,
+    ) -> None:
+        if not self or req_seq != self._play_seq:
+            return
+        self._start_mpv_playback(primary_url, sep_audio, headers, title, audio_only)
+
+    def _report_play_error_if_current(self, req_seq: int, err: str) -> None:
+        if not self or req_seq != self._play_seq:
+            return
+        self._report_error(err)
 
     def _load_playlist_worker(self, url: str) -> None:
         try:
