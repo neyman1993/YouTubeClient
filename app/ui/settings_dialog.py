@@ -518,7 +518,10 @@ class SettingsDialog(wx.Dialog):
             self._updates_page.Layout()
             speaker.say(msg)
         else:
-            msg = _("settings.upd_installed", version=version)
+            ver, src = get_current_ytdlp_info()
+            self.upd_ver_lbl.SetLabel(_("settings.upd_current", version=ver))
+            self.upd_src_lbl.SetLabel(_("settings.upd_source", source=src))
+            msg = _("settings.upd_installed", version=ver)
             self.upd_status_lbl.SetLabel(msg)
             self._updates_page.Layout()
             speaker.say(msg)

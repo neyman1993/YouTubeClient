@@ -165,6 +165,7 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         from app.paths import DOCS_DIR
         from app.ui.account_dialog import AccountDialog, GuideDialog
         from app.ui.details_dialogs import (
+            AboutDialog,
             AppUpdateDialog,
             BatchSelectDownloadDialog,
             DownloadManager,
@@ -180,6 +181,7 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
 
         for lang in ("ru", "en", "tr", "az"):
             assert (DOCS_DIR / f"help_{lang}.html").is_file()
+            assert (DOCS_DIR / f"whatsnew_{lang}.html").is_file()
 
         cfg = ConfigManager(path=tmp_path / "cfg.json")
         assert cfg.get("playback", "audio_only_default") is True
@@ -271,6 +273,11 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         acc_dlg.Destroy()
 
         upd_res = AppUpdateResult("1.0.0", "1.1.0", "stable", True, "https://example.com", "", "Notes")
+        about_dlg = AboutDialog(frame)
+        about_txt = about_dlg.info_ctrl.GetValue()
+        assert "Neyman Agayev" in about_txt and "neyman.agayev@gmail.com" in about_txt
+        about_dlg.Destroy()
+
         for dlg in (
             SettingsDialog(frame, cfg),
             GuideDialog(frame),
@@ -370,8 +377,16 @@ def test_innertube_cookies_and_app_updater(tmp_path: Path) -> None:
     nested.mkdir(parents=True)
     (nested / "YouTubeClient.exe").write_bytes(b"MZ")
     assert _find_extracted_app_root(ext_root) == nested
-    script = build_self_update_script(99999, nested, tmp_path / "app", tmp_path / "app" / "YouTubeClient.exe", tmp_path / "tmp")
+    script = build_self_update_script(99999, nested, tmp_path / "app", tmp_path / "app" / "YouTubeClient.exe", tmp_path / "tmp", relaunch=True)
     txt = script.read_text(encoding="utf-8")
     assert "/XD _internal data downloads ytdlp_ext _update_tmp" in txt
     assert 'start ""' in txt
     script.unlink(missing_ok=True)
+
+    script_no_restart = build_self_update_script(99999, nested, tmp_path / "app", tmp_path / "app" / "YouTubeClient.exe", tmp_path / "tmp", relaunch=False)
+    assert 'start ""' not in script_no_restart.read_text(encoding="utf-8")
+    script_no_restart.unlink(missing_ok=True)
+
+    from app.ytdlp_updater import reload_ytdlp
+    ver_after, _src_after = reload_ytdlp()
+    assert bool(ver_after)

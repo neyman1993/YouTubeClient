@@ -121,9 +121,28 @@ def build_self_update_script(
     app_dir: Path,
     exe_path: Path,
     temp_root: Path,
+    relaunch: bool = True,
 ) -> Path:
-    """Create a detached Windows cmd script to apply portable update after app exit and relaunch."""
+    """Create a detached Windows cmd script to apply portable update after app exit."""
     script_path = Path(tempfile.gettempdir()) / f"ytclient_selfupdate_{pid}.cmd"
+    wait_block = [
+        ":waitloop",
+        'tasklist /FI "PID eq %PID%" 2>nul | find /I "%PID%" >nul',
+        "if not errorlevel 1 (",
+    ]
+    if relaunch:
+        wait_block.extend([
+            "  set /a TRIES+=1",
+            "  if %TRIES% GEQ 30 goto do_copy",
+            "  timeout /t 1 /nobreak >nul",
+        ])
+    else:
+        wait_block.append("  timeout /t 2 /nobreak >nul")
+    wait_block.extend([
+        "  goto waitloop",
+        ")",
+    ])
+
     lines = [
         "@echo off",
         "chcp 65001 >nul",
@@ -134,32 +153,30 @@ def build_self_update_script(
         f'set "EXE={exe_path}"',
         f'set "TMPDIR={temp_root}"',
         "set /a TRIES=0",
-        ":waitloop",
-        'tasklist /FI "PID eq %PID%" 2>nul | find /I "%PID%" >nul',
-        "if not errorlevel 1 (",
-        "  set /a TRIES+=1",
-        "  if %TRIES% GEQ 30 goto do_copy",
-        "  timeout /t 1 /nobreak >nul",
-        "  goto waitloop",
-        ")",
+        *wait_block,
         ":do_copy",
         'if exist "%SRC%\\_internal" robocopy "%SRC%\\_internal" "%DST%\\_internal" /MIR /R:5 /W:1 >nul',
         'robocopy "%SRC%" "%DST%" /E /XD _internal data downloads ytdlp_ext _update_tmp /R:5 /W:1 >nul',
         'if exist "%TMPDIR%" rmdir /S /Q "%TMPDIR%" >nul 2>&1',
-        "timeout /t 1 /nobreak >nul",
-        'start "" "%EXE%"',
+    ]
+    if relaunch:
+        lines.extend([
+            "timeout /t 1 /nobreak >nul",
+            'start "" "%EXE%"',
+        ])
+    lines.extend([
         '(goto) 2>nul & del "%~f0"',
         "",
-    ]
+    ])
     script_path.write_text("\r\n".join(lines), encoding="utf-8")
     return script_path
 
 
-def download_and_prepare_app_update(
+def download_and_extract_app_update(
     download_url: str,
     progress_cb: Callable[[int, int, str], None] | None = None,
-) -> Path:
-    """Download the portable ZIP release, validate it, and return the updater script path to run on exit."""
+) -> tuple[Path, Path]:
+    """Download portable ZIP release, validate it, and return (extracted_root, temp_root)."""
     if not getattr(sys, "frozen", False):
         raise RuntimeError("FROZEN_ONLY")
     if not download_url:
@@ -193,12 +210,23 @@ def download_and_prepare_app_update(
         zf.extractall(extract_dir)
 
     src_root = _find_extracted_app_root(extract_dir)
+    return src_root, tmp_root
+
+
+def download_and_prepare_app_update(
+    download_url: str,
+    progress_cb: Callable[[int, int, str], None] | None = None,
+    relaunch: bool = True,
+) -> Path:
+    """Download the portable ZIP release, validate it, and return the updater script path to run on exit."""
+    src_root, tmp_root = download_and_extract_app_update(download_url, progress_cb=progress_cb)
     return build_self_update_script(
         pid=os.getpid(),
         src_root=src_root,
         app_dir=APP_DIR,
         exe_path=Path(sys.executable).resolve(),
         temp_root=tmp_root,
+        relaunch=relaunch,
     )
 
 

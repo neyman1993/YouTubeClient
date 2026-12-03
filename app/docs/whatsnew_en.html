@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>What's New (Full Changelog) — YouTube Client</title>
+  <style>
+    body { font-family: Segoe UI, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #111; background: #fff; }
+    h1, h2 { color: #0b3d91; }
+    code { background: #f3f3f3; padding: 2px 5px; border-radius: 3px; }
+  </style>
+</head>
+<body>
+  <h1>What's New (Full Changelog) — YouTube Client</h1>
+  <p>Developer: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
+
+  <h2>Version 1.2.1</h2>
+  <ul>
+    <li><strong>Restart confirmation after app update:</strong> asks Yes/No to restart immediately or apply silently in the background once you exit manually.</li>
+    <li><strong>Hot-reload for <code>yt-dlp</code> updates (no restart required):</strong> both manual and startup auto-updates reload <code>yt_dlp</code> live in memory and announce status clearly.</li>
+    <li><strong>Full HTML Changelog</strong> in English, Russian, Turkish, and Azerbaijani under Help → What's New.</li>
+    <li><strong>Improved About dialog</strong> with developer details (Neyman Agayev, <code>neyman.agayev@gmail.com</code>) and a Copy E-mail button.</li>
+    <li><strong>Embedded Win32 version metadata (<code>VS_VERSION_INFO</code>)</strong> and versioned window title so NVDA / JAWS version add-ons read the live application version accurately.</li>
+  </ul>
+
+  <h2>Version 1.2.0</h2>
+  <ul>
+    <li><strong>Configurable page limit up to 500 or Unlimited + "Load More" button:</strong> works across Search, Channel Videos, Channel Playlists, Playlists, and Liked Videos, keeping "Load More" available until all items are loaded.</li>
+    <li><strong>Cleaner Updates tab in Settings:</strong> removed the two extra read-only edit boxes in favor of concise labels and dialogs.</li>
+    <li><strong>Video panel disabled by default:</strong> matches default Audio-Only playback while still appearing automatically when forcing Video (<code>Shift+Enter</code> / Context Menu).</li>
+  </ul>
+
+  <h2>Version 1.1.4</h2>
+  <ul>
+    <li><strong>~5x faster playback &amp; download startup (~2s vs ~12s):</strong> uses fast extraction first with automatic fallback to <code>cookies.txt</code> + <code>yt-dlp-ejs</code> when required.</li>
+    <li><strong>Instant stop on Enter</strong> when playing another result, preventing stale background loads from overlapping.</li>
+  </ul>
+
+  <h2>Version 1.1.3</h2>
+  <ul>
+    <li>Bundled <code>yt-dlp-ejs</code> and enabled <code>ejs:github</code> JS challenge solving with active cookies (fixing <code>Requested format is not available</code>).</li>
+  </ul>
+
+  <h2>Version 1.1.2</h2>
+  <ul>
+    <li><strong>Full My Playlists listing</strong> via <code>FEplaylist_aggregation</code>, <code>FElibrary</code>, and <code>guide</code>, plus portable <code>cookies.txt</code> resolution and InnerTube fallback for Liked Videos (<code>LL</code>) and Watch Later (<code>WL</code>).</li>
+    <li><strong>Native checkbox marking mode via <code>Ctrl+Space</code>:</strong> screen readers announce checked/unchecked state on arrow navigation, <code>Space</code> toggles items, Tab reveals Select All / Unselect All / Download Audio / Download Video / Cancel buttons, and <code>Esc</code> exits.</li>
+  </ul>
+
+  <h2>Version 1.1.1</h2>
+  <ul>
+    <li><strong>Automatic in-app ZIP self-updater</strong> preserving <code>data/</code>, <code>downloads/</code>, and <code>ytdlp_ext/</code>.</li>
+    <li>Automatic update prompt on startup and resilient <code>cacert.pem</code> backup inside <code>data/</code>.</li>
+  </ul>
+
+  <h2>Version 1.1.0</h2>
+  <ul>
+    <li>Automated GitHub Releases publishing with localized 4-language release notes.</li>
+    <li>Individual per-video download queue inside Download Manager, keyless browser Google login, channel subscribe/unsubscribe, full paginated subscriptions, search filter (Video/Channel/Playlist), Backspace history, repeat/shuffle modes, and HTML help guides.</li>
+  </ul>
+
+  <h2>Version 1.0.0</h2>
+  <ul>
+    <li>Initial portable release built on <code>wxPython</code>, <code>yt-dlp</code>, <code>libmpv</code>, <code>FFmpeg</code>, and <code>QuickJS</code> for NVDA / JAWS screen readers.</li>
+    <li>YouTube search, audio/video playback, customizable hotkeys, configurable MP3/video downloads with <code>F6</code> status announcement, descriptions, chapters, and comments.</li>
+  </ul>
+</body>
+</html>

@@ -825,8 +825,10 @@ class AppUpdateDialog(wx.Dialog):
 
         def _worker() -> None:
             try:
-                script_path = download_and_prepare_app_update(self.res.download_url, progress_cb=_progress)
-                wx.CallAfter(self._finish_self_update, script_path)
+                from app.app_updater import download_and_extract_app_update
+
+                src_root, tmp_root = download_and_extract_app_update(self.res.download_url, progress_cb=_progress)
+                wx.CallAfter(self._finish_self_update, src_root, tmp_root)
             except Exception as exc:
                 wx.CallAfter(self._on_self_update_error, str(exc))
 
@@ -840,18 +842,45 @@ class AppUpdateDialog(wx.Dialog):
         if speak:
             speaker.say(msg)
 
-    def _finish_self_update(self, script_path) -> None:
+    def _finish_self_update(self, src_root, tmp_root) -> None:
         if not self:
             return
-        from app.app_updater import launch_self_update_script
+        import os
+        import sys
+        from pathlib import Path
+        from app.app_updater import build_self_update_script, launch_self_update_script
+        from app.paths import APP_DIR
 
-        speaker.say(_("settings.app_upd_restarting"))
+        ans = wx.MessageBox(
+            _("settings.app_upd_restart_prompt", version=self.res.latest_version),
+            _("settings.app_upd_box"),
+            wx.YES_NO | wx.ICON_QUESTION,
+            self,
+        )
+        relaunch_now = ans == wx.YES
+        script_path = build_self_update_script(
+            pid=os.getpid(),
+            src_root=src_root,
+            app_dir=APP_DIR,
+            exe_path=Path(sys.executable).resolve(),
+            temp_root=tmp_root,
+            relaunch=relaunch_now,
+        )
         launch_self_update_script(script_path)
-        self.EndModal(wx.ID_OK)
-        app = wx.GetApp()
-        top = app.GetTopWindow() if app else None
-        if top:
-            wx.CallAfter(top.Close)
+
+        if relaunch_now:
+            speaker.say(_("settings.app_upd_restarting"))
+            self.EndModal(wx.ID_OK)
+            app = wx.GetApp()
+            top = app.GetTopWindow() if app else None
+            if top:
+                wx.CallAfter(top.Close)
+        else:
+            msg = _("settings.app_upd_deferred")
+            self.progress_lbl.SetLabel(msg)
+            speaker.say(msg)
+            wx.MessageBox(msg, _("settings.app_upd_box"), wx.OK | wx.ICON_INFORMATION, self)
+            self.EndModal(wx.ID_OK)
 
     def _on_self_update_error(self, err: str) -> None:
         if not self:
@@ -869,3 +898,75 @@ class AppUpdateDialog(wx.Dialog):
         if target:
             webbrowser.open(target)
         self.EndModal(wx.ID_OK)
+
+
+class AboutDialog(wx.Dialog):
+    """Accessible About dialog with live version, developer contact, and changelog shortcut."""
+
+    DEVELOPER_NAME = "Neyman Agayev"
+    DEVELOPER_EMAIL = "neyman.agayev@gmail.com"
+
+    def __init__(self, parent: wx.Window) -> None:
+        from app.paths import DOCS_DIR
+        from app.version import APP_VERSION
+        from app.ytdlp_updater import get_current_ytdlp_info
+
+        super().__init__(
+            parent,
+            title=_("menu.help.about"),
+            size=(560, 340),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+
+        ver, src = get_current_ytdlp_info()
+        info_lines = [
+            f"{_('app.title')} v{APP_VERSION}",
+            _("about.developer", name=self.DEVELOPER_NAME),
+            _("about.email", email=self.DEVELOPER_EMAIL),
+            f"yt-dlp: {ver} ({src})",
+            _("about.components"),
+        ]
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.info_ctrl = wx.TextCtrl(
+            panel,
+            value="\r\n".join(info_lines),
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
+        )
+        self.info_ctrl.SetName(_("menu.help.about"))
+        vbox.Add(self.info_ctrl, 1, wx.ALL | wx.EXPAND, 12)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        copy_btn = wx.Button(panel, label=_("about.copy_email"))
+        whatsnew_btn = wx.Button(panel, label=_("menu.help.whatsnew"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(whatsnew_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        panel.SetSizer(vbox)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        def _on_copy(_e: wx.CommandEvent) -> None:
+            if wx.TheClipboard.Open():
+                wx.TheClipboard.SetData(wx.TextDataObject(self.DEVELOPER_EMAIL))
+                wx.TheClipboard.Close()
+                speaker.say(_("about.email_copied", email=self.DEVELOPER_EMAIL))
+
+        def _on_whatsnew(_e: wx.CommandEvent) -> None:
+            lang = i18n.active_language
+            p = DOCS_DIR / f"whatsnew_{lang}.html"
+            if not p.is_file():
+                p = DOCS_DIR / "whatsnew_en.html"
+            if p.is_file():
+                webbrowser.open(p.as_uri())
+
+        copy_btn.Bind(wx.EVT_BUTTON, _on_copy)
+        whatsnew_btn.Bind(wx.EVT_BUTTON, _on_whatsnew)
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.info_ctrl.SetFocus()

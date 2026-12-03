@@ -23,6 +23,7 @@ from app.paths import DOCS_DIR
 from app.player import MpvPlayer
 from app.ui.account_dialog import AccountDialog, GuideDialog
 from app.ui.details_dialogs import (
+    AboutDialog,
     AppUpdateDialog,
     BatchSelectDownloadDialog,
     CommentsDialog,
@@ -72,7 +73,7 @@ class MainFrame(wx.Frame):
     """Accessible, keyboard-first main window for the portable YouTube client."""
 
     def __init__(self, config: ConfigManager) -> None:
-        super().__init__(None, title=_("app.title"), size=(960, 640))
+        super().__init__(None, title=f"{_('app.title')} v{APP_VERSION}", size=(960, 640))
         self.config = config
         speaker.enabled = bool(self.config.get("speech_announcements", default=True))
 
@@ -290,6 +291,7 @@ class MainFrame(wx.Frame):
         # Help
         m_help = wx.Menu()
         self._add_menu_item(m_help, self._lbl_with_hk(_("menu.help.user_guide"), "open_user_guide"), self._open_user_guide_dialog)
+        self._add_menu_item(m_help, _("menu.help.whatsnew"), self._open_whatsnew_dialog)
         self._add_menu_item(m_help, _("menu.help.import_guide"), self._open_guide_dialog)
         m_help.AppendSeparator()
         self._add_menu_item(m_help, _("menu.help.app_update"), self._check_app_updates_interactive)
@@ -1383,6 +1385,16 @@ class MainFrame(wx.Frame):
         else:
             wx.MessageBox(f"Help file not found: {path}", _("app.title"), wx.OK | wx.ICON_ERROR, self)
 
+    def _open_whatsnew_dialog(self) -> None:
+        lang = i18n.active_language
+        path = DOCS_DIR / f"whatsnew_{lang}.html"
+        if not path.is_file():
+            path = DOCS_DIR / "whatsnew_en.html"
+        if path.is_file():
+            webbrowser.open(path.as_uri())
+        else:
+            wx.MessageBox(f"File not found: {path}", _("app.title"), wx.OK | wx.ICON_ERROR, self)
+
     def _open_downloads_dialog(self) -> None:
         with DownloadsDialog(self, self.download_manager, self.config) as dlg:
             dlg.ShowModal()
@@ -1399,21 +1411,15 @@ class MainFrame(wx.Frame):
                 self._update_load_more_btn()
                 if dlg.language_changed:
                     i18n.set_language(str(self.config.get("language", default="system")))
+                    self.SetTitle(f"{_('app.title')} v{APP_VERSION}")
                     self._build_menubar()
                     wx.MessageBox(_("msg.restart_lang"), _("settings.title"), wx.OK | wx.ICON_INFORMATION, self)
                 else:
                     self._build_menubar()
 
     def _show_about(self) -> None:
-        from app.ytdlp_updater import get_current_ytdlp_info
-
-        ver, src = get_current_ytdlp_info()
-        wx.MessageBox(
-            f"{_('app.title')} v{APP_VERSION}\nyt-dlp: {ver}\n{src}\nmpv + FFmpeg + QuickJS (Portable)",
-            _("menu.help.about"),
-            wx.OK | wx.ICON_INFORMATION,
-            self,
-        )
+        with AboutDialog(self) as dlg:
+            dlg.ShowModal()
 
     def _check_app_updates_interactive(self) -> None:
         self._announce_status(_("settings.upd_checking"))
@@ -1520,6 +1526,10 @@ class MainFrame(wx.Frame):
                     res = check_for_updates(channel=yt_ch)
                     if res.update_available:
                         if auto_yt:
+                            wx.CallAfter(
+                                self._announce_status,
+                                _("settings.upd_auto_updating", version=res.latest_version),
+                            )
                             install_update(res.download_url)
                             wx.CallAfter(
                                 self._announce_status,

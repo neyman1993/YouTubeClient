@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import importlib
 import shutil
+import sys
 import tarfile
 import zipfile
 from dataclasses import dataclass
@@ -191,4 +193,26 @@ def install_update(
         shutil.rmtree(backup_pkg, ignore_errors=True)
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
+    reload_ytdlp()
     return dest_pkg
+
+
+def reload_ytdlp() -> tuple[str, str]:
+    """Hot-reload yt_dlp in-process from YTDLP_EXT_DIR so no restart is needed."""
+    ext_init = YTDLP_EXT_DIR / "yt_dlp" / "__init__.py"
+    if ext_init.is_file():
+        ext_str = str(YTDLP_EXT_DIR)
+        if ext_str in sys.path:
+            sys.path.remove(ext_str)
+        sys.path.insert(0, ext_str)
+
+    for mod_name in [k for k in list(sys.modules) if k == "yt_dlp" or k.startswith("yt_dlp.")]:
+        sys.modules.pop(mod_name, None)
+
+    importlib.invalidate_caches()
+    new_ytdlp = importlib.import_module("yt_dlp")
+    ys_mod = sys.modules.get("app.youtube_service")
+    if ys_mod is not None and hasattr(ys_mod, "yt_dlp"):
+        setattr(ys_mod, "yt_dlp", new_ytdlp)
+
+    return get_current_ytdlp_info()
