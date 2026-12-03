@@ -12,6 +12,7 @@ import webbrowser
 from typing import Any, Callable
 
 import wx
+import wx.adv
 
 from app.accessibility import copy_text_to_clipboard, speaker
 from app.app_updater import check_app_updates
@@ -35,6 +36,8 @@ from app.ui.details_dialogs import (
     AppUpdateDialog,
     AudioTrackDialog,
     BatchSelectDownloadDialog,
+    ChaptersDialog,
+    ClipDownloadDialog,
     CommentsDialog,
     DescriptionDialog,
     DownloadManager,
@@ -42,6 +45,9 @@ from app.ui.details_dialogs import (
     DownloadTask,
     OnlinePlaylistDialog,
     OpenUrlDialog,
+    SearchHistoryDialog,
+    SleepTimerDialog,
+    SubtitlesDialog,
     format_bytes,
 )
 from app.ui.settings_dialog import SettingsDialog
@@ -79,6 +85,39 @@ class CollapsibleButton(wx.Button):
 
     def AcceptsFocusFromKeyboard(self) -> bool:
         return bool(self.IsShown() and self.IsEnabled())
+
+
+class YouTubeClientTrayIcon(wx.adv.TaskBarIcon):
+    """System tray icon enabling background audio playback and quick controls."""
+
+    def __init__(self, frame: "MainFrame") -> None:
+        super().__init__()
+        self.frame = frame
+        try:
+            bmp = wx.ArtProvider.GetBitmap(wx.ART_GO_FORWARD, wx.ART_OTHER, (16, 16))
+            if bmp.IsOk():
+                icon = wx.Icon()
+                icon.CopyFromBitmap(bmp)
+                self.SetIcon(icon, _("app.title"))
+        except Exception:
+            pass
+        self.Bind(wx.adv.EVT_TASKBAR_LEFT_DCLICK, lambda _e: self.frame._restore_from_tray())
+
+    def CreatePopupMenu(self) -> wx.Menu:
+        menu = wx.Menu()
+        self._add(menu, _("tray.restore"), self.frame._restore_from_tray)
+        menu.AppendSeparator()
+        self._add(menu, _("menu.playback.pause"), self.frame._action_toggle_pause)
+        self._add(menu, _("menu.playback.next"), lambda: self.frame._play_relative_track(1))
+        self._add(menu, _("menu.playback.prev"), lambda: self.frame._play_relative_track(-1))
+        self._add(menu, _("menu.playback.stop"), self.frame._action_stop)
+        menu.AppendSeparator()
+        self._add(menu, _("menu.file.exit"), self.frame._quit_app)
+        return menu
+
+    def _add(self, menu: wx.Menu, label: str, fn: Callable[[], None]) -> None:
+        it = menu.Append(wx.ID_ANY, label)
+        self.Bind(wx.EVT_MENU, lambda _e: fn(), it)
 
 
 class MainFrame(wx.Frame):
@@ -124,9 +163,16 @@ class MainFrame(wx.Frame):
         self._has_more: bool = False
         self._paging_seq: int = 0
         self._media_hotkey_ids: list[int] = []
+        self._current_chapters: list[dict] = []
+        self._filter_query: str = ""
+        self._sleep_seconds_left: int = 0
+        self._sleep_action: str = "stop"
+        self._force_quit: bool = False
+        self._last_resume_save_ts: float = 0.0
 
         self._build_ui()
         self._build_menubar()
+        self._tray_icon = YouTubeClientTrayIcon(self)
 
         # Initialize mpv embedded into non-focusable video surface
         self.player = MpvPlayer(
@@ -142,7 +188,11 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_TIMER, self._on_ui_timer, self.ui_timer)
         self.ui_timer.Start(500)
 
+        self.sleep_timer = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, self._on_sleep_timer_tick, self.sleep_timer)
+
         self.Bind(wx.EVT_CHAR_HOOK, self._on_char_hook)
+        self.Bind(wx.EVT_ICONIZE, self._on_iconize)
         self.Bind(wx.EVT_CLOSE, self._on_close)
 
         self.Centre()
@@ -282,16 +332,20 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_file, self._lbl_with_hk(_("menu.file.downloads"), "open_downloads"), self._open_downloads_dialog)
         m_file.AppendSeparator()
         self._add_menu_item(m_file, self._lbl_with_hk(_("menu.file.settings"), "open_settings"), self._open_settings)
+        self._add_menu_item(m_file, _("menu.file.minimize_tray"), self._minimize_to_tray)
         m_file.AppendSeparator()
-        self._add_menu_item(m_file, _("menu.file.exit"), lambda: self.Close())
+        self._add_menu_item(m_file, _("menu.file.exit"), self._quit_app)
         mb.Append(m_file, _("menu.file"))
 
         # View (Back stays in hotkeys, not in View Alt-menu)
         m_view = wx.Menu()
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.channels"), "load_subscriptions"), self._show_subscribed_channels)
+        self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.subs_feed"), "subs_feed"), self._show_subscriptions_feed)
         self._add_menu_item(m_view, _("menu.view.playlists"), self._show_google_playlists)
+        self._add_menu_item(m_view, _("menu.view.watch_later"), self._show_google_watch_later)
         self._add_menu_item(m_view, _("menu.view.liked"), self._show_google_liked)
         self._add_menu_item(m_view, _("menu.view.favorites"), self._show_favorites)
+        self._add_menu_item(m_view, _("menu.view.history"), self._show_watch_history)
         m_view.AppendSeparator()
         m_sort = wx.Menu()
         self._sort_menu_items = {}
@@ -310,6 +364,8 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, self._on_toggle_sort_reverse_menu, self._sort_reverse_menu_item)
         self._sync_sort_menu_checks()
         m_view.AppendSubMenu(m_sort, _("menu.view.sort"))
+        self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.filter_list"), "filter_list"), self._prompt_filter_list)
+        self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.search_history"), "search_history"), self._open_search_history)
         m_view.AppendSeparator()
         self.toggle_video_menu_item = m_view.AppendCheckItem(wx.ID_ANY, _("menu.view.toggle_video"))
         self.toggle_video_menu_item.Check(bool(self.config.get("playback", "show_video_panel", default=False)))
@@ -331,7 +387,14 @@ class MainFrame(wx.Frame):
         m_pb.AppendSeparator()
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.next"), "next_track"), lambda: self._play_relative_track(1))
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.prev"), "prev_track"), lambda: self._play_relative_track(-1))
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.chapters"), "chapters_list"), self._open_chapters_dialog)
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.next_chapter"), "next_chapter"), lambda: self._jump_relative_chapter(1))
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.prev_chapter"), "prev_chapter"), lambda: self._jump_relative_chapter(-1))
         self._add_menu_item(m_pb, _("ctx.select_audio_track"), self._select_audio_track_for_selected)
+        m_pb.AppendSeparator()
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.announce_time"), "announce_time"), self._action_announce_time)
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.fullscreen"), "fullscreen_toggle"), self._toggle_fullscreen)
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.sleep_timer"), "sleep_timer"), self._open_sleep_timer_dialog)
         m_pb.AppendSeparator()
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.seek_back"), "seek_backward"), lambda: self._action_seek(big=False, forward=False))
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.seek_fwd"), "seek_forward"), lambda: self._action_seek(big=False, forward=True))
@@ -390,6 +453,19 @@ class MainFrame(wx.Frame):
         if focused is self.search_ctrl and shortcut == "Return":
             self._start_search()
             return
+
+        if focused is self.search_ctrl and shortcut == "Alt+Down":
+            self._open_search_history()
+            return
+
+        if shortcut == "Escape" and self.IsFullScreen():
+            self._toggle_fullscreen()
+            return
+
+        if shortcut == "Alt+Return" and self.player.has_media() and not self.player.is_audio_only():
+            if not in_text_input or self.IsFullScreen():
+                self._toggle_fullscreen()
+                return
 
         if focused is self.search_btn and shortcut in ("Return", "Space"):
             event.Skip()
@@ -522,7 +598,16 @@ class MainFrame(wx.Frame):
             "copy_url": self._copy_selected_url,
             "open_in_browser": self._open_selected_in_browser,
             "focus_search": self._focus_search,
+            "search_history": self._open_search_history,
+            "filter_list": self._prompt_filter_list,
             "load_subscriptions": self._show_subscribed_channels,
+            "subs_feed": self._show_subscriptions_feed,
+            "announce_time": self._action_announce_time,
+            "chapters_list": self._open_chapters_dialog,
+            "next_chapter": lambda: self._jump_relative_chapter(1),
+            "prev_chapter": lambda: self._jump_relative_chapter(-1),
+            "fullscreen_toggle": self._toggle_fullscreen,
+            "sleep_timer": self._open_sleep_timer_dialog,
             "sort_default": lambda: self._set_sort_mode("default", toggle_if_same=False),
             "sort_title": lambda: self._set_sort_mode("title"),
             "sort_channel": lambda: self._set_sort_mode("channel"),
@@ -635,6 +720,13 @@ class MainFrame(wx.Frame):
 
     def _sort_items(self, items: list[VideoItem]) -> list[VideoItem]:
         base = list(items)
+        q = (self._filter_query or "").strip().casefold()
+        if q:
+            base = [
+                it
+                for it in base
+                if q in (it.title or "").casefold() or q in (it.channel or "").casefold()
+            ]
         if self._sort_mode == "default":
             return list(reversed(base)) if self._sort_reverse else base
         if self._sort_mode == "title":
@@ -646,6 +738,35 @@ class MainFrame(wx.Frame):
         if self._sort_mode == "date":
             return sorted(base, key=lambda it: (self._parse_date_sort_key(it), (it.title or "").casefold()), reverse=self._sort_reverse)
         return base
+
+    def _prompt_filter_list(self) -> None:
+        if not self._raw_results:
+            speaker.say(_("filter.no_results"), category="search")
+            return
+        with wx.TextEntryDialog(
+            self,
+            _("filter.prompt"),
+            _("filter.title"),
+            value=self._filter_query,
+        ) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            self._filter_query = dlg.GetValue().strip()
+        self._apply_live_sort(announce=False)
+        if self._filter_query:
+            self._announce_status(
+                _("filter.applied", query=self._filter_query, count=len(self.results)),
+                category="search",
+            )
+        else:
+            self._announce_status(_("filter.cleared", count=len(self.results)), category="search")
+
+    def _open_search_history(self) -> None:
+        queries = self.auth.get_search_history()
+        with SearchHistoryDialog(self, queries, on_clear=self.auth.clear_search_history) as dlg:
+            if dlg.ShowModal() == wx.ID_OK and dlg.selected_query:
+                self.search_ctrl.SetValue(dlg.selected_query)
+                self._start_search()
 
     def _apply_live_sort(self, announce: bool = True) -> None:
         if not self._raw_results:
@@ -712,6 +833,7 @@ class MainFrame(wx.Frame):
 
         self._paging_seq += 1
         self._exit_mark_mode(announce=False, refocus=False)
+        self._filter_query = ""
         self._raw_results = list(items)
         sorted_items = self._sort_items(self._raw_results)
         self.results = sorted_items
@@ -748,7 +870,7 @@ class MainFrame(wx.Frame):
             added_items.append(it)
 
         self._raw_results.extend(added_items)
-        if self._sort_mode == "default" and not self._sort_reverse:
+        if self._sort_mode == "default" and not self._sort_reverse and not self._filter_query:
             base_idx = len(self.results)
             self.results.extend(added_items)
             for offset, item in enumerate(added_items):
@@ -909,6 +1031,9 @@ class MainFrame(wx.Frame):
 
         elif item.item_type == "playlist":
             self._add_menu_item(menu, _("ctx.open_playlist"), lambda: self._play_selected(audio_only=None))
+            if signed_in and item.video_id and item.video_id not in ("LL", "WL", "HL"):
+                self._add_menu_item(menu, _("ctx.rename_playlist"), self._rename_selected_playlist)
+                self._add_menu_item(menu, _("ctx.delete_playlist"), self._delete_selected_playlist)
 
             dl_sub = wx.Menu()
             self._add_menu_item(dl_sub, _("ctx.download_playlist_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
@@ -924,11 +1049,18 @@ class MainFrame(wx.Frame):
         else:
             self._add_menu_item(menu, _("ctx.play_audio"), lambda: self._play_selected(audio_only=True))
             self._add_menu_item(menu, _("ctx.play_video"), lambda: self._play_selected(audio_only=False))
+            if (
+                self.config.get("playback", "remember_position", default=True)
+                and item.video_id
+                and self.auth.get_resume_position(item.video_id) >= 10.0
+            ):
+                self._add_menu_item(menu, _("ctx.play_from_start"), self._play_selected_from_start)
             self._add_menu_item(menu, _("ctx.select_audio_track"), self._select_audio_track_for_selected)
             menu.AppendSeparator()
 
             self._add_menu_item(menu, _("ctx.view_description"), self._view_description)
             self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
+            self._add_menu_item(menu, _("ctx.view_subtitles"), self._view_subtitles)
 
             if item.channel_url or item.channel_id:
                 ch_sub = wx.Menu()
@@ -955,6 +1087,11 @@ class MainFrame(wx.Frame):
             fav_lbl = _("ctx.remove_favorite") if self.auth.is_favorite(item.video_id or item.url) else _("ctx.add_favorite")
             self._add_menu_item(menu, self._lbl_with_hk(fav_lbl, "favorite_toggle"), self._toggle_favorite_selected)
             self._add_menu_item(menu, _("ctx.add_to_playlist"), self._open_online_playlist_dialog)
+            if signed_in and self._paging_source and self._paging_source.get("kind") == "playlist" and self._paging_source.get("url"):
+                self._add_menu_item(menu, _("ctx.remove_from_playlist"), self._remove_selected_from_current_playlist)
+            if self._paging_source and self._paging_source.get("kind") == "history":
+                self._add_menu_item(menu, _("ctx.remove_history"), self._remove_selected_from_history)
+                self._add_menu_item(menu, _("ctx.clear_history"), self._clear_watch_history)
 
             dl_sub = wx.Menu()
             if self._marked_indices:
@@ -963,6 +1100,7 @@ class MainFrame(wx.Frame):
                 dl_sub.AppendSeparator()
             self._add_menu_item(dl_sub, _("ctx.download_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
             self._add_menu_item(dl_sub, _("ctx.download_video", quality=vq_lbl), lambda: self._download_selected("video"))
+            self._add_menu_item(dl_sub, _("ctx.download_clip"), self._download_clip_selected)
             self._add_menu_item(dl_sub, _("ctx.select_list_for_download"), self._open_batch_select_current_list)
             menu.AppendSubMenu(dl_sub, _("ctx.group_download"))
 
@@ -1012,6 +1150,32 @@ class MainFrame(wx.Frame):
             return items, has_more
         if kind == "liked":
             return self.auth.fetch_playlist_videos_paged("LL", start=start, limit=limit)
+        if kind == "watch_later":
+            return self.auth.fetch_playlist_videos_paged("WL", start=start, limit=limit)
+        if kind == "subs_feed":
+            return self.auth.fetch_subscriptions_feed_paged(start=start, limit=limit)
+        if kind == "history":
+            local_items = self.auth.get_watch_history() if start == 1 else []
+            online_items: list[VideoItem] = []
+            has_more = False
+            if self.auth.is_google_signed_in():
+                try:
+                    online_items, has_more = self.auth.fetch_google_history_paged(start=start, limit=limit)
+                except Exception:
+                    if not local_items:
+                        raise
+            if start > 1:
+                return online_items, has_more
+            merged: list[VideoItem] = list(local_items)
+            seen = {(it.video_id or it.url) for it in merged if (it.video_id or it.url)}
+            for it in online_items:
+                k = it.video_id or it.url
+                if k and k in seen:
+                    continue
+                if k:
+                    seen.add(k)
+                merged.append(it)
+            return merged, has_more
         return [], False
 
     def _on_load_more(self) -> None:
@@ -1055,6 +1219,7 @@ class MainFrame(wx.Frame):
         query = self.search_ctrl.GetValue().strip()
         if not query:
             return
+        self.auth.record_search_query(query)
         idx = self.search_type_choice.GetSelection()
         search_type = SEARCH_TYPE_CHOICES[idx][0] if 0 <= idx < len(SEARCH_TYPE_CHOICES) else "video"
         limit = self._get_page_limit()
@@ -1195,6 +1360,51 @@ class MainFrame(wx.Frame):
             return
         self._set_results(items, announce=True)
 
+    def _load_auth_paged_feed(self, kind: str) -> None:
+        if not self.auth.is_google_signed_in():
+            self._prompt_google_signin()
+            return
+        self.SetStatusText(_("main.status.loading_subs"))
+        limit = self._get_page_limit()
+        src = {"kind": kind}
+
+        def _worker() -> None:
+            try:
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _show_subscriptions_feed(self) -> None:
+        self._load_auth_paged_feed("subs_feed")
+
+    def _show_google_watch_later(self) -> None:
+        self._load_auth_paged_feed("watch_later")
+
+    def _show_watch_history(self) -> None:
+        self.SetStatusText(_("main.status.loading_subs"))
+        limit = self._get_page_limit()
+        src = {"kind": "history"}
+
+        def _worker() -> None:
+            try:
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._on_watch_history_loaded, items, has_more, src)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_watch_history_loaded(self, items: list[VideoItem], has_more: bool, src: dict[str, Any]) -> None:
+        if not self:
+            return
+        if not items:
+            self._announce_status(_("msg.no_watch_history"), category="search")
+            return
+        self._set_results(items, True, True, 0, has_more, src, len(items) + 1)
+
     def _open_selected_channel(self) -> None:
         item = self._get_selected_item()
         if not item:
@@ -1285,6 +1495,177 @@ class MainFrame(wx.Frame):
         self._played_ids = {item.video_id} if item.video_id else set()
         self._play_video_item(item, audio_only=audio_only)
 
+    def _play_selected_from_start(self) -> None:
+        item = self._get_selected_item()
+        if not item or item.item_type != "video":
+            speaker.say(_("msg.select_item"), category="player")
+            return
+        self._played_ids = {item.video_id} if item.video_id else set()
+        self._play_video_item(item, audio_only=None, start_pos=0.0)
+
+    def _save_current_resume_pos(self) -> None:
+        if not self.config.get("playback", "remember_position", default=True):
+            return
+        if not self._current_item or not self._current_item.video_id:
+            return
+        if not hasattr(self, "player") or not self.player.has_media():
+            return
+        pos = self.player.get_position()
+        dur = self.player.get_duration()
+        if pos >= 10.0:
+            self.auth.set_resume_position(self._current_item.video_id, pos, dur)
+            self._last_resume_save_ts = time.time()
+
+    def _prefetch_chapters(self, url: str, req_seq: int) -> None:
+        try:
+            details = self.yt.get_video_details(url)
+            chapters = list(details.chapters or [])
+            wx.CallAfter(self._set_chapters_if_current, req_seq, chapters)
+        except Exception:
+            pass
+
+    def _set_chapters_if_current(self, req_seq: int, chapters: list[dict]) -> None:
+        if self and req_seq == self._play_seq:
+            self._current_chapters = chapters
+
+    def _open_chapters_dialog(self) -> None:
+        if not self.player.has_media() or not self._current_item:
+            speaker.say(_("msg.nothing_playing"), category="player")
+            return
+        if not self._current_chapters:
+            speaker.say(_("chapters.none"), category="player")
+            return
+        with ChaptersDialog(self, self._current_chapters, self._current_item.title) as dlg:
+            if dlg.ShowModal() == wx.ID_OK and dlg.selected_start_sec is not None:
+                self.player.seek_absolute(dlg.selected_start_sec)
+                ts = format_duration(dlg.selected_start_sec) or "0:00"
+                speaker.say(ts, category="player")
+
+    def _jump_relative_chapter(self, delta: int) -> None:
+        if not self.player.has_media() or not self._current_chapters:
+            speaker.say(_("chapters.none"), category="player")
+            return
+        pos = self.player.get_position()
+        starts = [float(ch.get("start_time") or 0.0) for ch in self._current_chapters]
+        cur_idx = 0
+        for idx, st in enumerate(starts):
+            if st <= pos + 1.5:
+                cur_idx = idx
+            else:
+                break
+        if delta < 0 and (pos - starts[cur_idx]) > 4.0:
+            nxt_idx = cur_idx
+        else:
+            nxt_idx = max(0, min(len(self._current_chapters) - 1, cur_idx + delta))
+        ch = self._current_chapters[nxt_idx]
+        target_sec = float(ch.get("start_time") or 0.0)
+        self.player.seek_absolute(target_sec)
+        title = str(ch.get("title") or (format_duration(target_sec) or "0:00"))
+        speaker.say(_("chapters.jumped", title=title, time=format_duration(target_sec) or "0:00"), category="player")
+
+    def _action_announce_time(self) -> None:
+        if not self.player.has_media():
+            speaker.say(_("msg.nothing_playing"), category="player")
+            return
+        pos = max(0.0, self.player.get_position())
+        dur = max(0.0, self.player.get_duration())
+        pos_s = format_duration(pos) or "0:00"
+        if dur > 0:
+            rem = max(0.0, dur - pos)
+            dur_s = format_duration(dur) or "0:00"
+            rem_s = format_duration(rem) or "0:00"
+            msg = _("player.time_announce_full", elapsed=pos_s, remaining=rem_s, total=dur_s)
+        else:
+            msg = _("player.time_announce_elapsed", elapsed=pos_s)
+        speaker.say(msg, category="player")
+
+    def _set_fullscreen(self, enable: bool) -> None:
+        non_video = [
+            self.search_lbl,
+            self.search_ctrl,
+            self.search_type_choice,
+            self.search_btn,
+            self.results_lbl,
+            self.results_list,
+            self.now_playing_lbl,
+            self.time_lbl,
+            self.vol_lbl,
+        ]
+        sizer = self.root_panel.GetSizer()
+        v_item = sizer.GetItem(self.video_panel) if sizer else None
+        if enable:
+            for ctrl in non_video:
+                ctrl.Show(False)
+            self.load_more_btn.Show(False)
+            self.selection_panel.Show(False)
+            if v_item:
+                v_item.SetProportion(1)
+                v_item.SetFlag(wx.EXPAND)
+            self.video_panel.Show(True)
+            self.ShowFullScreen(True, wx.FULLSCREEN_ALL)
+            self.root_panel.Layout()
+            self.root_panel.SetFocus()
+            speaker.say(_("fullscreen.entered"), category="player")
+        else:
+            self.ShowFullScreen(False)
+            for ctrl in non_video:
+                ctrl.Show(True)
+            self._update_load_more_btn()
+            if self._mark_mode:
+                self.selection_panel.Enable()
+                self.selection_panel.Show(True)
+            if v_item:
+                v_item.SetProportion(0)
+                v_item.SetFlag(wx.LEFT | wx.RIGHT | wx.EXPAND)
+            self._apply_video_panel_visibility()
+            self.root_panel.Layout()
+            if self.results:
+                self.results_list.SetFocus()
+            speaker.say(_("fullscreen.exited"), category="player")
+
+    def _exit_fullscreen_if_active(self) -> None:
+        if self.IsFullScreen():
+            self._set_fullscreen(False)
+
+    def _toggle_fullscreen(self) -> None:
+        if self.IsFullScreen():
+            self._set_fullscreen(False)
+            return
+        if not self.player.has_media() or self.player.is_audio_only():
+            speaker.say(_("fullscreen.video_only"), category="player")
+            return
+        self._set_fullscreen(True)
+
+    def _open_sleep_timer_dialog(self) -> None:
+        with SleepTimerDialog(self, active_remaining_sec=self._sleep_seconds_left) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            if dlg.action == "cancel":
+                self._sleep_seconds_left = 0
+                self.sleep_timer.Stop()
+                self._announce_status(_("sleep.cancelled"), category="player")
+            else:
+                self._sleep_seconds_left = int(dlg.minutes) * 60
+                self._sleep_action = dlg.action
+                self.sleep_timer.Start(1000)
+                self._announce_status(
+                    _("sleep.started", minutes=dlg.minutes),
+                    category="player",
+                )
+
+    def _on_sleep_timer_tick(self, _event: wx.TimerEvent) -> None:
+        if self._sleep_seconds_left <= 0:
+            self.sleep_timer.Stop()
+            return
+        self._sleep_seconds_left -= 1
+        if self._sleep_seconds_left <= 0:
+            self.sleep_timer.Stop()
+            self._announce_status(_("sleep.triggered"), category="player")
+            if self._sleep_action == "exit":
+                self._quit_app()
+            else:
+                self._action_stop()
+
     def _play_relative_track(self, delta: int) -> None:
         videos = [(i, it) for i, it in enumerate(self.results) if it.item_type == "video"]
         if not videos:
@@ -1353,6 +1734,8 @@ class MainFrame(wx.Frame):
         else:
             use_audio_only = audio_only
 
+        self._save_current_resume_pos()
+
         self._play_seq += 1
         req_seq = self._play_seq
 
@@ -1362,10 +1745,20 @@ class MainFrame(wx.Frame):
             self._apply_video_panel_visibility()
             self.time_lbl.SetLabel("0:00 / 0:00")
 
+        if start_pos is None and self.config.get("playback", "remember_position", default=True) and item.video_id:
+            saved_pos = self.auth.get_resume_position(item.video_id)
+            if saved_pos >= 10.0:
+                start_pos = saved_pos
+
+        self.auth.record_watch_history(item)
+        self._current_chapters = []
+        threading.Thread(target=self._prefetch_chapters, args=(item.url, req_seq), daemon=True).start()
+
         self._current_item = item
         self._current_audio_only = use_audio_only
         self._active_audio_format_id = audio_format_id
         self._forced_video = (audio_only is False)
+        self._last_resume_save_ts = time.time()
 
         load_msg = _("main.player.loading", title=item.title)
         self.now_playing_lbl.SetLabel(load_msg)
@@ -1460,7 +1853,10 @@ class MainFrame(wx.Frame):
         speaker.say(msg, category="player")
 
     def _action_stop(self) -> None:
+        self._save_current_resume_pos()
+        self._exit_fullscreen_if_active()
         self._current_item = None
+        self._current_chapters = []
         self._forced_video = False
         self.player.stop()
         self._unregister_media_hotkeys()
@@ -1518,15 +1914,18 @@ class MainFrame(wx.Frame):
             self.time_lbl.SetLabel("0:00 / 0:00")
 
     def _handle_playback_eof(self) -> None:
+        if self._current_item and self._current_item.video_id:
+            self.auth.clear_resume_position(self._current_item.video_id)
         repeat_mode = str(self.config.get("playback", "repeat_mode", default="off") or "off")
         shuffle = bool(self.config.get("playback", "shuffle", default=False))
 
         if repeat_mode == "one" and self._current_item is not None:
-            self._play_video_item(self._current_item, audio_only=self._current_audio_only)
+            self._play_video_item(self._current_item, audio_only=self._current_audio_only, start_pos=0.0)
             return
 
         videos = [(i, it) for i, it in enumerate(self.results) if it.item_type == "video"]
         if not videos or (repeat_mode == "off" and not shuffle):
+            self._exit_fullscreen_if_active()
             self._unregister_media_hotkeys()
             self._apply_video_panel_visibility()
             self.now_playing_lbl.SetLabel(_("main.player.idle"))
@@ -1540,6 +1939,7 @@ class MainFrame(wx.Frame):
                     self._played_ids.clear()
                     unplayed = videos
                 else:
+                    self._exit_fullscreen_if_active()
                     self._unregister_media_hotkeys()
                     self._apply_video_panel_visibility()
                     self.now_playing_lbl.SetLabel(_("main.player.idle"))
@@ -1553,6 +1953,7 @@ class MainFrame(wx.Frame):
                 if repeat_mode == "all":
                     nxt_pos = 0
                 else:
+                    self._exit_fullscreen_if_active()
                     self._unregister_media_hotkeys()
                     self._apply_video_panel_visibility()
                     self.now_playing_lbl.SetLabel(_("main.player.idle"))
@@ -1574,6 +1975,8 @@ class MainFrame(wx.Frame):
         pos_s = format_duration(pos) or "0:00"
         dur_s = format_duration(dur) or "0:00"
         self.time_lbl.SetLabel(f"{pos_s} / {dur_s}")
+        if time.time() - self._last_resume_save_ts >= 5.0:
+            self._save_current_resume_pos()
 
     # ------------------------------------------------------------------
     # Video Details, Comments, Rating, Downloads, Utilities
@@ -1598,8 +2001,147 @@ class MainFrame(wx.Frame):
         if item.item_type != "video":
             self._announce_status(_("msg.video_only_action"))
             return
-        with CommentsDialog(self, self.yt, item.url, item.title) as dlg:
+        with CommentsDialog(self, self.yt, item.url, item.title, auth=self.auth) as dlg:
             dlg.ShowModal()
+
+    def _view_subtitles(self) -> None:
+        item = self._get_selected_item()
+        if not item:
+            speaker.say(_("msg.select_item"))
+            return
+        if item.item_type != "video":
+            self._announce_status(_("msg.video_only_action"))
+            return
+        with SubtitlesDialog(self, self.yt, item.url, item.title) as dlg:
+            dlg.ShowModal()
+
+    def _download_clip_selected(self) -> None:
+        item = self._get_selected_item()
+        if not item:
+            speaker.say(_("msg.select_item"), category="downloads")
+            return
+        if item.item_type != "video":
+            self._announce_status(_("msg.video_only_action"), category="downloads")
+            return
+        with ClipDownloadDialog(self, item.title) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            self.download_manager.start_download(
+                f"{item.title} (clip)",
+                item.url,
+                dlg.mode,
+                allow_playlist=False,
+                start_sec=dlg.start_sec,
+                end_sec=dlg.end_sec,
+            )
+
+    def _rename_selected_playlist(self) -> None:
+        item = self._get_selected_item()
+        if not item or item.item_type != "playlist" or not item.video_id:
+            return
+        if not self.auth.is_google_signed_in():
+            self._prompt_google_signin()
+            return
+        with wx.TextEntryDialog(self, _("playlist.rename_prompt"), _("ctx.rename_playlist"), value=item.title) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            new_title = dlg.GetValue().strip()
+        if not new_title or new_title == item.title:
+            return
+
+        def _worker() -> None:
+            try:
+                self.auth.rename_online_playlist(item.video_id, new_title)
+                wx.CallAfter(self._on_playlist_renamed, item, new_title)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_playlist_renamed(self, item: VideoItem, new_title: str) -> None:
+        item.title = new_title
+        self._apply_live_sort(announce=False)
+        self._announce_status(_("playlist.renamed", title=new_title), category="actions")
+
+    def _delete_selected_playlist(self) -> None:
+        item = self._get_selected_item()
+        if not item or item.item_type != "playlist" or not item.video_id:
+            return
+        if not self.auth.is_google_signed_in():
+            self._prompt_google_signin()
+            return
+        confirm = wx.MessageBox(
+            _("playlist.delete_confirm", title=item.title),
+            _("app.title"),
+            wx.YES_NO | wx.ICON_WARNING,
+            self,
+        )
+        if confirm != wx.YES:
+            return
+
+        def _worker() -> None:
+            try:
+                self.auth.delete_online_playlist(item.video_id)
+                wx.CallAfter(self._on_playlist_deleted, item)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_playlist_deleted(self, item: VideoItem) -> None:
+        self._raw_results = [it for it in self._raw_results if it is not item and it.video_id != item.video_id]
+        self._apply_live_sort(announce=False)
+        self._announce_status(_("playlist.deleted", title=item.title), category="actions")
+
+    def _remove_selected_from_current_playlist(self) -> None:
+        item = self._get_selected_item()
+        if not item or not item.video_id or not self._paging_source or self._paging_source.get("kind") != "playlist":
+            return
+        if not self.auth.is_google_signed_in():
+            self._prompt_google_signin()
+            return
+        pl_url = str(self._paging_source.get("url") or "")
+        m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", pl_url)
+        pl_id = m.group(1) if m else pl_url
+        if not pl_id:
+            return
+
+        def _worker() -> None:
+            try:
+                self.auth.set_video_in_online_playlist(pl_id, item.video_id, add=False)
+                wx.CallAfter(self._on_removed_from_playlist, item)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_removed_from_playlist(self, item: VideoItem) -> None:
+        self._raw_results = [it for it in self._raw_results if it is not item and it.video_id != item.video_id]
+        self._apply_live_sort(announce=False)
+        self._announce_status(_("playlist.removed_item", title=item.title), category="actions")
+
+    def _remove_selected_from_history(self) -> None:
+        item = self._get_selected_item()
+        if not item:
+            return
+        key = item.video_id or item.url
+        self.auth.remove_watch_history(key)
+        self._raw_results = [it for it in self._raw_results if (it.video_id or it.url) != key]
+        self._apply_live_sort(announce=False)
+        self._announce_status(_("history.removed", title=item.title), category="actions")
+
+    def _clear_watch_history(self) -> None:
+        confirm = wx.MessageBox(
+            _("history.clear_confirm"),
+            _("app.title"),
+            wx.YES_NO | wx.ICON_QUESTION,
+            self,
+        )
+        if confirm != wx.YES:
+            return
+        self.auth.clear_watch_history()
+        self._set_results([], announce=False)
+        self._announce_status(_("history.cleared"), category="actions")
 
     def _prompt_google_signin(self) -> None:
         res = wx.MessageBox(_("msg.google_required"), _("app.title"), wx.YES_NO | wx.ICON_QUESTION, self)
@@ -2094,8 +2636,42 @@ class MainFrame(wx.Frame):
         self.now_playing_lbl.SetLabel(_("main.player.idle"))
         speaker.say(msg, category="actions")
 
+    def _minimize_to_tray(self) -> None:
+        self.Hide()
+
+    def _restore_from_tray(self) -> None:
+        if not self.IsShown():
+            self.Show(True)
+        if self.IsIconized():
+            self.Iconize(False)
+        self.Raise()
+        if self.results:
+            self.results_list.SetFocus()
+        else:
+            self.search_ctrl.SetFocus()
+
+    def _on_iconize(self, event: wx.IconizeEvent) -> None:
+        if event.IsIconized() and self.config.get("minimize_to_tray", default=False):
+            wx.CallAfter(self.Hide)
+        event.Skip()
+
+    def _quit_app(self) -> None:
+        self._force_quit = True
+        self.Close()
+
     def _on_close(self, event: wx.CloseEvent) -> None:
+        if not self._force_quit and self.config.get("minimize_to_tray", default=False):
+            event.Veto()
+            self._minimize_to_tray()
+            return
+        self._save_current_resume_pos()
         self._unregister_media_hotkeys()
+        self.sleep_timer.Stop()
         self.ui_timer.Stop()
+        if getattr(self, "_tray_icon", None):
+            try:
+                self._tray_icon.Destroy()
+            except Exception:
+                pass
         self.player.shutdown()
         event.Skip()

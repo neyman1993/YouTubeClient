@@ -445,24 +445,12 @@ class InnerTubeAuthClient:
 
         return list(channels.values())
 
-    def fetch_subscriptions_feed(self, limit: int = 50) -> list[VideoItem]:
-        data = self._post("browse", {"browseId": "FEsubscriptions"})
-        return _extract_videos_from_browse(data, limit=limit)
-
-    def fetch_liked_videos(self, limit: int = 40) -> list[VideoItem]:
-        return self.fetch_playlist_videos("LL", limit=limit)
-
-    def fetch_playlist_videos_paged(
+    def _fetch_browse_paged(
         self,
-        playlist_id_or_url: str,
+        browse_id: str,
         start: int = 1,
         limit: int = 50,
     ) -> tuple[list[VideoItem], bool]:
-        pid = playlist_id_or_url.strip()
-        m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", pid)
-        if m:
-            pid = m.group(1)
-        browse_id = pid if pid.startswith("VL") else f"VL{pid}"
         start_idx = max(1, start)
         target_total = (start_idx - 1 + limit + 1) if limit > 0 else 1000
         items: list[VideoItem] = []
@@ -498,6 +486,32 @@ class InnerTubeAuthClient:
             has_more = len(window) > limit
             return window[:limit], has_more
         return window, False
+
+    def fetch_subscriptions_feed_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
+        return self._fetch_browse_paged("FEsubscriptions", start=start, limit=limit)
+
+    def fetch_subscriptions_feed(self, limit: int = 50) -> list[VideoItem]:
+        items, _more = self.fetch_subscriptions_feed_paged(start=1, limit=limit)
+        return items
+
+    def fetch_history_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
+        return self._fetch_browse_paged("FEhistory", start=start, limit=limit)
+
+    def fetch_liked_videos(self, limit: int = 40) -> list[VideoItem]:
+        return self.fetch_playlist_videos("LL", limit=limit)
+
+    def fetch_playlist_videos_paged(
+        self,
+        playlist_id_or_url: str,
+        start: int = 1,
+        limit: int = 50,
+    ) -> tuple[list[VideoItem], bool]:
+        pid = playlist_id_or_url.strip()
+        m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", pid)
+        if m:
+            pid = m.group(1)
+        browse_id = pid if pid.startswith("VL") else f"VL{pid}"
+        return self._fetch_browse_paged(browse_id, start=start, limit=limit)
 
     def fetch_playlist_videos(self, playlist_id_or_url: str, limit: int = 200) -> list[VideoItem]:
         items, _more = self.fetch_playlist_videos_paged(playlist_id_or_url, start=1, limit=limit)
@@ -599,6 +613,46 @@ class InnerTubeAuthClient:
             payload["videoIds"] = list(video_ids)
         resp = self._post("playlist/create", payload)
         return str(resp.get("playlistId") or "")
+
+    def rename_playlist(self, playlist_id: str, new_title: str) -> None:
+        self._post(
+            "browse/edit_playlist",
+            {
+                "playlistId": playlist_id,
+                "actions": [{"action": "ACTION_SET_PLAYLIST_NAME", "playlistName": new_title.strip()}],
+            },
+        )
+
+    def delete_playlist(self, playlist_id: str) -> None:
+        self._post("playlist/delete", {"playlistId": playlist_id})
+
+    def create_comment(self, video_id: str, text: str) -> dict[str, Any]:
+        clean = text.strip()
+        if not clean:
+            raise ValueError("Comment text cannot be empty.")
+        d0 = self._post("next", {"videoId": video_id})
+        params = ""
+        tokens: list[str] = []
+        for node in _iter_dicts(d0):
+            cc = node.get("continuationCommand")
+            if isinstance(cc, dict) and cc.get("token"):
+                tokens.append(str(cc["token"]))
+        if tokens:
+            dc = self._post("next", {"continuation": tokens[0]})
+            for node in _iter_dicts(dc):
+                p = node.get("createCommentParams")
+                if isinstance(p, str) and p:
+                    params = p
+                    break
+        if not params:
+            for node in _iter_dicts(d0):
+                p = node.get("createCommentParams")
+                if isinstance(p, str) and p:
+                    params = p
+                    break
+        if not params:
+            raise RuntimeError("Could not obtain createCommentParams for commenting.")
+        return self._post("comment/create_comment", {"createCommentParams": params, "commentText": clean})
 
 
 def _runs_text(obj: Any) -> str:

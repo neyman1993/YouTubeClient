@@ -44,7 +44,16 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "copy_url": {"shortcut": "Ctrl+Shift+C", "enabled": True},
     "open_in_browser": {"shortcut": "Ctrl+O", "enabled": True},
     "focus_search": {"shortcut": "Ctrl+F", "enabled": True},
+    "search_history": {"shortcut": "Ctrl+Shift+H", "enabled": True},
+    "filter_list": {"shortcut": "Ctrl+Shift+F", "enabled": True},
     "load_subscriptions": {"shortcut": "Ctrl+S", "enabled": True},
+    "subs_feed": {"shortcut": "Ctrl+Shift+S", "enabled": True},
+    "announce_time": {"shortcut": "Ctrl+Shift+T", "enabled": True},
+    "chapters_list": {"shortcut": "G", "enabled": True},
+    "next_chapter": {"shortcut": "Ctrl+Alt+Right", "enabled": True},
+    "prev_chapter": {"shortcut": "Ctrl+Alt+Left", "enabled": True},
+    "fullscreen_toggle": {"shortcut": "F11", "enabled": True},
+    "sleep_timer": {"shortcut": "", "enabled": False},
     "sort_default": {"shortcut": "Ctrl+1", "enabled": True},
     "sort_title": {"shortcut": "Ctrl+2", "enabled": True},
     "sort_channel": {"shortcut": "Ctrl+3", "enabled": True},
@@ -57,6 +66,7 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
 DEFAULT_CONFIG: dict[str, Any] = {
     "language": "system",
     "theme": "system",
+    "minimize_to_tray": False,
     "speech_announcements": True,
     "speech_categories": {
         "search": True,
@@ -71,6 +81,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "show_video_panel": False,
         "audio_track_pref": "original",  # original | auto
         "audio_device": "auto",
+        "remember_position": True,
         "volume": 80,
         "volume_boost": False,
         "speed": 1.0,

@@ -661,4 +661,248 @@ def test_v150_features(tmp_path: Path, monkeypatch) -> None:
         app.Destroy()
 
 
+def test_v160_features(tmp_path: Path, monkeypatch) -> None:
+    from app.ui.details_dialogs import (
+        ChaptersDialog,
+        ClipDownloadDialog,
+        CommentsDialog,
+        RepliesDialog,
+        SearchHistoryDialog,
+        SleepTimerDialog,
+        SubtitlesDialog,
+        parse_time_str,
+    )
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import CommentItem, VideoItem
+
+    assert APP_VERSION == "1.6.0"
+
+    # 1. Watch history, resume positions, search history persistence
+    monkeypatch.setattr("app.auth_service.WATCH_HISTORY_FILE", tmp_path / "watch_history.json")
+    monkeypatch.setattr("app.auth_service.RESUME_POSITIONS_FILE", tmp_path / "resume_positions.json")
+    monkeypatch.setattr("app.auth_service.SEARCH_HISTORY_FILE", tmp_path / "search_history.json")
+
+    cfg = ConfigManager(path=tmp_path / "cfg_v160.json")
+    cfg.set("speech_announcements", False)
+    auth = AuthAndSubscriptionsService(cfg)
+
+    v1 = VideoItem(video_id="vid1", title="First Video", url="https://www.youtube.com/watch?v=vid1", channel="Chan A")
+    v2 = VideoItem(video_id="vid2", title="Second Video", url="https://www.youtube.com/watch?v=vid2", channel="Chan B")
+    auth.record_watch_history(v1)
+    auth.record_watch_history(v2)
+    auth.record_watch_history(v1)
+    hist = auth.get_watch_history()
+    assert [it.video_id for it in hist] == ["vid1", "vid2"]
+    auth.remove_watch_history("vid1")
+    assert [it.video_id for it in auth.get_watch_history()] == ["vid2"]
+    auth.clear_watch_history()
+    assert auth.get_watch_history() == []
+
+    # Resume position rules (< 10s ignored, >= 10s saved, near end cleared)
+    auth.set_resume_position("vid1", 5.0, 300.0)
+    assert auth.get_resume_position("vid1") == 0.0
+    auth.set_resume_position("vid1", 125.5, 300.0)
+    assert auth.get_resume_position("vid1") == 125.5
+    auth.set_resume_position("vid1", 295.0, 300.0)
+    assert auth.get_resume_position("vid1") == 0.0
+
+    # Search history (case-insensitive deduplication, newest first)
+    auth.record_search_query("python wx")
+    auth.record_search_query("accessible audio")
+    auth.record_search_query("Python WX")
+    assert auth.get_search_history() == ["Python WX", "accessible audio"]
+    auth.clear_search_history()
+    assert auth.get_search_history() == []
+
+    # 2. InnerTube wrappers in auth_service (mocked client)
+    class _FakeIT:
+        def is_valid(self) -> bool:
+            return True
+
+        def fetch_subscriptions_feed_paged(self, start=1, limit=50):
+            return ([VideoItem(video_id="sub1", title="Sub Upload", url="https://www.youtube.com/watch?v=sub1", channel="SubCh")], False)
+
+        def fetch_history_paged(self, start=1, limit=50):
+            return ([VideoItem(video_id="his1", title="Cloud History", url="https://www.youtube.com/watch?v=his1", channel="HisCh")], True)
+
+        def rename_playlist(self, pid, new_title):
+            self.renamed = (pid, new_title)
+
+        def delete_playlist(self, pid):
+            self.deleted = pid
+
+        def create_comment(self, vid, text):
+            self.commented = (vid, text)
+
+    fake_it = _FakeIT()
+    monkeypatch.setattr(auth, "_get_innertube", lambda: fake_it)
+    sub_items, sub_more = auth.fetch_subscriptions_feed_paged()
+    assert len(sub_items) == 1 and sub_items[0].video_id == "sub1" and sub_more is False
+    his_items, his_more = auth.fetch_google_history_paged()
+    assert len(his_items) == 1 and his_items[0].video_id == "his1" and his_more is True
+    auth.rename_online_playlist("PL123", "Renamed List")
+    assert fake_it.renamed == ("PL123", "Renamed List")
+    auth.delete_online_playlist("PL123")
+    assert fake_it.deleted == "PL123"
+    auth.post_comment("vid1", "Great tutorial!")
+    assert fake_it.commented == ("vid1", "Great tutorial!")
+
+    # 3. YouTubeService subtitles parser & clip range options & time parser
+    assert parse_time_str("90") == 90.0
+    assert parse_time_str("1:30") == 90.0
+    assert parse_time_str("1:02:03") == 3723.0
+
+    yt = YouTubeService(cfg)
+    sample_info = {
+        "subtitles": {"en": [{"ext": "vtt", "name": "English", "url": "https://sub.test/en.vtt"}]},
+        "automatic_captions": {"ru": [{"ext": "vtt", "name": "Russian (auto)", "url": "https://sub.test/ru.vtt"}]},
+    }
+    monkeypatch.setattr(yt, "_extract_info_fast_then_full", lambda _u, _o: sample_info)
+    tracks = yt.get_subtitles_list("https://www.youtube.com/watch?v=vid1")
+    assert len(tracks) == 2 and tracks[0]["is_auto"] is False and tracks[1]["is_auto"] is True
+
+    class _FakeResp:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+        def raise_for_status(self) -> None:
+            return None
+
+    vtt_body = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHello <c>world</c>\n\n00:00:03.000 --> 00:00:05.000\nSecond line\n"
+    monkeypatch.setattr("requests.get", lambda *a, **k: _FakeResp(vtt_body))
+    rows = yt.fetch_subtitle_lines("https://sub.test/en.vtt", ext="vtt")
+    assert rows == [("0:01", "Hello world"), ("0:03", "Second line")]
+
+    json3_body = json.dumps({"events": [{"tStartMs": 12000, "segs": [{"utf8": "Line &amp; one"}]}]})
+    monkeypatch.setattr("requests.get", lambda *a, **k: _FakeResp(json3_body))
+    rows_j3 = yt.fetch_subtitle_lines("https://sub.test/en.json3", ext="json3")
+    assert rows_j3 == [("0:12", "Line & one")]
+
+    captured_dl_opts: dict = {}
+
+    class _DummyYDL:
+        def __init__(self, opts):
+            captured_dl_opts.update(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, _url, download=True):
+            return {"title": "Clip Test"}
+
+        def prepare_filename(self, info):
+            return str(tmp_path / "clip.mp4")
+
+    monkeypatch.setattr("yt_dlp.YoutubeDL", _DummyYDL)
+    cfg.set("download", "folder", str(tmp_path / "dl"))
+    yt.download_media("https://www.youtube.com/watch?v=vid1", mode="video", start_sec=10.0, end_sec=25.0)
+    assert callable(captured_dl_opts.get("download_ranges"))
+
+    # 4. Hotkeys & docs coverage (strictly no SponsorBlock)
+    for k in (
+        "search_history",
+        "filter_list",
+        "subs_feed",
+        "announce_time",
+        "chapters_list",
+        "next_chapter",
+        "prev_chapter",
+        "fullscreen_toggle",
+        "sleep_timer",
+    ):
+        assert k in DEFAULT_HOTKEYS
+
+    docs_dir = PROJECT_ROOT / "app" / "docs"
+    for lang in ("en", "ru", "tr", "az"):
+        wn = (docs_dir / f"whatsnew_{lang}.html").read_text(encoding="utf-8")
+        hp = (docs_dir / f"help_{lang}.html").read_text(encoding="utf-8")
+        assert "1.6.0" in wn
+        assert "Ctrl+Shift+T" in hp and "G" in hp
+        assert "sponsorblock" not in wn.lower()
+        assert "sponsorblock" not in hp.lower()
+
+    # 5. Dialogs & MainFrame v1.6.0 behavior
+    app = wx.App(False)
+    try:
+        sdlg = SettingsDialog(None, cfg)
+        assert hasattr(sdlg, "minimize_tray_cb") and hasattr(sdlg, "pb_remember_pos_cb")
+        sdlg.Destroy()
+
+        with monkeypatch.context() as m:
+            m.setattr(wx.Dialog, "EndModal", lambda self, _code: None)
+            ch_dlg = ChaptersDialog(None, [{"start_time": 0.0, "title": "Intro"}, {"start_time": 42.0, "title": "Topic 2"}], "Vid")
+            ch_dlg.list_ctrl.Select(1)
+            ch_dlg._choose()
+            assert ch_dlg.selected_start_sec == 42.0
+            ch_dlg.Destroy()
+
+            clip_dlg = ClipDownloadDialog(None, "Clip")
+            clip_dlg.start_txt.SetValue("0:10")
+            clip_dlg.end_txt.SetValue("1:20")
+            clip_dlg._on_ok(wx.CommandEvent())
+            assert clip_dlg.start_sec == 10.0 and clip_dlg.end_sec == 80.0
+            clip_dlg.Destroy()
+
+            sleep_dlg = SleepTimerDialog(None, active_remaining_sec=120)
+            sleep_dlg.min_spin.SetValue(15)
+            sleep_dlg._on_start(wx.CommandEvent())
+            assert sleep_dlg.minutes == 15 and sleep_dlg.action == "stop"
+            sleep_dlg.Destroy()
+
+            auth.record_search_query("jazz mix")
+            sh_dlg = SearchHistoryDialog(None, auth.get_search_history(), on_clear=auth.clear_search_history)
+            sh_dlg.listbox.SetSelection(0)
+            sh_dlg._pick()
+            assert sh_dlg.selected_query == "jazz mix"
+            sh_dlg.Destroy()
+
+        monkeypatch.setattr(yt, "get_comment_replies_paged", lambda tok, limit=40: ([CommentItem("RepUser", "Reply hi", "1", "now")], None))
+        rep_dlg = RepliesDialog(None, yt, "TOK_R", "Alice")
+        rep_dlg._populate([CommentItem("RepUser", "Reply hi", "1", "now")], None)
+        assert rep_dlg.list_ctrl.GetItemCount() == 1
+        rep_dlg.Destroy()
+
+        c_dlg = CommentsDialog(None, yt, "https://www.youtube.com/watch?v=vid1", "Vid", auth=auth)
+        assert hasattr(c_dlg, "replies_btn") and hasattr(c_dlg, "add_comment_btn")
+        c_dlg.Destroy()
+
+        sub_dlg = SubtitlesDialog(None, yt, "https://www.youtube.com/watch?v=vid1", "Vid")
+        sub_dlg._populate_lines([("0:01", "Hello")], None)
+        assert sub_dlg.list_ctrl.GetItemCount() == 1
+        sub_dlg.Destroy()
+
+        frame = MainFrame(cfg)
+        frame._raw_results = [v1, v2]
+        frame._filter_query = "second"
+        frame._apply_live_sort(announce=False)
+        assert [it.video_id for it in frame.results] == ["vid2"]
+        frame._filter_query = ""
+        frame._apply_live_sort(announce=False)
+        assert len(frame.results) == 2
+
+        # Announce elapsed/remaining + fullscreen toggle guard + sleep timer tick + close to tray
+        monkeypatch.setattr(frame.player, "has_media", lambda: True)
+        monkeypatch.setattr(frame.player, "get_position", lambda: 65.0)
+        monkeypatch.setattr(frame.player, "get_duration", lambda: 185.0)
+        frame._action_announce_time()
+
+        cfg.set("minimize_to_tray", True)
+        close_evt = wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW)
+        frame._on_close(close_evt)
+        assert close_evt.GetVeto() is True
+
+        frame._quit_app()
+        real_close = wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW)
+        frame._on_close(real_close)
+        frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+
 

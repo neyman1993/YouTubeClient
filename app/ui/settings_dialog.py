@@ -187,6 +187,10 @@ class SettingsDialog(wx.Dialog):
         vbox = wx.BoxSizer(wx.VERTICAL)
         vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 14)
 
+        self.minimize_tray_cb = wx.CheckBox(page, label=_("settings.minimize_to_tray"))
+        self.minimize_tray_cb.SetValue(bool(self.config.get("minimize_to_tray", default=False)))
+        vbox.Add(self.minimize_tray_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 14)
+
         log_row = wx.BoxSizer(wx.HORIZONTAL)
         self.error_log_cb = wx.CheckBox(page, label=_("settings.error_log_enable"))
         self.error_log_cb.SetValue(bool(self.config.get("logging", "error_log_enabled", default=False)))
@@ -412,7 +416,11 @@ class SettingsDialog(wx.Dialog):
 
         self.pb_shuffle_cb = wx.CheckBox(page, label=_("settings.pb_shuffle"))
         self.pb_shuffle_cb.SetValue(bool(self.config.get("playback", "shuffle", default=False)))
-        vbox.Add(self.pb_shuffle_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+        vbox.Add(self.pb_shuffle_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        self.pb_remember_pos_cb = wx.CheckBox(page, label=_("settings.pb_remember_pos"))
+        self.pb_remember_pos_cb.SetValue(bool(self.config.get("playback", "remember_position", default=True)))
+        vbox.Add(self.pb_remember_pos_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
 
         path_row = wx.BoxSizer(wx.HORIZONTAL)
         path_row.Add(wx.StaticText(page, label=_("settings.engine_js_path")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
@@ -896,6 +904,7 @@ class SettingsDialog(wx.Dialog):
         }
         self.config.data["search_limit"] = SEARCH_LIMIT_CHOICES[self.search_limit_choice.GetSelection()][0]
         self.config.data["comments_limit"] = self.comments_limit_spin.GetValue()
+        self.config.data["minimize_to_tray"] = self.minimize_tray_cb.GetValue()
         log_cfg = self.config.data.setdefault("logging", {})
         log_cfg["error_log_enabled"] = self.error_log_cb.GetValue()
 
@@ -937,6 +946,7 @@ class SettingsDialog(wx.Dialog):
             else "auto"
         )
         pb["shuffle"] = self.pb_shuffle_cb.GetValue()
+        pb["remember_position"] = self.pb_remember_pos_cb.GetValue()
 
         eng = self.config.data.setdefault("engine", {})
         eng["js_runtime"] = JS_ENGINES[self.js_engine_choice.GetSelection()][0]

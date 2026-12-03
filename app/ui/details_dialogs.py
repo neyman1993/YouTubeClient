@@ -18,7 +18,15 @@ from app.error_logger import error_logger
 from app.i18n import _, i18n
 from app.paths import resolve_download_folder
 from app.theme import apply_theme
-from app.youtube_service import CommentItem, VideoDetails, VideoItem, YouTubeService, format_numbered_prefix
+from app.youtube_service import (
+    CommentItem,
+    VideoDetails,
+    VideoItem,
+    YouTubeService,
+    extract_video_id,
+    format_duration,
+    format_numbered_prefix,
+)
 
 
 _TIME_UNIT_MAP = {
@@ -180,18 +188,110 @@ class DescriptionDialog(wx.Dialog):
             speaker.say(_("msg.copied"))
 
 
-class CommentsDialog(wx.Dialog):
-    """Accessible dialog displaying video comments with list + full text box."""
+class RepliesDialog(wx.Dialog):
+    """Accessible dialog showing replies inside a comment thread."""
 
-    def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str) -> None:
+    def __init__(self, parent: wx.Window, yt: YouTubeService, reply_token: str, author: str) -> None:
+        super().__init__(
+            parent,
+            title=_("details.replies_title", author=author),
+            size=(620, 420),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.yt = yt
+        self.reply_token = reply_token
+        self.replies: list[CommentItem] = []
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        self.status_lbl = wx.StaticText(panel, label=_("details.loading_comments"))
+        vbox.Add(self.status_lbl, 0, wx.ALL, 8)
+
+        self.list_ctrl = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.list_ctrl.InsertColumn(0, _("details.col.author"), width=150)
+        self.list_ctrl.InsertColumn(1, _("details.col.comment"), width=280)
+        self.list_ctrl.InsertColumn(2, _("details.col.time"), width=110)
+        vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        self.detail_txt = wx.TextCtrl(panel, value="", size=(-1, 100), style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
+        vbox.Add(self.detail_txt, 0, wx.ALL | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        copy_btn = wx.Button(panel, label=_("details.copy_all"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_sel)
+        copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.list_ctrl.SetFocus()
+
+        threading.Thread(target=self._worker, daemon=True).start()
+
+    def _worker(self) -> None:
+        try:
+            items, _next = self.yt.get_comment_replies_paged(self.reply_token, limit=40)
+            wx.CallAfter(self._populate, items, None)
+        except Exception as exc:
+            wx.CallAfter(self._populate, [], str(exc))
+
+    def _populate(self, items: list[CommentItem], err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self.status_lbl.SetLabel(_("main.status.error", error=err))
+            return
+        self.replies = items
+        self.list_ctrl.DeleteAllItems()
+        self.status_lbl.SetLabel(_("main.status.found", count=len(items)))
+        for idx, c in enumerate(items):
+            row = self.list_ctrl.InsertItem(idx, c.author)
+            self.list_ctrl.SetItem(row, 1, " ".join(c.text.split())[:120])
+            self.list_ctrl.SetItem(row, 2, localize_comment_time(c.time_text))
+        if items:
+            self.list_ctrl.Select(0)
+            self.list_ctrl.Focus(0)
+            self._show(0)
+
+    def _show(self, idx: int) -> None:
+        if 0 <= idx < len(self.replies):
+            c = self.replies[idx]
+            header = _("details.comment_header", author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))
+            self.detail_txt.SetValue(f"{header}\r\n\r\n{c.text}")
+
+    def _on_sel(self, e: wx.ListEvent) -> None:
+        self._show(e.GetIndex())
+
+    def _on_copy(self, _e: wx.CommandEvent) -> None:
+        lines = [
+            f"{_('details.comment_header', author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))}\r\n{c.text}\r\n"
+            for c in self.replies
+        ]
+        if copy_text_to_clipboard("\r\n".join(lines)):
+            speaker.say(_("msg.copied"))
+
+
+class CommentsDialog(wx.Dialog):
+    """Accessible dialog displaying video comments with replies, posting, list & Load More."""
+
+    def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str, auth=None) -> None:
         super().__init__(
             parent,
             title=_("details.comments_title", title=title),
-            size=(700, 540),
+            size=(720, 560),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.yt = yt
         self.url = url
+        self.auth = auth
         self.comments: list[CommentItem] = []
 
         panel = wx.Panel(self)
@@ -221,8 +321,14 @@ class CommentsDialog(wx.Dialog):
         vbox.Add(self.detail_txt, 0, wx.ALL | wx.EXPAND, 10)
 
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.replies_btn = wx.Button(panel, label=_("details.view_replies"))
+        self.replies_btn.Enable(False)
+        self.add_comment_btn = wx.Button(panel, label=_("details.add_comment"))
+        self.add_comment_btn.Show(bool(auth and auth.is_google_signed_in()))
         copy_btn = wx.Button(panel, label=_("details.copy_all"))
         close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(self.replies_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(self.add_comment_btn, 0, wx.RIGHT, 8)
         btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
         btn_row.AddStretchSpacer(1)
         btn_row.Add(close_btn, 0)
@@ -239,6 +345,8 @@ class CommentsDialog(wx.Dialog):
 
         self.list_ctrl.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_select)
         self.load_more_btn.Bind(wx.EVT_BUTTON, self._on_load_more)
+        self.replies_btn.Bind(wx.EVT_BUTTON, self._on_view_replies)
+        self.add_comment_btn.Bind(wx.EVT_BUTTON, self._on_add_comment)
         copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
         self.list_ctrl.SetFocus()
@@ -346,6 +454,59 @@ class CommentsDialog(wx.Dialog):
             c = self.comments[idx]
             header = _("details.comment_header", author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))
             self.detail_txt.SetValue(f"{header}\r\n\r\n{c.text}")
+            has_rep = bool(c.reply_token)
+            self.replies_btn.Enable(has_rep)
+            lbl = f"{_('details.view_replies')} ({c.reply_count})" if c.reply_count else _("details.view_replies")
+            self.replies_btn.SetLabel(lbl)
+
+    def _on_view_replies(self, _event: wx.CommandEvent) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if 0 <= idx < len(self.comments) and self.comments[idx].reply_token:
+            c = self.comments[idx]
+            with RepliesDialog(self, self.yt, c.reply_token, c.author) as dlg:
+                dlg.ShowModal()
+
+    def _on_add_comment(self, _event: wx.CommandEvent) -> None:
+        if not self.auth or not self.auth.is_google_signed_in():
+            return
+        with wx.TextEntryDialog(self, _("details.comment_prompt"), _("details.add_comment")) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            txt = dlg.GetValue().strip()
+            if not txt:
+                return
+        vid = extract_video_id(self.url)
+        if not vid:
+            return
+        self.add_comment_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                self.auth.post_comment(vid, txt)
+                wx.CallAfter(self._on_comment_posted, txt, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_comment_posted, txt, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_comment_posted(self, txt: str, err: str | None) -> None:
+        if not self:
+            return
+        self.add_comment_btn.Enable(True)
+        if err:
+            wx.MessageBox(_("main.status.error", error=err), _("details.add_comment"), wx.OK | wx.ICON_ERROR, self)
+            return
+        author = self.auth.get_google_account_label() or "You"
+        c = CommentItem(author=author, text=txt, likes="0", time_text="just now")
+        self.comments.insert(0, c)
+        row = self.list_ctrl.InsertItem(0, c.author)
+        self.list_ctrl.SetItem(row, 1, " ".join(txt.split())[:120])
+        self.list_ctrl.SetItem(row, 2, c.time_text)
+        self.list_ctrl.SetItem(row, 3, "0")
+        self.list_ctrl.Select(0)
+        self.list_ctrl.Focus(0)
+        self._show_comment(0)
+        speaker.say(_("details.comment_posted"), category="actions")
 
     def _on_select(self, event: wx.ListEvent) -> None:
         self._show_comment(event.GetIndex())
@@ -387,6 +548,8 @@ class DownloadTask:
     subfolder: str = ""
     allow_playlist: bool = False
     filename_prefix: str = ""
+    start_sec: float | None = None
+    end_sec: float | None = None
     output_path: str = ""
     error: str = ""
     cancel_event: threading.Event = field(default_factory=threading.Event)
@@ -444,6 +607,8 @@ class DownloadManager:
                     allow_playlist=task.allow_playlist,
                     subfolder=task.subfolder,
                     filename_prefix=task.filename_prefix,
+                    start_sec=task.start_sec,
+                    end_sec=task.end_sec,
                 )
                 task.status = "done"
                 task.progress = 100.0
@@ -470,6 +635,8 @@ class DownloadManager:
         allow_playlist: bool = False,
         subfolder: str = "",
         filename_prefix: str = "",
+        start_sec: float | None = None,
+        end_sec: float | None = None,
     ) -> DownloadTask:
         task = DownloadTask(
             task_id=uuid.uuid4().hex[:8],
@@ -480,6 +647,8 @@ class DownloadManager:
             allow_playlist=allow_playlist,
             subfolder=subfolder,
             filename_prefix=filename_prefix,
+            start_sec=start_sec,
+            end_sec=end_sec,
         )
         with self._lock:
             self.tasks.insert(0, task)
@@ -985,7 +1154,10 @@ class AppUpdateDialog(wx.Dialog):
             app = wx.GetApp()
             top = app.GetTopWindow() if app else None
             if top:
-                wx.CallAfter(top.Close)
+                if hasattr(top, "_quit_app"):
+                    wx.CallAfter(top._quit_app)
+                else:
+                    wx.CallAfter(top.Close)
         else:
             msg = _("settings.app_upd_deferred")
             self.progress_lbl.SetLabel(msg)
@@ -1400,4 +1572,387 @@ class AudioTrackDialog(wx.Dialog):
             tr = self.tracks[idx]
             self.selected_format_id = str(tr.get("format_id") or "")
             self.selected_label = str(tr.get("note") or tr.get("language") or "")
+            self.EndModal(wx.ID_OK)
+
+
+def parse_time_str(raw: str) -> float:
+    """Parse seconds from SS, MM:SS, or HH:MM:SS."""
+    s = (raw or "").strip()
+    if not s:
+        raise ValueError("Empty time")
+    parts = [float(p) for p in s.split(":")]
+    if len(parts) == 1:
+        return max(0.0, parts[0])
+    if len(parts) == 2:
+        return max(0.0, parts[0] * 60.0 + parts[1])
+    if len(parts) == 3:
+        return max(0.0, parts[0] * 3600.0 + parts[1] * 60.0 + parts[2])
+    raise ValueError("Invalid time format")
+
+
+class ChaptersDialog(wx.Dialog):
+    """Accessible list of video chapters allowing direct timestamp navigation."""
+
+    def __init__(self, parent: wx.Window, chapters: list[dict], title: str) -> None:
+        super().__init__(
+            parent,
+            title=_("chapters.title", title=title),
+            size=(560, 400),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.chapters = list(chapters or [])
+        self.selected_start_sec: float | None = None
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        self.list_ctrl = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.list_ctrl.InsertColumn(0, _("chapters.col_time"), width=100)
+        self.list_ctrl.InsertColumn(1, _("main.col.title"), width=400)
+        for idx, ch in enumerate(self.chapters):
+            sec = float(ch.get("start_time") or 0.0)
+            ts = format_duration(sec) or "0:00"
+            row = self.list_ctrl.InsertItem(idx, ts)
+            self.list_ctrl.SetItem(row, 1, str(ch.get("title") or ts))
+        vbox.Add(self.list_ctrl, 1, wx.ALL | wx.EXPAND, 10)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        go_btn = wx.Button(panel, wx.ID_OK, label=_("chapters.go_btn"))
+        cancel_btn = wx.Button(panel, wx.ID_CANCEL, label=_("common.cancel"))
+        btns.Add(go_btn, 0, wx.RIGHT, 8)
+        btns.AddStretchSpacer(1)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+        panel.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        go_btn.SetDefault()
+
+        if self.chapters:
+            self.list_ctrl.Select(0)
+            self.list_ctrl.Focus(0)
+        else:
+            go_btn.Enable(False)
+
+        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._choose())
+        go_btn.Bind(wx.EVT_BUTTON, lambda _e: self._choose())
+        self.list_ctrl.SetFocus()
+
+    def _choose(self) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if 0 <= idx < len(self.chapters):
+            self.selected_start_sec = float(self.chapters[idx].get("start_time") or 0.0)
+            self.EndModal(wx.ID_OK)
+
+
+class SubtitlesDialog(wx.Dialog):
+    """Accessible dialog to view, copy, or save video subtitles / captions."""
+
+    def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str) -> None:
+        super().__init__(
+            parent,
+            title=_("subs.title", title=title),
+            size=(680, 500),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.yt = yt
+        self.url = url
+        self.tracks: list[dict] = []
+        self.lines: list[tuple[str, str]] = []
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        self.status_lbl = wx.StaticText(panel, label=_("batch.loading"))
+        vbox.Add(self.status_lbl, 0, wx.ALL, 8)
+
+        top_row = wx.BoxSizer(wx.HORIZONTAL)
+        top_row.Add(wx.StaticText(panel, label=_("audiotrack.col_lang")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.track_choice = wx.Choice(panel, choices=[])
+        top_row.Add(self.track_choice, 1)
+        vbox.Add(top_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        self.list_ctrl = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.list_ctrl.InsertColumn(0, _("chapters.col_time"), width=90)
+        self.list_ctrl.InsertColumn(1, _("main.col.title"), width=530)
+        vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        self.copy_btn = wx.Button(panel, label=_("details.copy_all"))
+        self.save_btn = wx.Button(panel, label=_("subs.save_btn"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        self.copy_btn.Enable(False)
+        self.save_btn.Enable(False)
+        btns.Add(self.copy_btn, 0, wx.RIGHT, 8)
+        btns.Add(self.save_btn, 0, wx.RIGHT, 8)
+        btns.AddStretchSpacer(1)
+        btns.Add(close_btn, 0)
+        vbox.Add(btns, 0, wx.ALL | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        self.track_choice.Bind(wx.EVT_CHOICE, self._on_select_track)
+        self.copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
+        self.save_btn.Bind(wx.EVT_BUTTON, self._on_save)
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.list_ctrl.SetFocus()
+
+        threading.Thread(target=self._load_tracks_worker, daemon=True).start()
+
+    def _load_tracks_worker(self) -> None:
+        try:
+            tracks = self.yt.get_subtitles_list(self.url)
+            wx.CallAfter(self._populate_tracks, tracks, None)
+        except Exception as exc:
+            wx.CallAfter(self._populate_tracks, [], str(exc))
+
+    def _populate_tracks(self, tracks: list[dict], err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self.status_lbl.SetLabel(_("main.status.error", error=err))
+            return
+        self.tracks = tracks
+        if not tracks:
+            self.status_lbl.SetLabel(_("subs.none"))
+            return
+        labels = [
+            f"{t['lang']} — {t['label']} ({_('subs.auto_tag') if t['is_auto'] else _('subs.manual_tag')})"
+            for t in tracks
+        ]
+        self.track_choice.Set(labels)
+        self.track_choice.SetSelection(0)
+        self._load_selected_track(0)
+
+    def _on_select_track(self, _e: wx.CommandEvent) -> None:
+        idx = self.track_choice.GetSelection()
+        if 0 <= idx < len(self.tracks):
+            self._load_selected_track(idx)
+
+    def _load_selected_track(self, idx: int) -> None:
+        tr = self.tracks[idx]
+        self.status_lbl.SetLabel(_("batch.loading"))
+        self.list_ctrl.DeleteAllItems()
+        self.copy_btn.Enable(False)
+        self.save_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                rows = self.yt.fetch_subtitle_lines(tr["url"], ext=tr.get("ext", "vtt"))
+                wx.CallAfter(self._populate_lines, rows, None)
+            except Exception as exc:
+                wx.CallAfter(self._populate_lines, [], str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _populate_lines(self, rows: list[tuple[str, str]], err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self.status_lbl.SetLabel(_("main.status.error", error=err))
+            return
+        self.lines = rows
+        self.list_ctrl.DeleteAllItems()
+        for i, (ts, text) in enumerate(rows):
+            r = self.list_ctrl.InsertItem(i, ts)
+            self.list_ctrl.SetItem(r, 1, text)
+        self.status_lbl.SetLabel(_("main.status.found", count=len(rows)))
+        has = bool(rows)
+        self.copy_btn.Enable(has)
+        self.save_btn.Enable(has)
+        if has:
+            self.list_ctrl.Select(0)
+            self.list_ctrl.Focus(0)
+
+    def _on_copy(self, _e: wx.CommandEvent) -> None:
+        txt = "\r\n".join(f"[{ts}] {line}" for ts, line in self.lines)
+        if copy_text_to_clipboard(txt):
+            speaker.say(_("msg.copied"), category="actions")
+
+    def _on_save(self, _e: wx.CommandEvent) -> None:
+        with wx.FileDialog(
+            self,
+            message=_("subs.save_btn"),
+            defaultFile="subtitles.txt",
+            wildcard="Text file (*.txt)|*.txt|SubRip (*.srt)|*.srt",
+            style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT,
+        ) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            out_path = dlg.GetPath()
+            if out_path.lower().endswith(".srt"):
+                blocks = [f"{i}\n{ts} --> {ts}\n{txt}\n" for i, (ts, txt) in enumerate(self.lines, 1)]
+                content = "\n".join(blocks)
+            else:
+                content = "\n".join(f"[{ts}] {txt}" for ts, txt in self.lines)
+            with open(out_path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+            speaker.say(_("subs.saved_ok"), category="actions")
+
+
+class ClipDownloadDialog(wx.Dialog):
+    """Accessible dialog to download a specific start..end clip of a video/audio."""
+
+    def __init__(self, parent: wx.Window, title: str) -> None:
+        super().__init__(parent, title=_("clip.title", title=title), size=(440, 250))
+        self.start_sec = 0.0
+        self.end_sec = 30.0
+        self.mode = "audio"
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        grid = wx.FlexGridSizer(cols=2, vgap=10, hgap=10)
+        grid.AddGrowableCol(1, 1)
+
+        grid.Add(wx.StaticText(p, label=_("clip.start")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.start_txt = wx.TextCtrl(p, value="0:00")
+        grid.Add(self.start_txt, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(p, label=_("clip.end")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.end_txt = wx.TextCtrl(p, value="1:00")
+        grid.Add(self.end_txt, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(p, label=_("clip.format")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.mode_choice = wx.Choice(p, choices=[_("clip.audio"), _("clip.video")])
+        self.mode_choice.SetSelection(0)
+        grid.Add(self.mode_choice, 0, wx.EXPAND)
+
+        vbox.Add(grid, 1, wx.ALL | wx.EXPAND, 12)
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        ok_btn = wx.Button(p, wx.ID_OK, label=_("common.ok"))
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        btns.AddStretchSpacer(1)
+        btns.Add(ok_btn, 0, wx.RIGHT, 8)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        ok_btn.SetDefault()
+        ok_btn.Bind(wx.EVT_BUTTON, self._on_ok)
+        self.start_txt.SetFocus()
+
+    def _on_ok(self, _e: wx.CommandEvent) -> None:
+        try:
+            s = parse_time_str(self.start_txt.GetValue())
+            e = parse_time_str(self.end_txt.GetValue())
+            if e <= s:
+                raise ValueError(_("clip.invalid_range"))
+        except Exception as exc:
+            wx.MessageBox(str(exc), self.GetTitle(), wx.OK | wx.ICON_ERROR, self)
+            return
+        self.start_sec = s
+        self.end_sec = e
+        self.mode = "audio" if self.mode_choice.GetSelection() == 0 else "video"
+        self.EndModal(wx.ID_OK)
+
+
+class SleepTimerDialog(wx.Dialog):
+    """Accessible dialog to set or cancel playback / app exit sleep timer."""
+
+    def __init__(self, parent: wx.Window, active_remaining_sec: int = 0) -> None:
+        super().__init__(parent, title=_("sleep.title"), size=(440, 230))
+        self.minutes = 30
+        self.action = "stop"  # stop | exit | cancel
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        if active_remaining_sec > 0:
+            lbl_txt = _("sleep.active_status", time=format_duration(active_remaining_sec) or "0:00")
+        else:
+            lbl_txt = _("sleep.prompt")
+        vbox.Add(wx.StaticText(p, label=lbl_txt), 0, wx.ALL, 10)
+
+        grid = wx.FlexGridSizer(cols=2, vgap=10, hgap=10)
+        grid.AddGrowableCol(1, 1)
+        grid.Add(wx.StaticText(p, label=_("sleep.minutes")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.min_spin = wx.SpinCtrl(p, min=1, max=480, initial=30)
+        grid.Add(self.min_spin, 0)
+
+        grid.Add(wx.StaticText(p, label=_("sleep.action")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.act_choice = wx.Choice(p, choices=[_("sleep.act_stop"), _("sleep.act_exit")])
+        self.act_choice.SetSelection(0)
+        grid.Add(self.act_choice, 0, wx.EXPAND)
+        vbox.Add(grid, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 12)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        start_btn = wx.Button(p, wx.ID_OK, label=_("sleep.start_btn"))
+        stop_timer_btn = wx.Button(p, label=_("sleep.cancel_timer_btn"))
+        stop_timer_btn.Enable(active_remaining_sec > 0)
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        btns.Add(start_btn, 0, wx.RIGHT, 6)
+        btns.Add(stop_timer_btn, 0, wx.RIGHT, 6)
+        btns.AddStretchSpacer(1)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.ALL | wx.EXPAND, 12)
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        start_btn.SetDefault()
+
+        start_btn.Bind(wx.EVT_BUTTON, self._on_start)
+        stop_timer_btn.Bind(wx.EVT_BUTTON, self._on_cancel_timer)
+        self.min_spin.SetFocus()
+
+    def _on_start(self, _e: wx.CommandEvent) -> None:
+        self.minutes = self.min_spin.GetValue()
+        self.action = "stop" if self.act_choice.GetSelection() == 0 else "exit"
+        self.EndModal(wx.ID_OK)
+
+    def _on_cancel_timer(self, _e: wx.CommandEvent) -> None:
+        self.action = "cancel"
+        self.EndModal(wx.ID_OK)
+
+
+class SearchHistoryDialog(wx.Dialog):
+    """Accessible dialog listing previous search queries."""
+
+    def __init__(self, parent: wx.Window, queries: list[str], on_clear: Callable[[], None]) -> None:
+        super().__init__(parent, title=_("search_hist.title"), size=(480, 360), style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        self.queries = list(queries)
+        self.selected_query = ""
+        self._on_clear_cb = on_clear
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        self.listbox = wx.ListBox(p, choices=self.queries)
+        vbox.Add(self.listbox, 1, wx.ALL | wx.EXPAND, 10)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        use_btn = wx.Button(p, wx.ID_OK, label=_("search_hist.use_btn"))
+        clear_btn = wx.Button(p, label=_("search_hist.clear_btn"))
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        use_btn.Enable(bool(self.queries))
+        clear_btn.Enable(bool(self.queries))
+        btns.Add(use_btn, 0, wx.RIGHT, 6)
+        btns.Add(clear_btn, 0, wx.RIGHT, 6)
+        btns.AddStretchSpacer(1)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        use_btn.SetDefault()
+
+        if self.queries:
+            self.listbox.SetSelection(0)
+        self.listbox.SetFocus()
+
+        self.listbox.Bind(wx.EVT_LISTBOX_DCLICK, lambda _e: self._pick())
+        use_btn.Bind(wx.EVT_BUTTON, lambda _e: self._pick())
+
+        def _clear(_e) -> None:
+            self._on_clear_cb()
+            self.listbox.Clear()
+            self.queries = []
+            use_btn.Enable(False)
+            clear_btn.Enable(False)
+
+        clear_btn.Bind(wx.EVT_BUTTON, _clear)
+
+    def _pick(self) -> None:
+        idx = self.listbox.GetSelection()
+        if 0 <= idx < len(self.queries):
+            self.selected_query = self.queries[idx]
             self.EndModal(wx.ID_OK)

@@ -27,6 +27,9 @@ APP_CLIENT_SECRET_FILE = APP_DIR / "client_secret.json"
 GOOGLE_TOKEN_FILE = DATA_DIR / "google_token.json"
 SUBSCRIPTIONS_FILE = DATA_DIR / "subscriptions.json"
 FAVORITES_FILE = DATA_DIR / "favorites.json"
+WATCH_HISTORY_FILE = DATA_DIR / "watch_history.json"
+RESUME_POSITIONS_FILE = DATA_DIR / "resume_positions.json"
+SEARCH_HISTORY_FILE = DATA_DIR / "search_history.json"
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]
 CHANNEL_ID_RE = re.compile(r"\b(UC[A-Za-z0-9_-]{22})\b")
@@ -48,8 +51,47 @@ class AuthAndSubscriptionsService:
         self.config = config
         self.channels: dict[str, SubscribedChannel] = {}
         self.favorites: dict[str, VideoItem] = {}
+        self.watch_history: list[VideoItem] = []
+        self.resume_positions: dict[str, float] = {}
+        self.search_history: list[str] = []
         self.load_subscriptions()
         self.load_favorites()
+        self.load_watch_history()
+        self.load_resume_positions()
+        self.load_search_history()
+
+    @staticmethod
+    def _video_to_dict(it: VideoItem) -> dict[str, Any]:
+        return {
+            "video_id": it.video_id,
+            "title": it.title,
+            "url": it.url,
+            "channel": it.channel,
+            "channel_id": it.channel_id,
+            "channel_url": it.channel_url,
+            "duration_str": it.duration_str,
+            "duration_sec": it.duration_sec,
+            "published": it.published,
+            "item_type": it.item_type,
+        }
+
+    @staticmethod
+    def _dict_to_video(item: dict[str, Any]) -> VideoItem | None:
+        vid = str(item.get("video_id") or "").strip()
+        if not vid:
+            return None
+        return VideoItem(
+            video_id=vid,
+            title=str(item.get("title") or vid),
+            url=str(item.get("url") or f"https://www.youtube.com/watch?v={vid}"),
+            channel=str(item.get("channel") or ""),
+            channel_id=str(item.get("channel_id") or ""),
+            channel_url=str(item.get("channel_url") or ""),
+            duration_str=str(item.get("duration_str") or ""),
+            duration_sec=float(item.get("duration_sec") or 0.0),
+            published=str(item.get("published") or ""),
+            item_type=str(item.get("item_type") or "video"),
+        )
 
     # ------------------------------------------------------------------
     # Local Favorites Persistence
@@ -61,44 +103,133 @@ class AuthAndSubscriptionsService:
             try:
                 raw = json.loads(FAVORITES_FILE.read_text(encoding="utf-8"))
                 if isinstance(raw, list):
-                    for item in raw:
-                        vid = str(item.get("video_id") or "").strip()
-                        if not vid:
-                            continue
-                        self.favorites[vid] = VideoItem(
-                            video_id=vid,
-                            title=str(item.get("title") or vid),
-                            url=str(item.get("url") or f"https://www.youtube.com/watch?v={vid}"),
-                            channel=str(item.get("channel") or ""),
-                            channel_id=str(item.get("channel_id") or ""),
-                            channel_url=str(item.get("channel_url") or ""),
-                            duration_str=str(item.get("duration_str") or ""),
-                            duration_sec=float(item.get("duration_sec") or 0.0),
-                            published=str(item.get("published") or ""),
-                            item_type=str(item.get("item_type") or "video"),
-                        )
+                    for entry in raw:
+                        if isinstance(entry, dict):
+                            v = self._dict_to_video(entry)
+                            if v:
+                                self.favorites[v.video_id] = v
             except Exception:
                 self.favorites = {}
         return self.get_favorites()
 
     def save_favorites(self) -> None:
-        payload = [
-            {
-                "video_id": it.video_id,
-                "title": it.title,
-                "url": it.url,
-                "channel": it.channel,
-                "channel_id": it.channel_id,
-                "channel_url": it.channel_url,
-                "duration_str": it.duration_str,
-                "duration_sec": it.duration_sec,
-                "published": it.published,
-                "item_type": it.item_type,
-            }
-            for it in self.favorites.values()
-        ]
+        payload = [self._video_to_dict(it) for it in self.favorites.values()]
         FAVORITES_FILE.parent.mkdir(parents=True, exist_ok=True)
         FAVORITES_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # ------------------------------------------------------------------
+    # Watch History, Resume Positions & Search History
+    # ------------------------------------------------------------------
+
+    def load_watch_history(self) -> list[VideoItem]:
+        self.watch_history = []
+        if WATCH_HISTORY_FILE.is_file():
+            try:
+                raw = json.loads(WATCH_HISTORY_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    for entry in raw:
+                        if isinstance(entry, dict):
+                            v = self._dict_to_video(entry)
+                            if v:
+                                self.watch_history.append(v)
+            except Exception:
+                self.watch_history = []
+        return list(self.watch_history)
+
+    def save_watch_history(self) -> None:
+        WATCH_HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        payload = [self._video_to_dict(it) for it in self.watch_history[:200]]
+        WATCH_HISTORY_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def record_watch_history(self, item: VideoItem) -> None:
+        key = item.video_id or item.url
+        if not key or item.item_type != "video":
+            return
+        self.watch_history = [it for it in self.watch_history if (it.video_id or it.url) != key]
+        self.watch_history.insert(0, item)
+        self.watch_history = self.watch_history[:200]
+        self.save_watch_history()
+
+    def remove_watch_history(self, video_id: str) -> None:
+        self.watch_history = [it for it in self.watch_history if (it.video_id or it.url) != video_id]
+        self.save_watch_history()
+
+    def clear_watch_history(self) -> None:
+        self.watch_history.clear()
+        self.save_watch_history()
+
+    def get_watch_history(self) -> list[VideoItem]:
+        return list(self.watch_history)
+
+    def load_resume_positions(self) -> dict[str, float]:
+        self.resume_positions = {}
+        if RESUME_POSITIONS_FILE.is_file():
+            try:
+                raw = json.loads(RESUME_POSITIONS_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    self.resume_positions = {str(k): float(v) for k, v in raw.items() if float(v) > 0}
+            except Exception:
+                self.resume_positions = {}
+        return self.resume_positions
+
+    def save_resume_positions(self) -> None:
+        RESUME_POSITIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        trimmed = dict(list(self.resume_positions.items())[-500:])
+        self.resume_positions = trimmed
+        RESUME_POSITIONS_FILE.write_text(json.dumps(trimmed, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def get_resume_position(self, video_id: str) -> float:
+        if not video_id:
+            return 0.0
+        return float(self.resume_positions.get(video_id, 0.0))
+
+    def set_resume_position(self, video_id: str, pos_sec: float, duration_sec: float = 0.0) -> None:
+        if not video_id:
+            return
+        if pos_sec < 10.0 or (duration_sec > 0 and (duration_sec - pos_sec) <= 10.0):
+            if video_id in self.resume_positions:
+                del self.resume_positions[video_id]
+                self.save_resume_positions()
+            return
+        self.resume_positions.pop(video_id, None)
+        self.resume_positions[video_id] = round(pos_sec, 1)
+        self.save_resume_positions()
+
+    def clear_resume_position(self, video_id: str) -> None:
+        if video_id in self.resume_positions:
+            del self.resume_positions[video_id]
+            self.save_resume_positions()
+
+    def load_search_history(self) -> list[str]:
+        self.search_history = []
+        if SEARCH_HISTORY_FILE.is_file():
+            try:
+                raw = json.loads(SEARCH_HISTORY_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    self.search_history = [str(x).strip() for x in raw if str(x).strip()][:50]
+            except Exception:
+                self.search_history = []
+        return list(self.search_history)
+
+    def save_search_history(self) -> None:
+        SEARCH_HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SEARCH_HISTORY_FILE.write_text(json.dumps(self.search_history[:50], ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def record_search_query(self, query: str) -> None:
+        q = query.strip()
+        if not q:
+            return
+        self.search_history = [x for x in self.search_history if x.lower() != q.lower()]
+        self.search_history.insert(0, q)
+        self.search_history = self.search_history[:50]
+        self.save_search_history()
+
+    def get_search_history(self) -> list[str]:
+        return list(self.search_history)
+
+    def clear_search_history(self) -> None:
+        self.search_history.clear()
+        self.save_search_history()
 
     def get_favorites(self) -> list[VideoItem]:
         return list(reversed(list(self.favorites.values())))
@@ -630,3 +761,42 @@ class AuthAndSubscriptionsService:
         if pid and video_id:
             self.set_video_in_online_playlist(pid, video_id, add=True)
         return pid
+
+    def fetch_subscriptions_feed_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.fetch_subscriptions_feed_paged(start=start, limit=limit)
+        return [], False
+
+    def fetch_google_history_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.fetch_history_paged(start=start, limit=limit)
+        return [], False
+
+    def rename_online_playlist(self, playlist_id: str, new_title: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.rename_playlist(playlist_id, new_title)
+            return
+        yt = self._build_youtube_api()
+        yt.playlists().update(part="snippet", body={"id": playlist_id, "snippet": {"title": new_title.strip()}}).execute()
+
+    def delete_online_playlist(self, playlist_id: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.delete_playlist(playlist_id)
+            return
+        yt = self._build_youtube_api()
+        yt.playlists().delete(id=playlist_id).execute()
+
+    def post_comment(self, video_id: str, text: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.create_comment(video_id, text)
+            return
+        yt = self._build_youtube_api()
+        yt.commentThreads().insert(
+            part="snippet",
+            body={"snippet": {"videoId": video_id, "topLevelComment": {"snippet": {"textOriginal": text.strip()}}}},
+        ).execute()

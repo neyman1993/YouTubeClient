@@ -37,6 +37,8 @@ class CommentItem:
     likes: str = "0"
     time_text: str = ""
     is_pinned: bool = False
+    reply_token: str = ""
+    reply_count: str = ""
 
 
 @dataclass
@@ -536,6 +538,31 @@ class YouTubeService:
             resp.raise_for_status()
             data = resp.json()
 
+            # Map commentId -> (reply_token, reply_count) from commentThreadRenderer
+            reply_meta: dict[str, tuple[str, str]] = {}
+            for ep in data.get("onResponseReceivedEndpoints") or []:
+                cont_items = (
+                    (ep.get("reloadContinuationItemsCommand") or ep.get("appendContinuationItemsAction") or {})
+                ).get("continuationItems") or []
+                for it in cont_items:
+                    ctr = it.get("commentThreadRenderer")
+                    if not isinstance(ctr, dict):
+                        continue
+                    cvm = (ctr.get("commentViewModel") or {}).get("commentViewModel") or {}
+                    c_id = str(cvm.get("commentId") or "")
+                    crr = (ctr.get("replies") or {}).get("commentRepliesRenderer") or {}
+                    rep_toks = re.findall(r'"token"\s*:\s*"([^"]+)"', json.dumps(crr))
+                    rep_cnt = str(
+                        ((crr.get("viewReplies") or {}).get("buttonRenderer") or {}).get("text", {}).get("simpleText")
+                        or ((ctr.get("renderingPriority") and "") or "")
+                    )
+                    if not rep_cnt and rep_toks:
+                        # fallback try runs
+                        runs = ((crr.get("viewReplies") or {}).get("buttonRenderer") or {}).get("text", {}).get("runs") or []
+                        rep_cnt = "".join(str(r.get("text") or "") for r in runs)
+                    if c_id and rep_toks:
+                        reply_meta[c_id] = (rep_toks[0], rep_cnt)
+
             fw = (data.get("frameworkUpdates") or {}).get("entityBatchUpdate") or {}
             mutations = fw.get("mutations") or []
             added_this_page = 0
@@ -555,6 +582,7 @@ class YouTubeService:
                 text = str((props.get("content") or {}).get("content") or "")
                 if not text:
                     continue
+                rep_tok, rep_cnt = reply_meta.get(cid, ("", str(toolbar.get("replyCount") or "")))
                 collected.append(
                     CommentItem(
                         author=str(author.get("displayName") or "User"),
@@ -562,6 +590,8 @@ class YouTubeService:
                         likes=str(toolbar.get("likeCountNotliked") or "0"),
                         time_text=str(props.get("publishedTime") or ""),
                         is_pinned=False,
+                        reply_token=rep_tok,
+                        reply_count=rep_cnt,
                     )
                 )
                 added_this_page += 1
@@ -581,6 +611,106 @@ class YouTubeService:
             next_tok = candidate_next if (candidate_next and added_this_page > 0 and candidate_next != next_tok) else None
 
         return collected, next_tok
+
+    def get_comment_replies_paged(
+        self,
+        reply_token: str,
+        limit: int = 30,
+    ) -> tuple[list[CommentItem], str | None]:
+        """Fetch replies to a comment thread via its continuation token."""
+        return self._fetch_comments_innertube("", limit=limit, continuation=reply_token)
+
+    def get_subtitles_list(self, url: str) -> list[dict[str, Any]]:
+        """List manual subtitles and auto-generated captions for a video."""
+        opts = self._build_base_opts()
+        opts["skip_download"] = True
+        info = self._extract_info_fast_then_full(url, opts)
+        tracks: list[dict[str, Any]] = []
+        for is_auto, src_key in ((False, "subtitles"), (True, "automatic_captions")):
+            mapping = info.get(src_key) or {}
+            if not isinstance(mapping, dict):
+                continue
+            for lang, fmt_list in mapping.items():
+                if not isinstance(fmt_list, list) or not fmt_list:
+                    continue
+                chosen = next(
+                    (f for f in fmt_list if f.get("ext") in ("vtt", "srt") and f.get("url")),
+                    next((f for f in fmt_list if f.get("url")), None),
+                )
+                if not chosen:
+                    continue
+                name = str(chosen.get("name") or lang)
+                tracks.append(
+                    {
+                        "lang": str(lang),
+                        "label": name,
+                        "is_auto": is_auto,
+                        "ext": str(chosen.get("ext") or "vtt"),
+                        "url": str(chosen.get("url") or ""),
+                    }
+                )
+        tracks.sort(key=lambda t: (1 if t["is_auto"] else 0, t["lang"].lower()))
+        return tracks
+
+    def fetch_subtitle_lines(self, sub_url: str, ext: str = "vtt") -> list[tuple[str, str]]:
+        """Download and parse VTT/SRT/JSON3 subtitles into deduplicated (time_str, text) rows."""
+        import html
+        import requests
+
+        resp = requests.get(sub_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+        resp.raise_for_status()
+        raw = resp.text
+
+        rows: list[tuple[str, str]] = []
+        last_line = ""
+
+        if ext == "json3" or raw.lstrip().startswith("{"):
+            import json
+            data = json.loads(raw)
+            for ev in data.get("events") or []:
+                segs = ev.get("segs") or []
+                txt = "".join(str(s.get("utf8") or "") for s in segs).strip()
+                txt = re.sub(r"\s+", " ", html.unescape(txt))
+                if not txt or txt == last_line:
+                    continue
+                last_line = txt
+                ms = int(ev.get("tStartMs") or 0)
+                ts = format_duration(ms // 1000) or "0:00"
+                rows.append((ts, txt))
+            return rows
+
+        cur_time = "0:00"
+        buf: list[str] = []
+
+        def _flush() -> None:
+            nonlocal last_line
+            if not buf:
+                return
+            joined = re.sub(r"<[^>]+>", "", " ".join(buf))
+            joined = re.sub(r"\s+", " ", html.unescape(joined)).strip()
+            buf.clear()
+            if joined and joined != last_line:
+                last_line = joined
+                rows.append((cur_time, joined))
+
+        for raw_line in raw.splitlines():
+            line = raw_line.strip()
+            if not line:
+                _flush()
+                continue
+            if line.startswith("WEBVTT") or line.startswith(("Kind:", "Language:", "NOTE")) or re.fullmatch(r"\d+", line):
+                continue
+            tm = re.match(r"^(?:(\d+):)?(\d{2}):(\d{2})[.,]\d+\s*-->", line)
+            if tm:
+                _flush()
+                h = int(tm.group(1) or 0)
+                m = int(tm.group(2))
+                s = int(tm.group(3))
+                cur_time = f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m}:{s:02d}"
+                continue
+            buf.append(line)
+        _flush()
+        return rows
 
     def _extract_info_fast_then_full(self, url: str, base_opts: dict[str, Any]) -> dict[str, Any]:
         fast_opts = dict(base_opts)
@@ -708,6 +838,8 @@ class YouTubeService:
         allow_playlist: bool = False,
         subfolder: str = "",
         filename_prefix: str = "",
+        start_sec: float | None = None,
+        end_sec: float | None = None,
     ) -> str:
         dl_cfg = self.config.get("download", default={}) or {}
         folder = resolve_download_folder(str(dl_cfg.get("folder") or "downloads"))
@@ -720,6 +852,12 @@ class YouTubeService:
         opts = self._build_base_opts()
         num_mode = str(dl_cfg.get("playlist_numbering") or "none").lower()
         safe_prefix = re.sub(r'[<>:"/\\|?*]+', "_", filename_prefix) if filename_prefix else ""
+        if start_sec is not None or end_sec is not None:
+            s_val = float(start_sec or 0.0)
+            e_val = float(end_sec) if end_sec is not None else None
+            if hasattr(yt_dlp, "utils") and hasattr(yt_dlp.utils, "download_range_func"):
+                opts["download_ranges"] = yt_dlp.utils.download_range_func(None, [(s_val, e_val)])
+                opts["force_keyframes_at_cuts"] = True
         if allow_playlist:
             pl_tpl = {
                 "dot": "%(playlist_index)02d. %(title).150B.%(ext)s",
