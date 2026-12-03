@@ -49,11 +49,11 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
 DEFAULT_CONFIG: dict[str, Any] = {
     "language": "system",
     "speech_announcements": True,
-    "search_limit": 25,
+    "search_limit": 50,
     "comments_limit": 40,
     "playback": {
         "audio_only_default": True,
-        "show_video_panel": True,
+        "show_video_panel": False,
         "volume": 80,
         "speed": 1.0,
         "seek_step": 10,

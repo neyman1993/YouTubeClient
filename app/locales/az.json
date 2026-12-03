@@ -65,6 +65,10 @@
   "main.status.found": "{count} element tapıldı.",
   "main.status.loading_subs": "Abunəlik lenti yüklənir...",
   "main.status.loading_channel": "Kanal yüklənir: {channel}...",
+  "main.status.loading_more": "Növbəti elementlər yüklənir...",
+  "main.status.loaded_more": "Daha {added} element əlavə edildi (cəmi: {total}).",
+  "main.status.all_loaded": "Mövcud bütün elementlər yükləndi (cəmi: {total}).",
+  "main.load_more": "Daha çox yüklə (+{count})",
   "main.status.error": "Xəta: {error}",
 
   "ctx.play_video": "Videonu oxut",
@@ -191,7 +195,8 @@
   "settings.lang.tr": "Türk dili (Türkçe)",
   "settings.lang.az": "Azərbaycan dili",
   "settings.speech_announce": "Hadisələri ekran oxuyucuya səsləndir (NVDA / JAWS)",
-  "settings.search_limit": "Axtarış nəticələrinin sayı:",
+  "settings.search_limit": "Səhifə başına element sayı:",
+  "settings.limit_unlimited": "Limitsiz (hamısı)",
   "settings.comments_limit": "Yüklənəcək maksimum şərh sayı:",
 
   "settings.dl_folder": "Yükləmə qovluğu:",

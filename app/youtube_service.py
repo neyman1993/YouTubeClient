@@ -198,19 +198,33 @@ class YouTubeService:
             item_type=item_type,
         )
 
-    def search(self, query: str, limit: int | None = None, search_type: str = "video") -> list[VideoItem]:
-        limit = limit or int(self.config.get("search_limit", default=25) or 25)
+    def _resolve_page_limit(self, limit: int | None) -> int:
+        if limit is not None:
+            return int(limit)
+        cfg_val = self.config.get("search_limit", default=50)
+        return 0 if cfg_val in (0, "0") else int(cfg_val or 50)
+
+    def search_paged(
+        self,
+        query: str,
+        search_type: str = "video",
+        start: int = 1,
+        limit: int | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        page_size = self._resolve_page_limit(limit)
         q = query.strip()
         if not q:
-            return []
+            return [], False
 
         if re.match(r"^https?://", q, re.IGNORECASE):
-            return self.fetch_url_items(q, limit=limit)
+            return self.fetch_url_items_paged(q, start=start, limit=page_size)
 
         if search_type == "channel":
-            items = self.fetch_url_items(
+            items, has_more = self.fetch_url_items_paged(
                 f"https://www.youtube.com/results?search_query={quote_plus(q)}&sp=EgIQAg%3D%3D",
-                limit=limit,
+                start=start,
+                limit=page_size if page_size > 0 else 200,
+                unlimited_cap=200,
             )
             for it in items:
                 it.item_type = "channel"
@@ -218,43 +232,74 @@ class YouTubeService:
                     it.channel = it.title
                 if not it.channel_url:
                     it.channel_url = it.url
-            return items
+            return items, has_more
 
         if search_type == "playlist":
-            items = self.fetch_url_items(
+            items, has_more = self.fetch_url_items_paged(
                 f"https://www.youtube.com/results?search_query={quote_plus(q)}&sp=EgIQAw%3D%3D",
-                limit=limit,
+                start=start,
+                limit=page_size if page_size > 0 else 200,
+                unlimited_cap=200,
             )
             for it in items:
                 it.item_type = "playlist"
-            return items
+            return items, has_more
 
         opts = self._build_base_opts()
         opts["extract_flat"] = "in_playlist"
         opts["skip_download"] = True
+        start_idx = max(1, start)
+        if page_size > 0:
+            ask_total = start_idx + page_size
+            opts["playliststart"] = start_idx
+            opts["playlistend"] = ask_total
+            search_spec = f"ytsearch{ask_total}:{q}"
+        else:
+            opts["playliststart"] = start_idx
+            search_spec = f"ytsearch500:{q}"
 
         with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(f"ytsearch{limit}:{q}", download=False)
+            info = ydl.extract_info(search_spec, download=False)
 
-        entries = (info or {}).get("entries") or []
+        entries = list((info or {}).get("entries") or [])
         results: list[VideoItem] = []
         for entry in entries:
             item = self._entry_to_item(entry)
             if item:
                 results.append(item)
-        return results
 
-    def fetch_url_items(self, url: str, limit: int = 50) -> list[VideoItem]:
+        if page_size > 0:
+            has_more = len(results) > page_size
+            return results[:page_size], has_more
+        return results, False
+
+    def search(self, query: str, limit: int | None = None, search_type: str = "video") -> list[VideoItem]:
+        items, _more = self.search_paged(query, search_type=search_type, start=1, limit=limit)
+        return items
+
+    def fetch_url_items_paged(
+        self,
+        url: str,
+        start: int = 1,
+        limit: int | None = None,
+        unlimited_cap: int = 0,
+    ) -> tuple[list[VideoItem], bool]:
+        page_size = self._resolve_page_limit(limit)
         opts = self._build_base_opts()
         opts["extract_flat"] = "in_playlist"
-        opts["playlistend"] = limit
         opts["skip_download"] = True
+        start_idx = max(1, start)
+        opts["playliststart"] = start_idx
+        if page_size > 0:
+            opts["playlistend"] = start_idx + page_size
+        elif unlimited_cap > 0:
+            opts["playlistend"] = start_idx + unlimited_cap - 1
 
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
 
         if not info:
-            return []
+            return [], False
 
         entries = info.get("entries")
         if entries is not None:
@@ -272,30 +317,55 @@ class YouTubeService:
                     if not item.channel_url:
                         item.channel_url = default_curl
                     items.append(item)
-            return items
+            if page_size > 0:
+                has_more = len(items) > page_size
+                return items[:page_size], has_more
+            return items, False
 
         single = self._entry_to_item(info)
-        return [single] if single else []
+        return ([single] if single else []), False
 
-    def fetch_channel_videos(self, channel_url_or_id: str, limit: int = 30) -> list[VideoItem]:
+    def fetch_url_items(self, url: str, limit: int = 50) -> list[VideoItem]:
+        items, _more = self.fetch_url_items_paged(url, start=1, limit=limit)
+        return items
+
+    def fetch_channel_videos_paged(
+        self,
+        channel_url_or_id: str,
+        start: int = 1,
+        limit: int | None = None,
+    ) -> tuple[list[VideoItem], bool]:
         url = channel_url_or_id.strip()
         if url.startswith("UC") and "://" not in url:
             url = f"https://www.youtube.com/channel/{url}/videos"
         elif "youtube.com/" in url and not url.rstrip("/").endswith(("/videos", "/shorts", "/streams", "/playlists")):
             url = url.rstrip("/") + "/videos"
-        return self.fetch_url_items(url, limit=limit)
+        return self.fetch_url_items_paged(url, start=start, limit=limit)
 
-    def fetch_channel_playlists(self, channel_url_or_id: str, limit: int = 40) -> list[VideoItem]:
+    def fetch_channel_videos(self, channel_url_or_id: str, limit: int = 30) -> list[VideoItem]:
+        items, _more = self.fetch_channel_videos_paged(channel_url_or_id, start=1, limit=limit)
+        return items
+
+    def fetch_channel_playlists_paged(
+        self,
+        channel_url_or_id: str,
+        start: int = 1,
+        limit: int | None = None,
+    ) -> tuple[list[VideoItem], bool]:
         url = channel_url_or_id.strip()
         if url.startswith("UC") and "://" not in url:
             url = f"https://www.youtube.com/channel/{url}/playlists"
         elif "youtube.com/" in url:
             base = re.sub(r"/(videos|shorts|streams|playlists)/?$", "", url.rstrip("/"))
             url = base + "/playlists"
-        items = self.fetch_url_items(url, limit=limit)
+        items, has_more = self.fetch_url_items_paged(url, start=start, limit=limit)
         for it in items:
             if "playlist?list=" in it.url or not it.duration_str:
                 it.item_type = "playlist"
+        return items, has_more
+
+    def fetch_channel_playlists(self, channel_url_or_id: str, limit: int = 40) -> list[VideoItem]:
+        items, _more = self.fetch_channel_playlists_paged(channel_url_or_id, start=1, limit=limit)
         return items
 
     def get_video_details(self, url: str) -> VideoDetails:

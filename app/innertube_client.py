@@ -452,12 +452,19 @@ class InnerTubeAuthClient:
     def fetch_liked_videos(self, limit: int = 40) -> list[VideoItem]:
         return self.fetch_playlist_videos("LL", limit=limit)
 
-    def fetch_playlist_videos(self, playlist_id_or_url: str, limit: int = 200) -> list[VideoItem]:
+    def fetch_playlist_videos_paged(
+        self,
+        playlist_id_or_url: str,
+        start: int = 1,
+        limit: int = 50,
+    ) -> tuple[list[VideoItem], bool]:
         pid = playlist_id_or_url.strip()
         m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", pid)
         if m:
             pid = m.group(1)
-        browse_id = pid if pid.startswith(("VL", "PL", "LL", "WL", "RD", "UU", "OL")) and pid.startswith("VL") else f"VL{pid}"
+        browse_id = pid if pid.startswith("VL") else f"VL{pid}"
+        start_idx = max(1, start)
+        target_total = (start_idx - 1 + limit + 1) if limit > 0 else 1000
         items: list[VideoItem] = []
         seen_ids: set[str] = set()
         seen_tokens: set[str] = set()
@@ -465,12 +472,12 @@ class InnerTubeAuthClient:
         data = self._post("browse", {"browseId": browse_id})
         queue: list[str] = []
         while True:
-            page_items = _extract_videos_from_browse(data, limit=limit - len(items))
+            page_items = _extract_videos_from_browse(data, limit=target_total - len(items))
             for it in page_items:
                 if it.video_id not in seen_ids:
                     seen_ids.add(it.video_id)
                     items.append(it)
-            if len(items) >= limit:
+            if len(items) >= target_total:
                 break
             for node in _iter_dicts(data):
                 cc = node.get("continuationCommand")
@@ -480,13 +487,21 @@ class InnerTubeAuthClient:
                         queue.append(tok)
             while queue and queue[0] in seen_tokens:
                 queue.pop(0)
-            if not queue or len(seen_tokens) >= 10:
+            if not queue or len(seen_tokens) >= 15:
                 break
             tok = queue.pop(0)
             seen_tokens.add(tok)
             data = self._post("browse", {"continuation": tok})
 
-        return items[:limit]
+        window = items[start_idx - 1:]
+        if limit > 0:
+            has_more = len(window) > limit
+            return window[:limit], has_more
+        return window, False
+
+    def fetch_playlist_videos(self, playlist_id_or_url: str, limit: int = 200) -> list[VideoItem]:
+        items, _more = self.fetch_playlist_videos_paged(playlist_id_or_url, start=1, limit=limit)
+        return items
 
     def fetch_playlists(self) -> list[VideoItem]:
         playlists: dict[str, VideoItem] = {}

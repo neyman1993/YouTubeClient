@@ -65,6 +65,10 @@
   "main.status.found": "Found {count} items.",
   "main.status.loading_subs": "Loading subscriptions feed...",
   "main.status.loading_channel": "Loading channel: {channel}...",
+  "main.status.loading_more": "Loading more items...",
+  "main.status.loaded_more": "Loaded {added} more (total: {total}).",
+  "main.status.all_loaded": "All available items loaded (total: {total}).",
+  "main.load_more": "Load More (+{count})",
   "main.status.error": "Error: {error}",
 
   "ctx.play_video": "Play Video",
@@ -191,7 +195,8 @@
   "settings.lang.tr": "Turkish (Türkçe)",
   "settings.lang.az": "Azerbaijani (Azərbaycan)",
   "settings.speech_announce": "Announce events to screen reader (NVDA / JAWS)",
-  "settings.search_limit": "Search results count:",
+  "settings.search_limit": "Items per page:",
+  "settings.limit_unlimited": "Unlimited (all)",
   "settings.comments_limit": "Max comments to load:",
 
   "settings.dl_folder": "Download folder:",

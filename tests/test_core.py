@@ -183,6 +183,7 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
 
         cfg = ConfigManager(path=tmp_path / "cfg.json")
         assert cfg.get("playback", "audio_only_default") is True
+        assert cfg.get("playback", "show_video_panel") is False
         assert cfg.get("playback", "repeat_mode") == "off"
         assert cfg.get("playback", "shuffle") is False
 
@@ -214,6 +215,16 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         assert len(frame._history) == 1
         frame._go_back()
         assert frame.results[0].video_id == "v1"
+
+        # Test Load More button visibility and incremental append
+        src = {"kind": "search", "query": "test", "search_type": "video"}
+        frame._set_results(v1, announce=False, push_history=False, has_more=True, paging_source=src, next_start=2)
+        assert frame.load_more_btn.IsShown() is True
+        assert frame.load_more_btn.AcceptsFocusFromKeyboard() is True
+        frame._append_results(v2, has_more=False, next_start=3)
+        assert [x.video_id for x in frame.results] == ["v1", "v2"]
+        assert frame.load_more_btn.IsShown() is False
+        assert frame.load_more_btn.AcceptsFocusFromKeyboard() is False
 
         # Test pressing Enter on a new video stops previous active playback & increments _play_seq
         stopped = []

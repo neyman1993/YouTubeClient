@@ -1,24 +1,31 @@
 [lang:ru]
-### Что нового в версии 1.1.4:
-- **Ускорен старт воспроизведения и скачивания в ~5 раз (~2 сек вместо ~12 сек)**:
-  - Потоки сначала запрашиваются быстрым путём без лишнего прогона тяжёлого QuickJS-интерпретатора и cookies; если видео требует вход или JS-решение (`yt-dlp-ejs` / cookies), включается автоматический fallback
-- **Мгновенная остановка предыдущего трека при нажатии Enter на другом**:
-  - Если уже играет видео/аудио и вы нажимаете `Enter` на другом результате, предыдущее воспроизведение сразу останавливается, а при быстром переключении нескольких треков старые фоновые запросы больше не перебивают новый
+### Что нового в версии 1.2.0:
+- **Постраничная загрузка до 500 или «Неограниченно» и кнопка «Загрузить ещё»**:
+  - В «Настройки → Общие и язык» теперь можно выбрать количество элементов за раз от `25` до `500` или `Неограниченно (все)`
+  - Для поиска, видео канала, плейлистов канала, плейлистов и понравившихся видео: если выбран лимит (например `50` или `100`) и есть ещё элементы, под списком появляется кнопка **«Загрузить ещё (+N)»**, которая остаётся доступной, пока не загрузятся все доступные элементы
+- **Очищена вкладка «Обновления» в настройках**: удалены два лишних пустых текстовых редактора — статус показывается обычной надписью и уведомлением
+- **Область видео по умолчанию выключена**: так как по умолчанию включён режим «Только аудио», флажок «Показывать область видео» теперь выключен (а при принудительном запуске видео через `Shift+Enter` или контекстное меню область видео показывается автоматически)
 
 [lang:tr]
-### Sürüm 1.1.4 yenilikleri:
-- **Oynatma ve indirme başlangıcı ~5 kat hızlandırıldı (~12 sn yerine ~2 sn)**:
-  - Akışlar önce QuickJS / çerez gecikmesi olmadan hızlı yoldan çözülür; yaş sınırı veya JS doğrulaması gereken videolarda otomatik olarak tam moda geçer
-- **Başka bir öğede Enter'a basıldığında önceki oynatma anında durdurulur** ve ardışık seçimlerde eski isteklerin yenisinin önüne geçmesi engellendi
+### Sürüm 1.2.0 yenilikleri:
+- **500'e kadar sayfa boyutu veya «Sınırsız» ve «Daha Fazla Yükle» düğmesi**:
+  - «Ayarlar → Genel ve Dil» altında sayfa başına `25`–`500` veya `Sınırsız` seçilebilir
+  - Arama, kanal videoları, oynatma listeleri ve beğenilenlerde daha fazla öğe varsa listenin altında **«Daha Fazla Yükle (+N)»** düğmesi görünür ve tümü yüklenene kadar kalır
+- **Ayarlar → Güncellemeler sekmesi temizlendi**: gereksiz iki salt okunur metin alanı kaldırıldı
+- **Video alanı varsayılan olarak kapalı**: ses kipi varsayılan olduğundan «Video alanını göster» seçeneği de varsayılan olarak kapalıdır (`Shift+Enter` ile video açıldığında yine gösterilir)
 
 [lang:en]
-### What's new in v1.1.4:
-- **~5x faster playback & download startup (~2s vs ~12s)**:
-  - Stream URLs resolve via a fast path first without slow QuickJS bytecode interpretation, with automatic fallback to `cookies.txt` + `yt-dlp-ejs` when a video requires authentication or JS challenges
-- **Immediate stop on new Enter**: pressing Enter on another item stops any currently playing track right away and ignores stale background fetches
+### What's new in v1.2.0:
+- **Pagination up to 500 or Unlimited + "Load More" button**:
+  - In Settings -> General & Language, choose `25` to `500` items per page or `Unlimited (all)`
+  - Search, channel videos, channel playlists, playlists, and liked videos now show a **"Load More (+N)"** button below the results list whenever a finite page size is selected and more items remain
+- **Cleaner Updates tab in Settings**: removed the two unnecessary read-only multiline editors
+- **Video panel off by default**: matches default Audio-Only playback (and still displays automatically when explicitly forcing Video with `Shift+Enter` / context menu)
 
 [lang:az]
-### 1.1.4 versiyasındakı yeniliklər:
-- **Oxutma və yükləmə başlanğıcı ~5 dəfə sürətləndirildi (~12 san əvəzinə ~2 san)**:
-  - Axınlar əvvəlcə QuickJS / cookies gecikməsi olmadan sürətli üsulla açılır; yaş və ya JS doğrulaması tələb edən videolarda avtomatik tam rejim işə düşür
-- **Digər elementdə Enter basıldıqda əvvəlki oxutma dərhal dayandırılır** və sürətli keçidlərdə köhnə sorğuların yenisini əvəzləməsinin qarşısı alındı
+### 1.2.0 versiyasındakı yeniliklər:
+- **500-ə qədər və ya «Limitsiz» yükləmə və «Daha çox yüklə» düyməsi**:
+  - «Sazlamalar → Ümumi və dil» bölməsində `25`–`500` və ya `Limitsiz (hamısı)` seçimi əlavə edildi
+  - Axtarış, kanal videoları, pleylistlər və bəyənilənlərdə sonlu limit seçilibsə və davam varsa siyahının altında **«Daha çox yüklə (+N)»** düyməsi görünür
+- **Yeniləmələr bölməsi sadələşdirildi**: artıq iki oxunan mətn sahəsi silindi
+- **Video sahəsi susmaya görə söndürüldü**: «Yalnız səs» rejimi əsas olduğu üçün video qutucuğu da susmaya görə bağlıdır (`Shift+Enter` ilə video açıldıqda yenə göstərilir)

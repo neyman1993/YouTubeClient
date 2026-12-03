@@ -65,6 +65,10 @@
   "main.status.found": "{count} öğe bulundu.",
   "main.status.loading_subs": "Abonelik akışı yükleniyor...",
   "main.status.loading_channel": "Kanal yükleniyor: {channel}...",
+  "main.status.loading_more": "Sonraki öğeler yükleniyor...",
+  "main.status.loaded_more": "{added} öğe daha eklendi (toplam: {total}).",
+  "main.status.all_loaded": "Mevcut tüm öğeler yüklendi (toplam: {total}).",
+  "main.load_more": "Daha Fazla Yükle (+{count})",
   "main.status.error": "Hata: {error}",
 
   "ctx.play_video": "Video Oynat",
@@ -191,7 +195,8 @@
   "settings.lang.tr": "Türkçe",
   "settings.lang.az": "Azerbaycanca (Azərbaycan)",
   "settings.speech_announce": "Olayları ekran okuyucuya bildir (NVDA / JAWS)",
-  "settings.search_limit": "Arama sonuç sayısı:",
+  "settings.search_limit": "Sayfa başına öğe sayısı:",
+  "settings.limit_unlimited": "Sınırsız (tümü)",
   "settings.comments_limit": "Yüklenecek maksimum yorum sayısı:",
 
   "settings.dl_folder": "İndirme klasörü:",

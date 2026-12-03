@@ -61,6 +61,13 @@ class CollapsibleActionPanel(wx.Panel):
         return bool(self.IsShown() and self.IsEnabled())
 
 
+class CollapsibleButton(wx.Button):
+    """Button excluded from keyboard Tab navigation while hidden."""
+
+    def AcceptsFocusFromKeyboard(self) -> bool:
+        return bool(self.IsShown() and self.IsEnabled())
+
+
 class MainFrame(wx.Frame):
     """Accessible, keyboard-first main window for the portable YouTube client."""
 
@@ -81,8 +88,13 @@ class MainFrame(wx.Frame):
         self._suppress_mark_events: bool = False
         self._current_item: VideoItem | None = None
         self._current_audio_only: bool = True
+        self._forced_video: bool = False
         self._played_ids: set[str] = set()
         self._play_seq: int = 0
+        self._paging_source: dict[str, Any] | None = None
+        self._next_start: int = 1
+        self._has_more: bool = False
+        self._paging_seq: int = 0
 
         self._build_ui()
         self._build_menubar()
@@ -155,6 +167,12 @@ class MainFrame(wx.Frame):
         self.results_list.InsertColumn(3, _("main.col.published"), width=180)
         vbox.Add(self.results_list, 1, wx.ALL | wx.EXPAND, 8)
 
+        # Pagination "Load More" Button (only visible when page limit != Unlimited and more items exist)
+        self.load_more_btn = CollapsibleButton(self.root_panel, label=_("main.load_more", count=50))
+        self.load_more_btn.Disable()
+        self.load_more_btn.Hide()
+        vbox.Add(self.load_more_btn, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 8)
+
         # Hidden Mass Selection Toolbar (shown only when Ctrl+Space marking starts)
         self.selection_panel = CollapsibleActionPanel(self.root_panel)
         sel_sizer = wx.BoxSizer(wx.HORIZONTAL)
@@ -205,6 +223,7 @@ class MainFrame(wx.Frame):
         self.results_list.Bind(wx.EVT_CONTEXT_MENU, self._on_results_context_menu)
         self.results_list.Bind(wx.EVT_LIST_ITEM_CHECKED, self._on_results_item_checked)
         self.results_list.Bind(wx.EVT_LIST_ITEM_UNCHECKED, self._on_results_item_unchecked)
+        self.load_more_btn.Bind(wx.EVT_BUTTON, lambda _e: self._on_load_more())
 
         self.sel_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._mark_select_all(True))
         self.unsel_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._mark_select_all(False))
@@ -240,7 +259,7 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_view, _("menu.view.liked"), self._show_google_liked)
         m_view.AppendSeparator()
         self.toggle_video_menu_item = m_view.AppendCheckItem(wx.ID_ANY, _("menu.view.toggle_video"))
-        self.toggle_video_menu_item.Check(bool(self.config.get("playback", "show_video_panel", default=True)))
+        self.toggle_video_menu_item.Check(bool(self.config.get("playback", "show_video_panel", default=False)))
         self.Bind(wx.EVT_MENU, self._on_toggle_video_panel_menu, self.toggle_video_menu_item)
         mb.Append(m_view, _("menu.view"))
 
@@ -287,9 +306,9 @@ class MainFrame(wx.Frame):
         return item
 
     def _apply_video_panel_visibility(self) -> None:
-        show_panel = bool(self.config.get("playback", "show_video_panel", default=True))
+        show_panel = bool(self.config.get("playback", "show_video_panel", default=False))
         playing_video = hasattr(self, "player") and self.player.has_media() and not self.player.is_audio_only()
-        visible = show_panel and playing_video
+        visible = playing_video and (show_panel or self._forced_video)
         self.video_panel.Show(visible)
         self.root_panel.Layout()
 
@@ -411,27 +430,54 @@ class MainFrame(wx.Frame):
             return self.results[idx]
         return None
 
+    def _get_page_limit(self) -> int:
+        val = self.config.get("search_limit", default=50)
+        return 0 if val in (0, "0") else int(val or 50)
+
+    def _update_load_more_btn(self) -> None:
+        page_size = self._get_page_limit()
+        show = bool(self._has_more and page_size > 0 and self._paging_source is not None)
+        if show:
+            self.load_more_btn.SetLabel(_("main.load_more", count=page_size))
+            self.load_more_btn.Enable()
+            self.load_more_btn.Show(True)
+        else:
+            self.load_more_btn.Disable()
+            self.load_more_btn.Hide()
+        self.root_panel.Layout()
+
     def _set_results(
         self,
         items: list[VideoItem],
         announce: bool = True,
         push_history: bool = True,
         select_idx: int = 0,
+        has_more: bool = False,
+        paging_source: dict[str, Any] | None = None,
+        next_start: int | None = None,
     ) -> None:
         if push_history and self.results:
             prev_sel = max(0, self.results_list.GetFirstSelected())
-            self._history.append((list(self.results), prev_sel))
+            self._history.append(
+                (list(self.results), prev_sel, self._paging_source, self._next_start, self._has_more)
+            )
             if len(self._history) > 25:
                 self._history.pop(0)
 
+        self._paging_seq += 1
         self._exit_mark_mode(announce=False, refocus=False)
-        self.results = items
+        self.results = list(items)
+        self._paging_source = paging_source
+        self._has_more = has_more
+        self._next_start = next_start if next_start is not None else (len(items) + 1)
+
         self.results_list.DeleteAllItems()
         for idx, item in enumerate(items):
             row = self.results_list.InsertItem(idx, item.title)
             self.results_list.SetItem(row, 1, item.channel)
             self.results_list.SetItem(row, 2, item.duration_str)
             self.results_list.SetItem(row, 3, item.published)
+        self._update_load_more_btn()
         msg = _("main.status.found", count=len(items))
         self.SetStatusText(msg)
         if items:
@@ -442,12 +488,52 @@ class MainFrame(wx.Frame):
         if announce:
             speaker.say(msg)
 
+    def _append_results(self, new_items: list[VideoItem], has_more: bool, next_start: int) -> None:
+        existing_keys = {(it.video_id or it.url) for it in self.results}
+        added_items: list[VideoItem] = []
+        for it in new_items:
+            key = it.video_id or it.url
+            if key and key in existing_keys:
+                continue
+            if key:
+                existing_keys.add(key)
+            added_items.append(it)
+
+        base_idx = len(self.results)
+        self.results.extend(added_items)
+        for offset, item in enumerate(added_items):
+            row = self.results_list.InsertItem(base_idx + offset, item.title)
+            self.results_list.SetItem(row, 1, item.channel)
+            self.results_list.SetItem(row, 2, item.duration_str)
+            self.results_list.SetItem(row, 3, item.published)
+
+        self._next_start = next_start
+        self._has_more = bool(has_more and len(new_items) > 0)
+        self._update_load_more_btn()
+
+        if self._has_more:
+            msg = _("main.status.loaded_more", added=len(added_items), total=len(self.results))
+        else:
+            msg = _("main.status.all_loaded", total=len(self.results))
+            if self.results:
+                self.results_list.SetFocus()
+        self.SetStatusText(msg)
+        speaker.say(msg)
+
     def _go_back(self) -> None:
         if not self._history:
             speaker.say(_("msg.no_history"))
             return
-        prev_items, prev_sel = self._history.pop()
-        self._set_results(prev_items, announce=True, push_history=False, select_idx=prev_sel)
+        prev_items, prev_sel, prev_src, prev_next, prev_more = self._history.pop()
+        self._set_results(
+            prev_items,
+            announce=True,
+            push_history=False,
+            select_idx=prev_sel,
+            has_more=prev_more,
+            paging_source=prev_src,
+            next_start=prev_next,
+        )
 
     def _enter_mark_mode(self) -> None:
         if not self._mark_mode:
@@ -626,12 +712,86 @@ class MainFrame(wx.Frame):
     # Search, Feeds & Navigation
     # ------------------------------------------------------------------
 
+    def _fetch_source_page(
+        self,
+        src: dict[str, Any],
+        start: int,
+        limit: int,
+    ) -> tuple[list[VideoItem], bool]:
+        kind = src.get("kind")
+        if kind == "search":
+            return self.yt.search_paged(str(src["query"]), search_type=str(src.get("search_type") or "video"), start=start, limit=limit)
+        if kind == "channel_videos":
+            return self.yt.fetch_channel_videos_paged(str(src["target"]), start=start, limit=limit)
+        if kind == "channel_playlists":
+            return self.yt.fetch_channel_playlists_paged(str(src["target"]), start=start, limit=limit)
+        if kind == "playlist":
+            url = str(src["url"])
+            items: list[VideoItem] = []
+            has_more = False
+            last_err: Exception | None = None
+            try:
+                items, has_more = self.yt.fetch_url_items_paged(url, start=start, limit=limit)
+            except Exception as exc:
+                last_err = exc
+            if not items and self.auth.is_google_signed_in():
+                try:
+                    items, has_more = self.auth.fetch_playlist_videos_paged(url, start=start, limit=limit)
+                except Exception as exc2:
+                    if last_err is None:
+                        last_err = exc2
+            if not items and last_err is not None:
+                raise last_err
+            return items, has_more
+        if kind == "liked":
+            return self.auth.fetch_playlist_videos_paged("LL", start=start, limit=limit)
+        return [], False
+
+    def _on_load_more(self) -> None:
+        if not self._paging_source or not self._has_more:
+            return
+        page_size = self._get_page_limit()
+        if page_size <= 0:
+            return
+        src = dict(self._paging_source)
+        start = self._next_start
+        seq = self._paging_seq
+        self.load_more_btn.Disable()
+        self._announce_status(_("main.status.loading_more"))
+
+        def _worker() -> None:
+            try:
+                new_items, has_more = self._fetch_source_page(src, start=start, limit=page_size)
+                wx.CallAfter(self._on_load_more_done, seq, new_items, has_more, start + len(new_items), None)
+            except Exception as exc:
+                wx.CallAfter(self._on_load_more_done, seq, [], False, start, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_load_more_done(
+        self,
+        seq: int,
+        new_items: list[VideoItem],
+        has_more: bool,
+        next_start: int,
+        err: str | None,
+    ) -> None:
+        if not self or seq != self._paging_seq:
+            return
+        if err:
+            self._update_load_more_btn()
+            self._report_error(err)
+            return
+        self._append_results(new_items, has_more=has_more, next_start=next_start)
+
     def _start_search(self) -> None:
         query = self.search_ctrl.GetValue().strip()
         if not query:
             return
         idx = self.search_type_choice.GetSelection()
         search_type = SEARCH_TYPE_CHOICES[idx][0] if 0 <= idx < len(SEARCH_TYPE_CHOICES) else "video"
+        limit = self._get_page_limit()
+        src = {"kind": "search", "query": query, "search_type": search_type}
 
         msg = _("main.status.searching", query=query)
         self.SetStatusText(msg)
@@ -639,8 +799,8 @@ class MainFrame(wx.Frame):
 
         def _worker() -> None:
             try:
-                items = self.yt.search(query, search_type=search_type)
-                wx.CallAfter(self._set_results, items, True)
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
 
@@ -712,11 +872,13 @@ class MainFrame(wx.Frame):
             self._prompt_google_signin()
             return
         self.SetStatusText(_("main.status.loading_subs"))
+        limit = self._get_page_limit()
+        src = {"kind": "liked"}
 
         def _worker() -> None:
             try:
-                items = self.auth.fetch_google_liked_videos()
-                wx.CallAfter(self._set_results, items, True)
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
 
@@ -733,11 +895,13 @@ class MainFrame(wx.Frame):
         msg = _("main.status.loading_channel", channel=item.channel or target)
         self.SetStatusText(msg)
         speaker.say(msg)
+        limit = self._get_page_limit()
+        src = {"kind": "channel_videos", "target": target}
 
         def _worker() -> None:
             try:
-                items = self.yt.fetch_channel_videos(target)
-                wx.CallAfter(self._set_results, items, True)
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
 
@@ -754,11 +918,13 @@ class MainFrame(wx.Frame):
         msg = _("main.status.loading_channel", channel=item.channel or target)
         self.SetStatusText(msg)
         speaker.say(msg)
+        limit = self._get_page_limit()
+        src = {"kind": "channel_playlists", "target": target}
 
         def _worker() -> None:
             try:
-                items = self.yt.fetch_channel_playlists(target)
-                wx.CallAfter(self._set_results, items, True)
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
 
@@ -824,6 +990,7 @@ class MainFrame(wx.Frame):
 
         self._current_item = item
         self._current_audio_only = use_audio_only
+        self._forced_video = (audio_only is False)
 
         load_msg = _("main.player.loading", title=item.title)
         self.now_playing_lbl.SetLabel(load_msg)
@@ -869,22 +1036,11 @@ class MainFrame(wx.Frame):
         self._report_error(err)
 
     def _load_playlist_worker(self, url: str) -> None:
+        limit = self._get_page_limit()
+        src = {"kind": "playlist", "url": url}
         try:
-            items: list[VideoItem] = []
-            last_err: Exception | None = None
-            try:
-                items = self.yt.fetch_url_items(url, limit=200)
-            except Exception as exc:
-                last_err = exc
-            if not items and self.auth.is_google_signed_in():
-                try:
-                    items = self.auth.fetch_playlist_videos(url, limit=200)
-                except Exception as exc2:
-                    if last_err is None:
-                        last_err = exc2
-            if not items and last_err is not None:
-                raise last_err
-            wx.CallAfter(self._set_results, items, True)
+            items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+            wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
         except Exception as exc:
             wx.CallAfter(self._report_error, str(exc))
 
@@ -917,6 +1073,7 @@ class MainFrame(wx.Frame):
 
     def _action_stop(self) -> None:
         self._current_item = None
+        self._forced_video = False
         self.player.stop()
         self._apply_video_panel_visibility()
         self.now_playing_lbl.SetLabel(_("main.player.idle"))
@@ -1239,6 +1396,7 @@ class MainFrame(wx.Frame):
                 self.hotkeys.load_from_config(self.config.get("hotkeys", default={}))
                 self.player.apply_settings()
                 self._apply_video_panel_visibility()
+                self._update_load_more_btn()
                 if dlg.language_changed:
                     i18n.set_language(str(self.config.get("language", default="system")))
                     self._build_menubar()

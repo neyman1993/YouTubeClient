@@ -480,11 +480,20 @@ class AuthAndSubscriptionsService:
             )
         return out
 
-    def fetch_playlist_videos(self, playlist_id_or_url: str, limit: int = 200) -> list[VideoItem]:
+    def fetch_playlist_videos_paged(
+        self,
+        playlist_id_or_url: str,
+        start: int = 1,
+        limit: int = 50,
+    ) -> tuple[list[VideoItem], bool]:
         it = self._get_innertube()
         if it and it.is_valid():
-            return it.fetch_playlist_videos(playlist_id_or_url, limit=limit)
-        return []
+            return it.fetch_playlist_videos_paged(playlist_id_or_url, start=start, limit=limit)
+        return [], False
+
+    def fetch_playlist_videos(self, playlist_id_or_url: str, limit: int = 200) -> list[VideoItem]:
+        items, _more = self.fetch_playlist_videos_paged(playlist_id_or_url, start=1, limit=limit)
+        return items
 
     def rate_video(self, video_id: str, rating: str) -> None:
         """Rate video: 'like', 'dislike', or 'none'."""

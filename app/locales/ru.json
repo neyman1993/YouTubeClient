@@ -65,6 +65,10 @@
   "main.status.found": "Найдено элементов: {count}.",
   "main.status.loading_subs": "Загрузка ленты подписок...",
   "main.status.loading_channel": "Загрузка канала: {channel}...",
+  "main.status.loading_more": "Загрузка следующих элементов...",
+  "main.status.loaded_more": "Добавлено ещё {added} (всего в списке: {total}).",
+  "main.status.all_loaded": "Загружены все доступные элементы (всего: {total}).",
+  "main.load_more": "Загрузить ещё (+{count})",
   "main.status.error": "Ошибка: {error}",
 
   "ctx.play_video": "Воспроизвести видео",
@@ -191,7 +195,8 @@
   "settings.lang.tr": "Турецкий (Türkçe)",
   "settings.lang.az": "Азербайджанский (Azərbaycan)",
   "settings.speech_announce": "Озвучивать события через скринридер (NVDA / JAWS)",
-  "settings.search_limit": "Количество результатов поиска:",
+  "settings.search_limit": "Количество элементов на страницу:",
+  "settings.limit_unlimited": "Неограниченно (все)",
   "settings.comments_limit": "Максимум комментариев за раз:",
 
   "settings.dl_folder": "Папка для скачивания:",

@@ -55,6 +55,15 @@ UPDATE_CHANNELS = [
     ("stable", "settings.upd_channel_stable"),
     ("beta", "settings.upd_channel_beta"),
 ]
+SEARCH_LIMIT_CHOICES = [
+    (25, "25"),
+    (50, "50"),
+    (100, "100"),
+    (200, "200"),
+    (300, "300"),
+    (500, "500"),
+    (0, "settings.limit_unlimited"),
+]
 
 
 class SettingsDialog(wx.Dialog):
@@ -118,13 +127,15 @@ class SettingsDialog(wx.Dialog):
         grid.Add(self.lang_choice, 0, wx.EXPAND)
 
         grid.Add(wx.StaticText(page, label=_("settings.search_limit")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.search_limit_spin = wx.SpinCtrl(
-            page,
-            min=5,
-            max=100,
-            initial=int(self.config.get("search_limit", default=25) or 25),
-        )
-        grid.Add(self.search_limit_spin, 0)
+        limit_labels = [_(lbl) if lbl.startswith("settings.") else lbl for _val, lbl in SEARCH_LIMIT_CHOICES]
+        self.search_limit_choice = wx.Choice(page, choices=limit_labels)
+        cur_limit = self.config.get("search_limit", default=50)
+        cur_limit_int = 0 if cur_limit in (0, "0", None) else int(cur_limit)
+        limit_idx = next((i for i, (v, _l) in enumerate(SEARCH_LIMIT_CHOICES) if v == cur_limit_int), -1)
+        if limit_idx < 0:
+            limit_idx = next((i for i, (v, _l) in enumerate(SEARCH_LIMIT_CHOICES) if v > 0 and v >= cur_limit_int), 1)
+        self.search_limit_choice.SetSelection(limit_idx)
+        grid.Add(self.search_limit_choice, 0, wx.EXPAND)
 
         grid.Add(wx.StaticText(page, label=_("settings.comments_limit")), 0, wx.ALIGN_CENTER_VERTICAL)
         self.comments_limit_spin = wx.SpinCtrl(
@@ -210,11 +221,11 @@ class SettingsDialog(wx.Dialog):
         vbox = wx.BoxSizer(wx.VERTICAL)
 
         self.pb_audio_only_cb = wx.CheckBox(page, label=_("settings.pb_audio_only"))
-        self.pb_audio_only_cb.SetValue(bool(self.config.get("playback", "audio_only_default", default=False)))
+        self.pb_audio_only_cb.SetValue(bool(self.config.get("playback", "audio_only_default", default=True)))
         vbox.Add(self.pb_audio_only_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 12)
 
         self.pb_show_video_cb = wx.CheckBox(page, label=_("settings.pb_show_video"))
-        self.pb_show_video_cb.SetValue(bool(self.config.get("playback", "show_video_panel", default=True)))
+        self.pb_show_video_cb.SetValue(bool(self.config.get("playback", "show_video_panel", default=False)))
         vbox.Add(self.pb_show_video_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 8)
 
         grid = wx.FlexGridSizer(cols=2, vgap=8, hgap=12)
@@ -312,8 +323,8 @@ class SettingsDialog(wx.Dialog):
         app_btn_row.Add(self.app_open_btn, 0)
         app_sizer.Add(app_btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
-        self.app_upd_status_txt = wx.TextCtrl(page, value="", style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 72))
-        app_sizer.Add(self.app_upd_status_txt, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 6)
+        self.app_upd_status_lbl = wx.StaticText(page, label="")
+        app_sizer.Add(self.app_upd_status_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 6)
         vbox.Add(app_sizer, 0, wx.ALL | wx.EXPAND, 10)
 
         # Box 2: yt-dlp Updates
@@ -351,9 +362,10 @@ class SettingsDialog(wx.Dialog):
         btn_row.Add(self.upd_install_btn, 0)
         yt_sizer.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
-        self.upd_status_txt = wx.TextCtrl(page, value="", style=wx.TE_MULTILINE | wx.TE_READONLY, size=(-1, 72))
-        yt_sizer.Add(self.upd_status_txt, 1, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 6)
-        vbox.Add(yt_sizer, 1, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+        self.upd_status_lbl = wx.StaticText(page, label="")
+        yt_sizer.Add(self.upd_status_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 6)
+        vbox.Add(yt_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+        self._updates_page = page
 
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.updates"))
@@ -366,7 +378,8 @@ class SettingsDialog(wx.Dialog):
     def _on_check_app_updates(self, _event: wx.CommandEvent) -> None:
         self.app_check_btn.Enable(False)
         self.app_open_btn.Enable(False)
-        self.app_upd_status_txt.SetValue(_("settings.upd_checking"))
+        self.app_upd_status_lbl.SetLabel(_("settings.upd_checking"))
+        self._updates_page.Layout()
         speaker.say(_("settings.upd_checking"))
 
         def _worker() -> None:
@@ -384,8 +397,10 @@ class SettingsDialog(wx.Dialog):
         self.app_check_btn.Enable(True)
         if err or res is None:
             msg = _("settings.upd_failed", error=err or "Unknown")
-            self.app_upd_status_txt.SetValue(msg)
+            self.app_upd_status_lbl.SetLabel(msg)
+            self._updates_page.Layout()
             speaker.say(msg)
+            wx.MessageBox(msg, _("settings.app_upd_box"), wx.OK | wx.ICON_ERROR, self)
             return
 
         self._last_app_update = res
@@ -395,12 +410,14 @@ class SettingsDialog(wx.Dialog):
         else:
             header = _("settings.upd_up_to_date", version=res.current_version)
             self.app_open_btn.Enable(bool(res.release_url))
-        text = f"{header}\r\n{res.notes}" if res.notes else header
-        self.app_upd_status_txt.SetValue(text.replace("\n", "\r\n"))
+        self.app_upd_status_lbl.SetLabel(header)
+        self._updates_page.Layout()
         speaker.say(header)
         if res.update_available:
             with AppUpdateDialog(self, res) as dlg:
                 dlg.ShowModal()
+        else:
+            wx.MessageBox(header, _("settings.app_upd_box"), wx.OK | wx.ICON_INFORMATION, self)
 
     def _on_open_app_release(self, _event: wx.CommandEvent) -> None:
         if not self._last_app_update:
@@ -419,7 +436,8 @@ class SettingsDialog(wx.Dialog):
         ch = self._selected_channel()
         self.upd_check_btn.Enable(False)
         self.upd_install_btn.Enable(False)
-        self.upd_status_txt.SetValue(_("settings.upd_checking"))
+        self.upd_status_lbl.SetLabel(_("settings.upd_checking"))
+        self._updates_page.Layout()
         speaker.say(_("settings.upd_checking"))
 
         def _worker() -> None:
@@ -437,8 +455,10 @@ class SettingsDialog(wx.Dialog):
         self.upd_check_btn.Enable(True)
         if err or res is None:
             msg = _("settings.upd_failed", error=err or "Unknown")
-            self.upd_status_txt.SetValue(msg)
+            self.upd_status_lbl.SetLabel(msg)
+            self._updates_page.Layout()
             speaker.say(msg)
+            wx.MessageBox(msg, _("settings.yt_upd_box"), wx.OK | wx.ICON_ERROR, self)
             return
 
         self._last_update_check = res
@@ -448,7 +468,8 @@ class SettingsDialog(wx.Dialog):
             else:
                 msg = _("settings.upd_up_to_date", version=res.current_version)
             self.upd_install_btn.Enable(True)
-            self.upd_status_txt.SetValue(msg)
+            self.upd_status_lbl.SetLabel(msg)
+            self._updates_page.Layout()
             speaker.say(msg)
             if res.update_available:
                 confirm = wx.MessageBox(
@@ -462,8 +483,10 @@ class SettingsDialog(wx.Dialog):
         else:
             msg = _("settings.upd_up_to_date", version=res.current_version)
             self.upd_install_btn.Enable(False)
-            self.upd_status_txt.SetValue(msg)
+            self.upd_status_lbl.SetLabel(msg)
+            self._updates_page.Layout()
             speaker.say(msg)
+            wx.MessageBox(msg, _("settings.yt_upd_box"), wx.OK | wx.ICON_INFORMATION, self)
 
     def _on_install_update(self, _event: wx.CommandEvent) -> None:
         if not self._last_update_check:
@@ -472,7 +495,8 @@ class SettingsDialog(wx.Dialog):
         self.upd_check_btn.Enable(False)
         self.upd_install_btn.Enable(False)
         msg = _("settings.upd_downloading", version=res.latest_version)
-        self.upd_status_txt.SetValue(msg)
+        self.upd_status_lbl.SetLabel(msg)
+        self._updates_page.Layout()
         speaker.say(msg)
 
         def _worker() -> None:
@@ -490,11 +514,13 @@ class SettingsDialog(wx.Dialog):
         self.upd_check_btn.Enable(True)
         if err:
             msg = _("settings.upd_failed", error=err)
-            self.upd_status_txt.SetValue(msg)
+            self.upd_status_lbl.SetLabel(msg)
+            self._updates_page.Layout()
             speaker.say(msg)
         else:
             msg = _("settings.upd_installed", version=version)
-            self.upd_status_txt.SetValue(msg)
+            self.upd_status_lbl.SetLabel(msg)
+            self._updates_page.Layout()
             speaker.say(msg)
             wx.MessageBox(msg, _("settings.tab.updates"), wx.OK | wx.ICON_INFORMATION, self)
 
@@ -612,7 +638,7 @@ class SettingsDialog(wx.Dialog):
 
         self.config.data["language"] = new_lang
         self.config.data["speech_announcements"] = self.speech_cb.GetValue()
-        self.config.data["search_limit"] = self.search_limit_spin.GetValue()
+        self.config.data["search_limit"] = SEARCH_LIMIT_CHOICES[self.search_limit_choice.GetSelection()][0]
         self.config.data["comments_limit"] = self.comments_limit_spin.GetValue()
 
         dl = self.config.data.setdefault("download", {})

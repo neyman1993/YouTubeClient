@@ -1,2 +1,2 @@
-APP_VERSION = "1.1.4"
+APP_VERSION = "1.2.0"
 GITHUB_REPO = "neyman1993/YouTubeClient"
