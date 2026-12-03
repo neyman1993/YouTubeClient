@@ -15,7 +15,7 @@ def get_app_dir() -> Path:
 APP_DIR = get_app_dir()
 BIN_DIR = APP_DIR / "bin"
 DATA_DIR = APP_DIR / "data"
-YTDLP_EXT_DIR = APP_DIR / "ytdlp_ext"
+YTDLP_EXT_DIR = BIN_DIR / "ytdlp_ext"
 LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 DOCS_DIR = APP_DIR / "docs" if (APP_DIR / "docs").is_dir() else (Path(__file__).resolve().parent / "docs")
 DEFAULT_DOWNLOADS_DIR = APP_DIR / "downloads"
@@ -60,6 +60,28 @@ def ensure_portable_dirs() -> None:
 def setup_portable_environment() -> None:
     """Configure PATH, DLL directories, and external yt-dlp override before imports."""
     ensure_portable_dirs()
+
+    # Migrate legacy APP_DIR/ytdlp_ext into BIN_DIR/ytdlp_ext cleanly
+    legacy_ext = APP_DIR / "ytdlp_ext"
+    if legacy_ext.is_dir() and legacy_ext.resolve() != YTDLP_EXT_DIR.resolve():
+        import shutil
+
+        for child in list(legacy_ext.iterdir()):
+            dst = YTDLP_EXT_DIR / child.name
+            try:
+                if dst.exists():
+                    if child.is_dir():
+                        shutil.rmtree(child, ignore_errors=True)
+                    else:
+                        child.unlink(missing_ok=True)
+                else:
+                    shutil.move(str(child), str(dst))
+            except OSError:
+                pass
+        try:
+            legacy_ext.rmdir()
+        except OSError:
+            pass
 
     # Finalize any staged binary replacements (e.g. libmpv-2.dll.new downloaded during previous run)
     if BIN_DIR.is_dir():

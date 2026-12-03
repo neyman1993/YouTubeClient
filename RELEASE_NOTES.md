@@ -1,15 +1,15 @@
 [lang:ru]
-### Что нового в версии 1.5.1:
-- **Чёткое разделение обновлений `yt-dlp` и прочих движков в Настройках**: на вкладке «Обновления» теперь три отдельные секции — **Обновление программы**, **Обновление движка `yt-dlp`** (канал, автообновление, проверка и установка именно `yt-dlp`) и **Прочие вспомогательные движки** (`yt-dlp-ejs`, `QuickJS`, `FFmpeg`, `libmpv` со своими версиями, флажком автообновления и кнопкой проверки/установки)
+### Что нового в версии 1.5.2:
+- **Более чистая структура портативной папки**: папка внешних обновлений движков `ytdlp_ext` перенесена внутрь `bin/ytdlp_ext` с автоматической миграцией содержимого из старой папки при запуске
 
 [lang:tr]
-### Sürüm 1.5.1 yenilikleri:
-- **Ayarlar'da `yt-dlp` ve diğer yardımcı motor güncellemeleri tamamen ayrıldı**: Güncellemeler sekmesinde artık üç net bölüm var — **Uygulama Güncellemeleri**, **`yt-dlp` Motoru Güncellemeleri** (yalnızca `yt-dlp` kanalı, otomatik güncelleme ve denetim düğmeleri) ve **Diğer Yardımcı Motorlar** (`yt-dlp-ejs`, `QuickJS`, `FFmpeg`, `libmpv` için ayrı sürüm bilgisi, otomatik güncelleme onay kutusu ve denetim düğmesi)
+### Sürüm 1.5.2 yenilikleri:
+- **Daha temiz taşınabilir klasör yapısı**: harici motor güncellemeleri klasörü `ytdlp_ext` artık `bin/ytdlp_ext` içine taşındı ve eski konumdaki dosyalar açılışta otomatik aktarılır
 
 [lang:en]
-### What's new in v1.5.1:
-- **Clear separation between `yt-dlp` and other companion engines in Settings -> Updates**: split into three dedicated sections — **Application Updates**, **`yt-dlp` Engine Updates** (channel, startup check/auto-update, and buttons specifically for `yt-dlp`), and **Other Companion Engines** (`yt-dlp-ejs`, `QuickJS`, `FFmpeg`, `libmpv` with their own version summary, auto-update toggle, and check/update button)
+### What's new in v1.5.2:
+- **Cleaner portable directory layout**: moved the external engine updates folder `ytdlp_ext` inside `bin/ytdlp_ext`, with automatic migration from the legacy root folder on startup
 
 [lang:az]
-### 1.5.1 versiyasındakı yeniliklər:
-- **Sazlamalar → Yeniləmələr bölməsində `yt-dlp` və digər köməkçi mühərriklər ayrıldı**: indi üç aydın bölmə var — **Proqram yeniləmələri**, **`yt-dlp` mühərriki** (yalnız `yt-dlp` kanalı, avtomatik yeniləmə və yoxlama düymələri) və **Digər köməkçi mühərriklər** (`yt-dlp-ejs`, `QuickJS`, `FFmpeg`, `libmpv` üçün ayrıca versiya sətri, avtomatik yeniləmə qutusu və yoxlama düyməsi)
+### 1.5.2 versiyasındakı yeniliklər:
+- **Daha səliqəli portativ qovluq quruluşu**: xarici mühərrik yeniləmələri qovluğu `ytdlp_ext` artıq `bin/ytdlp_ext` daxilinə köçürüldü və köhnə qovluqdakı fayllar açılışda avtomatik daşınır

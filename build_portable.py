@@ -104,7 +104,7 @@ def main() -> None:
         shutil.copytree(src_dir, dst_dir)
 
     # Create empty portable runtime folders
-    for sub in ("data", "downloads", "ytdlp_ext"):
+    for sub in ("data", "downloads", "bin/ytdlp_ext"):
         (DIST_APP / sub).mkdir(parents=True, exist_ok=True)
 
     print("Portable build ready at:", DIST_APP)

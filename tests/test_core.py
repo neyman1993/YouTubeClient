@@ -167,6 +167,9 @@ def test_yt_service_options(tmp_path: Path) -> None:
 
 def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr("app.auth_service.SUBSCRIPTIONS_FILE", tmp_path / "subs.json")
+    from app.paths import BIN_DIR, YTDLP_EXT_DIR
+    assert YTDLP_EXT_DIR == BIN_DIR / "ytdlp_ext"
+
     app = wx.App(False)
     try:
         from app.app_updater import AppUpdateResult
@@ -477,6 +480,9 @@ def test_v130_features(tmp_path: Path, monkeypatch) -> None:
 
     # 2. Persistent clipboard copy
     assert copy_text_to_clipboard("https://youtu.be/dQw4w9WgXcQ") is True
+    from app.paths import BIN_DIR, YTDLP_EXT_DIR
+    assert YTDLP_EXT_DIR == BIN_DIR / "ytdlp_ext"
+
     app = wx.App(False)
     try:
         clip_text = ""
@@ -574,6 +580,9 @@ def test_v140_comments_paging_and_engine_updater(tmp_path: Path, monkeypatch) ->
         return [CommentItem("Bob", "Second page", "5", "2 days ago")], None
 
     monkeypatch.setattr(yt, "get_video_comments_paged", _fake_paged)
+    from app.paths import BIN_DIR, YTDLP_EXT_DIR
+    assert YTDLP_EXT_DIR == BIN_DIR / "ytdlp_ext"
+
     app = wx.App(False)
     try:
         dlg = CommentsDialog(None, yt, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Test")
@@ -634,6 +643,9 @@ def test_v150_features(tmp_path: Path, monkeypatch) -> None:
         assert p.change_volume(50) == 120
     finally:
         p.shutdown()
+
+    from app.paths import BIN_DIR, YTDLP_EXT_DIR
+    assert YTDLP_EXT_DIR == BIN_DIR / "ytdlp_ext"
 
     app = wx.App(False)
     try:
