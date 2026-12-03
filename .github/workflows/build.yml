@@ -44,8 +44,13 @@ jobs:
           $dll = Get-ChildItem -Path _tmp -Recurse -Filter 'libmpv-2.dll' | Select-Object -First 1
           Copy-Item $dll.FullName bin\libmpv-2.dll -Force
 
-          # FFmpeg
-          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile _tmp\ffmpeg.zip
+          # FFmpeg (try gyan.dev with fallback to GitHub BtbN/FFmpeg-Builds mirror)
+          try {
+            Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile _tmp\ffmpeg.zip
+          } catch {
+            Write-Host "gyan.dev failed ($($_)), falling back to GitHub BtbN/FFmpeg-Builds..."
+            Invoke-WebRequest -Uri 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip' -OutFile _tmp\ffmpeg.zip
+          }
           Expand-Archive _tmp\ffmpeg.zip -DestinationPath _tmp\ff
           $ffexe = Get-ChildItem -Path _tmp\ff -Recurse -Filter 'ffmpeg.exe' | Select-Object -First 1
           $fpexe = Get-ChildItem -Path _tmp\ff -Recurse -Filter 'ffprobe.exe' | Select-Object -First 1
