@@ -27,7 +27,8 @@ class MpvPlayer:
         self._muted = False
 
         hwdec = str(self.config.get("playback", "hwdec", default="auto") or "auto")
-        volume = int(self.config.get("playback", "volume", default=80) or 80)
+        max_vol = self._max_volume()
+        volume = max(0, min(max_vol, int(self.config.get("playback", "volume", default=80) or 80)))
         speed = float(self.config.get("playback", "speed", default=1.0) or 1.0)
 
         mpv_kwargs: dict = {
@@ -38,6 +39,7 @@ class MpvPlayer:
             "keep_open": "no",
             "hwdec": hwdec,
             "volume": volume,
+            "volume-max": max_vol,
             "speed": speed,
             "force_window": "no",
         }
@@ -161,17 +163,21 @@ class MpvPlayer:
             except Exception:
                 pass
 
+    def _max_volume(self) -> int:
+        return 120 if bool(self.config.get("playback", "volume_boost", default=False)) else 100
+
     def change_volume(self, delta: int) -> int:
         with self._lock:
+            max_vol = self._max_volume()
             cur = int(float(self._mpv.volume or 80))
-            nxt = max(0, min(150, cur + delta))
+            nxt = max(0, min(max_vol, cur + delta))
             self._mpv.volume = nxt
             self.config.set("playback", "volume", nxt)
             return nxt
 
     def set_volume(self, vol: int) -> int:
         with self._lock:
-            nxt = max(0, min(150, int(vol)))
+            nxt = max(0, min(self._max_volume(), int(vol)))
             self._mpv.volume = nxt
             return nxt
 
@@ -250,6 +256,14 @@ class MpvPlayer:
         with self._lock:
             try:
                 self._mpv["hwdec"] = str(self.config.get("playback", "hwdec", default="auto") or "auto")
+            except Exception:
+                pass
+            try:
+                max_vol = self._max_volume()
+                self._mpv["volume-max"] = max_vol
+                cfg_vol = int(self.config.get("playback", "volume", default=80) or 80)
+                clamped = max(0, min(max_vol, cfg_vol))
+                self._mpv.volume = clamped
             except Exception:
                 pass
             try:

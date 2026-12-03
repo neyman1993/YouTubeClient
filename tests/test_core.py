@@ -587,3 +587,64 @@ def test_v140_comments_paging_and_engine_updater(tmp_path: Path, monkeypatch) ->
         app.Destroy()
 
 
+def test_v150_features(tmp_path: Path, monkeypatch) -> None:
+    from app.error_logger import TechnicalErrorLogger
+    from app.ui.settings_dialog import SettingsDialog
+    from app.youtube_service import format_numbered_prefix
+
+    # 1. Technical error logger disabled vs enabled
+    log_path = tmp_path / "error.log"
+    monkeypatch.setattr("app.error_logger.ERROR_LOG_FILE", log_path)
+    logger = TechnicalErrorLogger()
+    cfg = ConfigManager(path=tmp_path / "cfg_v150.json")
+    logger.apply_config(cfg)
+    assert logger.enabled is False
+    logger.log_error("Ignored", RuntimeError("should not write"))
+    assert not log_path.exists()
+
+    cfg.set("logging", "error_log_enabled", True)
+    logger.apply_config(cfg)
+    assert logger.enabled is True
+    logger.log_error("Playback", RuntimeError("network timeout"))
+    assert log_path.is_file()
+    content = log_path.read_text(encoding="utf-8")
+    assert "network timeout" in content and "RuntimeError" in content
+
+    # 2. Playlist download numbering variants
+    assert format_numbered_prefix("none", 1, 10) == ""
+    assert format_numbered_prefix("dot", 1, 10) == "01. "
+    assert format_numbered_prefix("dash", 3, 100) == "003 - "
+    assert format_numbered_prefix("bracket", 5, 12) == "[05] "
+
+    # 3. Live stream item metadata detection
+    yt = YouTubeService(cfg)
+    live_it = yt._entry_to_item({"id": "liv1", "title": "24/7 Live Stream", "live_status": "is_live"})
+    assert live_it is not None
+    assert live_it.duration_str == "LIVE"
+    assert live_it.item_type == "video"
+
+    # 4. Volume max 100% default + 120% safe boost
+    p = MpvPlayer(cfg)
+    try:
+        assert p.set_volume(150) == 100
+        assert p.change_volume(50) == 100
+        cfg.set("playback", "volume_boost", True)
+        p.apply_settings()
+        assert p.set_volume(150) == 120
+        assert p.change_volume(50) == 120
+    finally:
+        p.shutdown()
+
+    app = wx.App(False)
+    try:
+        dlg = SettingsDialog(None, cfg)
+        assert dlg.pl_numbering_choice.GetCount() == 4
+        assert dlg.pb_vol_boost_cb.GetValue() is True
+        assert dlg.pb_vol_spin.GetMax() == 120
+        assert dlg.error_log_cb.GetValue() is True
+        dlg.Destroy()
+    finally:
+        app.Destroy()
+
+
+

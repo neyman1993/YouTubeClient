@@ -14,10 +14,11 @@ import wx
 from app.accessibility import copy_text_to_clipboard, speaker
 from app.app_updater import AppUpdateResult
 from app.config import ConfigManager
+from app.error_logger import error_logger
 from app.i18n import _, i18n
 from app.paths import resolve_download_folder
 from app.theme import apply_theme
-from app.youtube_service import CommentItem, VideoDetails, VideoItem, YouTubeService
+from app.youtube_service import CommentItem, VideoDetails, VideoItem, YouTubeService, format_numbered_prefix
 
 
 _TIME_UNIT_MAP = {
@@ -385,6 +386,7 @@ class DownloadTask:
     item_total: int = 0
     subfolder: str = ""
     allow_playlist: bool = False
+    filename_prefix: str = ""
     output_path: str = ""
     error: str = ""
     cancel_event: threading.Event = field(default_factory=threading.Event)
@@ -441,6 +443,7 @@ class DownloadManager:
                     cancel_event=task.cancel_event,
                     allow_playlist=task.allow_playlist,
                     subfolder=task.subfolder,
+                    filename_prefix=task.filename_prefix,
                 )
                 task.status = "done"
                 task.progress = 100.0
@@ -453,6 +456,7 @@ class DownloadManager:
             except Exception as exc:
                 task.status = "error"
                 task.error = str(exc)
+                error_logger.log_error(f"Download failed ({task.title})", exc)
                 if self.on_update:
                     self.on_update(task, "error")
             finally:
@@ -465,6 +469,7 @@ class DownloadManager:
         mode: str,
         allow_playlist: bool = False,
         subfolder: str = "",
+        filename_prefix: str = "",
     ) -> DownloadTask:
         task = DownloadTask(
             task_id=uuid.uuid4().hex[:8],
@@ -474,6 +479,7 @@ class DownloadManager:
             status="queued",
             allow_playlist=allow_playlist,
             subfolder=subfolder,
+            filename_prefix=filename_prefix,
         )
         with self._lock:
             self.tasks.insert(0, task)
@@ -499,11 +505,26 @@ class DownloadManager:
                     items = self.yt.fetch_url_items(collection_url, limit=200)
                 if not items:
                     raise RuntimeError("No videos found.")
-                for it in items:
-                    if it.item_type == "video":
-                        self.start_download(it.title, it.url, mode, allow_playlist=False, subfolder=collection_title)
-                speaker.say(_("batch.queued_count", count=len(items)), category="downloads")
+                videos = [it for it in items if it.item_type == "video"]
+                num_mode = (
+                    str(self.yt.config.get("download", "playlist_numbering", default="none") or "none")
+                    if not is_channel
+                    else "none"
+                )
+                total = len(videos)
+                for idx, it in enumerate(videos, 1):
+                    prefix = format_numbered_prefix(num_mode, idx, total)
+                    self.start_download(
+                        it.title,
+                        it.url,
+                        mode,
+                        allow_playlist=False,
+                        subfolder=collection_title,
+                        filename_prefix=prefix,
+                    )
+                speaker.say(_("batch.queued_count", count=total), category="downloads")
             except Exception as exc:
+                error_logger.log_error(f"Collection download expansion failed ({collection_title})", exc)
                 if on_error:
                     on_error(str(exc))
 
@@ -784,6 +805,13 @@ class BatchSelectDownloadDialog(wx.Dialog):
         if not checked_indices:
             wx.MessageBox(_("batch.none_selected"), self.GetTitle(), wx.OK | wx.ICON_INFORMATION, self)
             return
+        is_pl_source = bool(self.subfolder and ("list=" in (self.fetch_url or "") or not self.is_channel_playlists))
+        num_mode = (
+            str(self.yt.config.get("download", "playlist_numbering", default="none") or "none")
+            if is_pl_source
+            else "none"
+        )
+        total = len(self.items)
         queued_total = 0
         for idx in checked_indices:
             item = self.items[idx]
@@ -794,7 +822,15 @@ class BatchSelectDownloadDialog(wx.Dialog):
                 self.manager.start_collection_download(item.title, item.channel_url or item.url, mode, is_channel=True)
                 queued_total += 1
             else:
-                self.manager.start_download(item.title, item.url, mode, allow_playlist=False, subfolder=self.subfolder)
+                prefix = format_numbered_prefix(num_mode, idx + 1, total)
+                self.manager.start_download(
+                    item.title,
+                    item.url,
+                    mode,
+                    allow_playlist=False,
+                    subfolder=self.subfolder,
+                    filename_prefix=prefix,
+                )
                 queued_total += 1
         speaker.say(_("batch.queued_count", count=queued_total), category="downloads")
         self.EndModal(wx.ID_OK)

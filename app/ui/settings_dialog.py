@@ -12,9 +12,10 @@ from app.accessibility import SPEECH_CATEGORIES, speaker
 from app.app_updater import AppUpdateResult, check_app_updates
 from app.config import DEFAULT_HOTKEYS, ConfigManager
 from app.engine_updater import EngineComponentUpdate, check_all_engine_updates, install_engine_update
+from app.error_logger import ERROR_LOG_FILE
 from app.hotkeys import ACTION_ORDER, format_shortcut_display
 from app.i18n import _
-from app.paths import resolve_download_folder
+from app.paths import DATA_DIR, resolve_download_folder
 from app.theme import apply_theme, set_active_theme_mode
 from app.ui.details_dialogs import AppUpdateDialog
 from app.ui.hotkey_dialog import HotkeyCaptureDialog
@@ -47,6 +48,12 @@ AUDIO_FORMATS = ["mp3", "m4a", "opus"]
 MP3_BITRATES = ["64", "96", "128", "192", "256", "320"]
 VIDEO_FORMATS = ["mp4", "mkv", "webm"]
 VIDEO_QUALITIES = ["best", "2160", "1440", "1080", "720", "480", "360"]
+PLAYLIST_NUMBERING_MODES = [
+    ("none", "settings.dl_num_none"),
+    ("dot", "settings.dl_num_dot"),
+    ("dash", "settings.dl_num_dash"),
+    ("bracket", "settings.dl_num_bracket"),
+]
 STREAM_HEIGHTS = ["2160", "1440", "1080", "720", "480", "360"]
 SPEED_STEPS = ["0.1", "0.25", "0.5"]
 HWDEC_MODES = ["auto", "d3d11va", "no"]
@@ -175,8 +182,30 @@ class SettingsDialog(wx.Dialog):
         vbox = wx.BoxSizer(wx.VERTICAL)
         vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 14)
 
+        log_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.error_log_cb = wx.CheckBox(page, label=_("settings.error_log_enable"))
+        self.error_log_cb.SetValue(bool(self.config.get("logging", "error_log_enabled", default=False)))
+        self.error_log_open_btn = wx.Button(page, label=_("settings.error_log_open"))
+        log_row.Add(self.error_log_cb, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        log_row.Add(self.error_log_open_btn, 0)
+        vbox.Add(log_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
+
+        self.error_log_cb.Bind(wx.EVT_CHECKBOX, self._on_toggle_error_log)
+        self.error_log_open_btn.Bind(wx.EVT_BUTTON, lambda _e: os.startfile(str(DATA_DIR)) if DATA_DIR.exists() else None)
+
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.general"))
+
+    def _on_toggle_error_log(self, _event: wx.CommandEvent) -> None:
+        if self.error_log_cb.GetValue():
+            ans = wx.MessageBox(
+                _("settings.error_log_warn", path=str(ERROR_LOG_FILE)),
+                _("settings.error_log_warn_title"),
+                wx.YES_NO | wx.ICON_WARNING,
+                self,
+            )
+            if ans != wx.YES:
+                self.error_log_cb.SetValue(False)
 
     # ------------------------------------------------------------------
     # Tab 2: Accessibility
@@ -265,6 +294,13 @@ class SettingsDialog(wx.Dialog):
         self.video_quality_choice.SetSelection(VIDEO_QUALITIES.index(cur_vq) if cur_vq in VIDEO_QUALITIES else 3)
         grid.Add(self.video_quality_choice, 0, wx.EXPAND)
 
+        grid.Add(wx.StaticText(page, label=_("settings.dl_pl_numbering")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.pl_numbering_choice = wx.Choice(page, choices=[_(k) for _c, k in PLAYLIST_NUMBERING_MODES])
+        cur_num = str(self.config.get("download", "playlist_numbering", default="none") or "none").lower()
+        num_idx = next((i for i, (code, _lbl) in enumerate(PLAYLIST_NUMBERING_MODES) if code == cur_num), 0)
+        self.pl_numbering_choice.SetSelection(num_idx)
+        grid.Add(self.pl_numbering_choice, 0, wx.EXPAND)
+
         vbox.Add(grid, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 14)
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.downloads"))
@@ -295,8 +331,11 @@ class SettingsDialog(wx.Dialog):
         grid = wx.FlexGridSizer(cols=2, vgap=8, hgap=12)
         grid.AddGrowableCol(1, 1)
 
+        boost_on = bool(self.config.get("playback", "volume_boost", default=False))
+        max_vol = 120 if boost_on else 100
+        init_vol = max(0, min(max_vol, int(self.config.get("playback", "volume", default=80) or 80)))
         grid.Add(wx.StaticText(page, label=_("settings.pb_volume")), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.pb_vol_spin = wx.SpinCtrl(page, min=0, max=150, initial=int(self.config.get("playback", "volume", default=80) or 80))
+        self.pb_vol_spin = wx.SpinCtrl(page, min=0, max=max_vol, initial=init_vol)
         grid.Add(self.pb_vol_spin, 0)
 
         grid.Add(wx.StaticText(page, label=_("settings.pb_seek_step")), 0, wx.ALIGN_CENTER_VERTICAL)
@@ -361,6 +400,11 @@ class SettingsDialog(wx.Dialog):
 
         vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 12)
 
+        self.pb_vol_boost_cb = wx.CheckBox(page, label=_("settings.pb_vol_boost"))
+        self.pb_vol_boost_cb.SetValue(boost_on)
+        vbox.Add(self.pb_vol_boost_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+        self.pb_vol_boost_cb.Bind(wx.EVT_CHECKBOX, self._on_toggle_vol_boost)
+
         self.pb_shuffle_cb = wx.CheckBox(page, label=_("settings.pb_shuffle"))
         self.pb_shuffle_cb.SetValue(bool(self.config.get("playback", "shuffle", default=False)))
         vbox.Add(self.pb_shuffle_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
@@ -376,6 +420,17 @@ class SettingsDialog(wx.Dialog):
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.playback"))
         js_browse_btn.Bind(wx.EVT_BUTTON, self._on_browse_js)
+
+    def _on_toggle_vol_boost(self, _event: wx.CommandEvent) -> None:
+        boost = self.pb_vol_boost_cb.GetValue()
+        cur = self.pb_vol_spin.GetValue()
+        if boost:
+            self.pb_vol_spin.SetRange(0, 120)
+            self.pb_vol_spin.SetValue(min(120, cur + 15 if cur >= 85 else cur + 10))
+        else:
+            clamped = min(100, cur)
+            self.pb_vol_spin.SetRange(0, 100)
+            self.pb_vol_spin.SetValue(clamped)
 
     def _on_browse_js(self, _event: wx.CommandEvent) -> None:
         with wx.FileDialog(self, message=_("settings.engine_js_path"), wildcard="Executable (*.exe)|*.exe|All (*.*)|*.*") as dlg:
@@ -825,6 +880,8 @@ class SettingsDialog(wx.Dialog):
         }
         self.config.data["search_limit"] = SEARCH_LIMIT_CHOICES[self.search_limit_choice.GetSelection()][0]
         self.config.data["comments_limit"] = self.comments_limit_spin.GetValue()
+        log_cfg = self.config.data.setdefault("logging", {})
+        log_cfg["error_log_enabled"] = self.error_log_cb.GetValue()
 
         dl = self.config.data.setdefault("download", {})
         chosen_folder = self.dl_folder_txt.GetValue().strip()
@@ -839,11 +896,17 @@ class SettingsDialog(wx.Dialog):
         dl["mp3_bitrate"] = MP3_BITRATES[self.bitrate_choice.GetSelection()]
         dl["video_format"] = VIDEO_FORMATS[self.video_fmt_choice.GetSelection()]
         dl["video_quality"] = VIDEO_QUALITIES[self.video_quality_choice.GetSelection()]
+        num_idx = self.pl_numbering_choice.GetSelection()
+        dl["playlist_numbering"] = (
+            PLAYLIST_NUMBERING_MODES[num_idx][0] if 0 <= num_idx < len(PLAYLIST_NUMBERING_MODES) else "none"
+        )
 
         pb = self.config.data.setdefault("playback", {})
         pb["audio_only_default"] = self.pb_audio_only_cb.GetValue()
         pb["show_video_panel"] = self.pb_show_video_cb.GetValue()
-        pb["volume"] = self.pb_vol_spin.GetValue()
+        boost = self.pb_vol_boost_cb.GetValue()
+        pb["volume_boost"] = boost
+        pb["volume"] = max(0, min(120 if boost else 100, self.pb_vol_spin.GetValue()))
         pb["seek_step"] = self.pb_seek_spin.GetValue()
         pb["seek_step_big"] = self.pb_seek_big_spin.GetValue()
         pb["speed_step"] = float(SPEED_STEPS[self.speed_step_choice.GetSelection()])

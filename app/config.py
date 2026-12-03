@@ -72,6 +72,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "audio_track_pref": "original",  # original | auto
         "audio_device": "auto",
         "volume": 80,
+        "volume_boost": False,
         "speed": 1.0,
         "seek_step": 10,
         "seek_step_big": 60,
@@ -80,6 +81,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "hwdec": "auto",
         "repeat_mode": "off",  # off | one | all
         "shuffle": False,
+    },
+    "logging": {
+        "error_log_enabled": False,
     },
     "engine": {
         "js_runtime": "auto",  # auto | quickjs | deno | node | none
@@ -97,6 +101,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "mp3_bitrate": "192",  # 64 | 96 | 128 | 192 | 256 | 320
         "video_format": "mp4",  # mp4 | mkv | webm
         "video_quality": "1080",  # best | 2160 | 1440 | 1080 | 720 | 480 | 360
+        "playlist_numbering": "none",  # none | dot | dash | bracket
     },
     "account": {
         "mode": "none",  # none | google_oauth | local_import | both

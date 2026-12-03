@@ -18,6 +18,7 @@ from app.app_updater import check_app_updates
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
 from app.engine_updater import check_all_engine_updates, install_engine_update
+from app.error_logger import error_logger
 from app.hotkeys import (
     HotkeyManager,
     TEXT_SAFE_PASS_KEYS,
@@ -45,13 +46,14 @@ from app.ui.details_dialogs import (
 )
 from app.ui.settings_dialog import SettingsDialog
 from app.version import APP_VERSION
-from app.youtube_service import VideoItem, YouTubeService, format_duration
+from app.youtube_service import VideoItem, YouTubeService, format_duration, format_numbered_prefix
 from app.ytdlp_updater import check_for_updates, install_update
 
 SEARCH_TYPE_CHOICES = [
     ("video", "main.search_type.video"),
     ("channel", "main.search_type.channel"),
     ("playlist", "main.search_type.playlist"),
+    ("live", "main.search_type.live"),
 ]
 
 
@@ -1675,6 +1677,13 @@ class MainFrame(wx.Frame):
             return
         selected = sorted(self._marked_indices)
         cnt = len(selected)
+        in_playlist = bool(self._paging_source and self._paging_source.get("kind") == "playlist")
+        num_mode = (
+            str(self.config.get("download", "playlist_numbering", default="none") or "none")
+            if in_playlist
+            else "none"
+        )
+        total = len(self.results)
         for idx in selected:
             if 0 <= idx < len(self.results):
                 it = self.results[idx]
@@ -1683,7 +1692,14 @@ class MainFrame(wx.Frame):
                 elif it.item_type == "channel":
                     self.download_manager.start_collection_download(it.title, it.channel_url or it.url, mode, is_channel=True)
                 else:
-                    self.download_manager.start_download(it.title, it.url, mode, allow_playlist=False)
+                    prefix = format_numbered_prefix(num_mode, idx + 1, total)
+                    self.download_manager.start_download(
+                        it.title,
+                        it.url,
+                        mode,
+                        allow_playlist=False,
+                        filename_prefix=prefix,
+                    )
         self._exit_mark_mode(announce=False)
         self._announce_status(_("batch.queued_count", count=cnt), category="downloads")
 
@@ -1873,8 +1889,10 @@ class MainFrame(wx.Frame):
                 dlg.notebook.SetSelection(initial_tab)
             if dlg.ShowModal() == wx.ID_OK:
                 speaker.apply_config(self.config)
+                error_logger.apply_config(self.config)
                 self.hotkeys.load_from_config(self.config.get("hotkeys", default={}))
                 self.player.apply_settings()
+                self.vol_lbl.SetLabel(f"Vol: {self.player.get_volume()}% | {self.player.get_speed():.2f}x")
                 self._apply_video_panel_visibility()
                 self._update_load_more_btn()
                 set_active_theme_mode(str(self.config.get("theme", default="system") or "system"))
@@ -2080,6 +2098,7 @@ class MainFrame(wx.Frame):
         speaker.say(msg, category=category)
 
     def _report_error(self, err: str) -> None:
+        error_logger.log_error("Application error", err)
         msg = _("main.status.error", error=err)
         self.SetStatusText(msg)
         self.now_playing_lbl.SetLabel(_("main.player.idle"))

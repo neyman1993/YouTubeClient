@@ -413,5 +413,16 @@
   "action.sort_date": "Sort by Date",
   "ctx.copy_direct_url": "Copy Direct Stream URL (Long Link)",
   "msg.resolving_direct_url": "Resolving direct stream link...",
-  "msg.direct_url_copied": "Direct stream URL copied to clipboard."
+  "msg.direct_url_copied": "Direct stream URL copied to clipboard.",
+  "main.search_type.live": "Live Streams",
+  "settings.error_log_enable": "Save log of technical errors only (for diagnostics)",
+  "settings.error_log_open": "Open Log Folder",
+  "settings.error_log_warn_title": "Technical Error Logging Warning",
+  "settings.error_log_warn": "Enabling this saves ONLY technical crashes, network/player errors, and stack traces to:\n{path}\n\nYour search queries and personal browsing history are NOT recorded.\n\nEnable technical error logging?",
+  "settings.dl_pl_numbering": "Playlist file numbering:",
+  "settings.dl_num_none": "No numbering (default)",
+  "settings.dl_num_dot": "01. Title",
+  "settings.dl_num_dash": "01 - Title",
+  "settings.dl_num_bracket": "[01] Title",
+  "settings.pb_vol_boost": "Slightly boost max volume (up to 120% safely)"
 }

@@ -413,5 +413,16 @@
   "action.sort_date": "Sırala: Tarixə görə",
   "ctx.copy_direct_url": "Birbaşa axın linkini kopyala (Uzun link)",
   "msg.resolving_direct_url": "Birbaşa axın linki əldə edilir...",
-  "msg.direct_url_copied": "Birbaşa axın linki mübadilə buferinə kopyalandı."
+  "msg.direct_url_copied": "Birbaşa axın linki mübadilə buferinə kopyalandı.",
+  "main.search_type.live": "Canlı yayımlar",
+  "settings.error_log_enable": "Yalnız texniki xəta jurnalını saxla (diaqnostika üçün)",
+  "settings.error_log_open": "Jurnal qovluğunu aç",
+  "settings.error_log_warn_title": "Texniki xəta jurnalı xəbərdarlığı",
+  "settings.error_log_warn": "Aktiv edildikdə YALNIZ texniki nasazlıqlar və proqram/şəbəkə xətaları bu fayla yazılacaq:\n{path}\n\nAxtarış sorğularınız və baxış tarixçəniz YAZILMIR.\n\nTexniki xəta jurnalı aktiv edilsin?",
+  "settings.dl_pl_numbering": "Pleylist yükləyərkən faylların nömrələnməsi:",
+  "settings.dl_num_none": "Nömrəsiz (susmaya görə)",
+  "settings.dl_num_dot": "01. Ad",
+  "settings.dl_num_dash": "01 - Ad",
+  "settings.dl_num_bracket": "[01] Ad",
+  "settings.pb_vol_boost": "Səsi yüngül gücləndir (təhlükəsiz limit 120%-dək)"
 }

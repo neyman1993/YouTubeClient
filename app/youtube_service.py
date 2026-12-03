@@ -54,6 +54,21 @@ class VideoDetails:
     chapters: list[dict[str, Any]] = field(default_factory=list)
 
 
+def format_numbered_prefix(mode: str, index: int, total: int = 0) -> str:
+    """Format optional filename index prefix when downloading playlists."""
+    if mode in ("", "none") or index <= 0:
+        return ""
+    width = max(2, len(str(max(total, index))))
+    num = str(index).zfill(width)
+    if mode == "dot":
+        return f"{num}. "
+    if mode == "dash":
+        return f"{num} - "
+    if mode == "bracket":
+        return f"[{num}] "
+    return ""
+
+
 def format_duration(seconds: float | int | None) -> str:
     if seconds is None:
         return ""
@@ -171,8 +186,11 @@ class YouTubeService:
         if not channel_url and channel_id.startswith("UC"):
             channel_url = f"https://www.youtube.com/channel/{channel_id}"
 
+        is_live = bool(entry.get("is_live") or entry.get("live_status") == "is_live")
         duration_sec = float(entry.get("duration") or 0.0)
         duration_str = str(entry.get("duration_string") or format_duration(duration_sec))
+        if is_live and not duration_str:
+            duration_str = "LIVE"
         raw_ud = entry.get("upload_date")
         raw_ts = entry.get("timestamp") or entry.get("release_timestamp")
         published = format_upload_date(raw_ud) or str(raw_ts or "")
@@ -258,6 +276,19 @@ class YouTubeService:
             )
             for it in items:
                 it.item_type = "playlist"
+            return items, has_more
+
+        if search_type == "live":
+            items, has_more = self.fetch_url_items_paged(
+                f"https://www.youtube.com/results?search_query={quote_plus(q)}&sp=EgJAAQ%3D%3D",
+                start=start,
+                limit=page_size if page_size > 0 else 200,
+                unlimited_cap=200,
+            )
+            for it in items:
+                it.item_type = "video"
+                if not it.duration_str:
+                    it.duration_str = "LIVE"
             return items, has_more
 
         opts = self._build_base_opts()
@@ -676,6 +707,7 @@ class YouTubeService:
         cancel_event: threading.Event | None = None,
         allow_playlist: bool = False,
         subfolder: str = "",
+        filename_prefix: str = "",
     ) -> str:
         dl_cfg = self.config.get("download", default={}) or {}
         folder = resolve_download_folder(str(dl_cfg.get("folder") or "downloads"))
@@ -686,12 +718,19 @@ class YouTubeService:
         folder.mkdir(parents=True, exist_ok=True)
 
         opts = self._build_base_opts()
+        num_mode = str(dl_cfg.get("playlist_numbering") or "none").lower()
+        safe_prefix = re.sub(r'[<>:"/\\|?*]+', "_", filename_prefix) if filename_prefix else ""
         if allow_playlist:
-            opts["outtmpl"] = str(folder / "%(playlist_title,channel,uploader).80B" / "%(title).150B.%(ext)s")
+            pl_tpl = {
+                "dot": "%(playlist_index)02d. %(title).150B.%(ext)s",
+                "dash": "%(playlist_index)02d - %(title).150B.%(ext)s",
+                "bracket": "[%(playlist_index)02d] %(title).150B.%(ext)s",
+            }.get(num_mode, "%(title).150B.%(ext)s")
+            opts["outtmpl"] = str(folder / "%(playlist_title,channel,uploader).80B" / pl_tpl)
             opts["noplaylist"] = False
             opts["ignoreerrors"] = True
         else:
-            opts["outtmpl"] = str(folder / "%(title).150B.%(ext)s")
+            opts["outtmpl"] = str(folder / f"{safe_prefix}%(title).150B.%(ext)s")
             opts["noplaylist"] = True
 
         audio_sel = self._audio_selector()

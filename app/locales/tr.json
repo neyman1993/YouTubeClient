@@ -413,5 +413,16 @@
   "action.sort_date": "Sırala: Tarihe göre",
   "ctx.copy_direct_url": "Doğrudan Akış Bağlantısını Kopyala (Uzun Link)",
   "msg.resolving_direct_url": "Doğrudan akış bağlantısı alınıyor...",
-  "msg.direct_url_copied": "Doğrudan akış bağlantısı panoya kopyalandı."
+  "msg.direct_url_copied": "Doğrudan akış bağlantısı panoya kopyalandı.",
+  "main.search_type.live": "Canlı Yayınlar",
+  "settings.error_log_enable": "Yalnızca teknik hata günlüğünü kaydet (tanılama için)",
+  "settings.error_log_open": "Günlük Klasörünü Aç",
+  "settings.error_log_warn_title": "Teknik Hata Günlüğü Uyarısı",
+  "settings.error_log_warn": "Etkinleştirildiğinde YALNIZCA teknik çökmeler, ağ/oynatıcı hataları şu dosyaya kaydedilir:\n{path}\n\nArama sorgularınız ve izleme geçmişiniz kaydedilmez.\n\nHata günlüğü açılsın mı?",
+  "settings.dl_pl_numbering": "Oynatma listesi indirirken dosya numaralandırma:",
+  "settings.dl_num_none": "Numarasız (varsayılan)",
+  "settings.dl_num_dot": "01. Başlık",
+  "settings.dl_num_dash": "01 - Başlık",
+  "settings.dl_num_bracket": "[01] Başlık",
+  "settings.pb_vol_boost": "Sesi hafifçe yükselt (hoparlör korumalı en fazla %120)"
 }
