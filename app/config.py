@@ -45,6 +45,11 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "open_in_browser": {"shortcut": "Ctrl+O", "enabled": True},
     "focus_search": {"shortcut": "Ctrl+F", "enabled": True},
     "load_subscriptions": {"shortcut": "Ctrl+S", "enabled": True},
+    "sort_default": {"shortcut": "Ctrl+1", "enabled": True},
+    "sort_title": {"shortcut": "Ctrl+2", "enabled": True},
+    "sort_channel": {"shortcut": "Ctrl+3", "enabled": True},
+    "sort_duration": {"shortcut": "Ctrl+4", "enabled": True},
+    "sort_date": {"shortcut": "Ctrl+5", "enabled": True},
     "open_settings": {"shortcut": "Ctrl+,", "enabled": True},
     "open_user_guide": {"shortcut": "F1", "enabled": True},
 }
@@ -65,6 +70,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "audio_only_default": True,
         "show_video_panel": False,
         "audio_track_pref": "original",  # original | auto
+        "audio_device": "auto",
         "volume": 80,
         "speed": 1.0,
         "seek_step": 10,
@@ -81,6 +87,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "ytdlp_channel": "stable",  # stable | beta
         "check_updates_on_start": False,
         "auto_update_ytdlp_on_start": False,
+        "auto_update_engines_on_start": True,
         "app_channel": "stable",  # stable | beta
         "check_app_updates_on_start": True,
     },

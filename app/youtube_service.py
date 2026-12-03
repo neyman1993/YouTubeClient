@@ -27,6 +27,7 @@ class VideoItem:
     published: str = ""
     view_count: int | None = None
     item_type: str = "video"  # video | playlist | channel
+    published_ts: float = 0.0
 
 
 @dataclass
@@ -172,7 +173,20 @@ class YouTubeService:
 
         duration_sec = float(entry.get("duration") or 0.0)
         duration_str = str(entry.get("duration_string") or format_duration(duration_sec))
-        published = format_upload_date(entry.get("upload_date")) or str(entry.get("timestamp") or "")
+        raw_ud = entry.get("upload_date")
+        raw_ts = entry.get("timestamp") or entry.get("release_timestamp")
+        published = format_upload_date(raw_ud) or str(raw_ts or "")
+        published_ts = 0.0
+        if raw_ts:
+            try:
+                published_ts = float(raw_ts)
+            except (TypeError, ValueError):
+                published_ts = 0.0
+        elif raw_ud and re.fullmatch(r"\d{8}", str(raw_ud).strip()):
+            try:
+                published_ts = float(int(str(raw_ud).strip()))
+            except ValueError:
+                published_ts = 0.0
         views = entry.get("view_count")
 
         ie_key = str(entry.get("ie_key") or "").lower()
@@ -196,6 +210,7 @@ class YouTubeService:
             published=published,
             view_count=int(views) if isinstance(views, (int, float)) else None,
             item_type=item_type,
+            published_ts=published_ts,
         )
 
     def _resolve_page_limit(self, limit: int | None) -> int:
@@ -392,24 +407,43 @@ class YouTubeService:
         )
 
     def get_video_comments(self, url: str, limit: int | None = None) -> list[CommentItem]:
-        limit = limit or int(self.config.get("comments_limit", default=40) or 40)
+        items, _next_tok = self.get_video_comments_paged(url, limit=limit, continuation=None)
+        return items
+
+    def get_video_comments_paged(
+        self,
+        url: str,
+        limit: int | None = None,
+        continuation: str | None = None,
+    ) -> tuple[list[CommentItem], str | None]:
+        """Fetch a page of top-level comments via InnerTube continuation, falling back to yt-dlp."""
+        page_limit = limit or int(self.config.get("comments_limit", default=40) or 40)
+        vid = extract_video_id(url)
+        if vid:
+            try:
+                return self._fetch_comments_innertube(vid, page_limit, continuation)
+            except Exception:
+                if continuation is not None:
+                    raise
+
+        # Fallback via yt-dlp on first page if InnerTube unavailable
         opts = self._build_base_opts()
         opts["skip_download"] = True
         opts["getcomments"] = True
         opts["extractor_args"] = {
             "youtube": {
-                "max_comments": [f"{limit},all,0,0"],
+                "max_comments": [f"{page_limit},all,0,0"],
                 "comment_sort": ["top"],
             }
         }
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
         if not info:
-            return []
+            return [], None
 
         raw_comments = info.get("comments") or []
         comments: list[CommentItem] = []
-        for c in raw_comments[:limit]:
+        for c in raw_comments[:page_limit]:
             likes = c.get("like_count")
             comments.append(
                 CommentItem(
@@ -420,7 +454,102 @@ class YouTubeService:
                     is_pinned=bool(c.get("is_pinned", False)),
                 )
             )
-        return comments
+        return comments, None
+
+    def _fetch_comments_innertube(
+        self,
+        video_id: str,
+        limit: int,
+        continuation: str | None,
+    ) -> tuple[list[CommentItem], str | None]:
+        import json
+        import requests
+
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+        ctx = {
+            "client": {
+                "clientName": "WEB",
+                "clientVersion": "2.20250101.00.00",
+                "hl": "en",
+                "gl": "US",
+            }
+        }
+
+        token = continuation
+        if not token:
+            r0 = requests.post(
+                "https://www.youtube.com/youtubei/v1/next",
+                json={"context": ctx, "videoId": video_id},
+                headers=headers,
+                timeout=12,
+            )
+            r0.raise_for_status()
+            d0 = r0.json()
+            # Find the comments-section continuation token first
+            tokens = re.findall(r'"token"\s*:\s*"([^"]+)"', json.dumps(d0))
+            if not tokens:
+                return [], None
+            token = tokens[0]
+
+        collected: list[CommentItem] = []
+        seen_ids: set[str] = set()
+        next_tok: str | None = token
+
+        while next_tok and len(collected) < limit:
+            resp = requests.post(
+                "https://www.youtube.com/youtubei/v1/next",
+                json={"context": ctx, "continuation": next_tok},
+                headers=headers,
+                timeout=12,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+
+            fw = (data.get("frameworkUpdates") or {}).get("entityBatchUpdate") or {}
+            mutations = fw.get("mutations") or []
+            added_this_page = 0
+            for m in mutations:
+                payload = m.get("payload") or {}
+                ce = payload.get("commentEntityPayload")
+                if not ce:
+                    continue
+                props = ce.get("properties") or {}
+                cid = str(props.get("commentId") or m.get("entityKey") or "")
+                if cid and cid in seen_ids:
+                    continue
+                if cid:
+                    seen_ids.add(cid)
+                author = ce.get("author") or {}
+                toolbar = ce.get("toolbar") or {}
+                text = str((props.get("content") or {}).get("content") or "")
+                if not text:
+                    continue
+                collected.append(
+                    CommentItem(
+                        author=str(author.get("displayName") or "User"),
+                        text=text,
+                        likes=str(toolbar.get("likeCountNotliked") or "0"),
+                        time_text=str(props.get("publishedTime") or ""),
+                        is_pinned=False,
+                    )
+                )
+                added_this_page += 1
+
+            # Extract top-level section continuation token from endpoints
+            candidate_next: str | None = None
+            for ep in data.get("onResponseReceivedEndpoints") or []:
+                cont_items = (
+                    (ep.get("reloadContinuationItemsCommand") or ep.get("appendContinuationItemsAction") or {})
+                ).get("continuationItems") or []
+                for it in cont_items:
+                    cir = it.get("continuationItemRenderer")
+                    if cir:
+                        t = ((cir.get("continuationEndpoint") or {}).get("continuationCommand") or {}).get("token")
+                        if t:
+                            candidate_next = str(t)
+            next_tok = candidate_next if (candidate_next and added_this_page > 0 and candidate_next != next_tok) else None
+
+        return collected, next_tok
 
     def _extract_info_fast_then_full(self, url: str, base_opts: dict[str, Any]) -> dict[str, Any]:
         fast_opts = dict(base_opts)

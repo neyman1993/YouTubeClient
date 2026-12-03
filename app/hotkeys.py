@@ -43,6 +43,11 @@ ACTION_ORDER: tuple[str, ...] = (
     "open_in_browser",
     "focus_search",
     "load_subscriptions",
+    "sort_default",
+    "sort_title",
+    "sort_channel",
+    "sort_duration",
+    "sort_date",
     "open_settings",
     "open_user_guide",
 )

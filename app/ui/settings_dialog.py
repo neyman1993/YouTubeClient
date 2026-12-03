@@ -11,6 +11,7 @@ import wx
 from app.accessibility import SPEECH_CATEGORIES, speaker
 from app.app_updater import AppUpdateResult, check_app_updates
 from app.config import DEFAULT_HOTKEYS, ConfigManager
+from app.engine_updater import EngineComponentUpdate, check_all_engine_updates, install_engine_update
 from app.hotkeys import ACTION_ORDER, format_shortcut_display
 from app.i18n import _
 from app.paths import resolve_download_folder
@@ -93,12 +94,19 @@ class SettingsDialog(wx.Dialog):
         )
         self._last_update_check: UpdateCheckResult | None = None
         self._last_app_update: AppUpdateResult | None = None
+        self._last_engine_checks: list[EngineComponentUpdate] = []
+        player = getattr(parent, "player", None)
+        if player is not None and hasattr(player, "get_audio_devices"):
+            self._audio_devices: list[tuple[str, str]] = list(player.get_audio_devices())
+        else:
+            self._audio_devices = [("auto", _("settings.pb_audio_device_auto"))]
 
         panel = wx.Panel(self)
         root = wx.BoxSizer(wx.VERTICAL)
 
         self.notebook = wx.Notebook(panel)
         self._build_general_tab()
+        self._build_accessibility_tab()
         self._build_downloads_tab()
         self._build_playback_tab()
         self._build_updates_tab()
@@ -167,30 +175,50 @@ class SettingsDialog(wx.Dialog):
         vbox = wx.BoxSizer(wx.VERTICAL)
         vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 14)
 
-        speech_box = wx.StaticBox(page, label=_("settings.speech_box"))
-        speech_sizer = wx.StaticBoxSizer(speech_box, wx.VERTICAL)
+        page.SetSizer(vbox)
+        self.notebook.AddPage(page, _("settings.tab.general"))
+
+    # ------------------------------------------------------------------
+    # Tab 2: Accessibility
+    # ------------------------------------------------------------------
+
+    def _build_accessibility_tab(self) -> None:
+        page = wx.Panel(self.notebook)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
         self.speech_cb = wx.CheckBox(page, label=_("settings.speech_announce"))
         master_on = bool(self.config.get("speech_announcements", default=True))
         self.speech_cb.SetValue(master_on)
-        speech_sizer.Add(self.speech_cb, 0, wx.ALL, 6)
+        vbox.Add(self.speech_cb, 0, wx.ALL, 14)
+
+        self.speech_cat_panel = wx.Panel(page)
+        cat_vbox = wx.BoxSizer(wx.VERTICAL)
+        speech_box = wx.StaticBox(self.speech_cat_panel, label=_("settings.speech_box"))
+        speech_sizer = wx.StaticBoxSizer(speech_box, wx.VERTICAL)
 
         cat_cfg = self.config.get("speech_categories", default={}) or {}
         self.speech_cat_cbs: dict[str, wx.CheckBox] = {}
         for cat in SPEECH_CATEGORIES:
-            cb = wx.CheckBox(page, label=_(f"settings.speech_cat.{cat}"))
+            cb = wx.CheckBox(self.speech_cat_panel, label=_(f"settings.speech_cat.{cat}"))
             cb.SetValue(bool(cat_cfg.get(cat, True)))
-            cb.Enable(master_on)
             self.speech_cat_cbs[cat] = cb
-            speech_sizer.Add(cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+            speech_sizer.Add(cb, 0, wx.ALL, 6)
 
-        self.speech_cb.Bind(
-            wx.EVT_CHECKBOX,
-            lambda _e: [c.Enable(self.speech_cb.GetValue()) for c in self.speech_cat_cbs.values()],
-        )
-        vbox.Add(speech_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
+        cat_vbox.Add(speech_sizer, 0, wx.EXPAND)
+        self.speech_cat_panel.SetSizer(cat_vbox)
+        vbox.Add(self.speech_cat_panel, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
+
+        def _sync_accessibility_visibility(_evt=None) -> None:
+            on = self.speech_cb.GetValue()
+            self.speech_cat_panel.Enable(on)
+            self.speech_cat_panel.Show(on)
+            page.Layout()
+
+        _sync_accessibility_visibility()
+        self.speech_cb.Bind(wx.EVT_CHECKBOX, _sync_accessibility_visibility)
 
         page.SetSizer(vbox)
-        self.notebook.AddPage(page, _("settings.tab.general"))
+        self.notebook.AddPage(page, _("settings.tab.accessibility"))
 
     # ------------------------------------------------------------------
     # Tab 2: Downloads
@@ -311,6 +339,19 @@ class SettingsDialog(wx.Dialog):
         self.audio_pref_choice.SetSelection(ap_idx)
         grid.Add(self.audio_pref_choice, 0, wx.EXPAND)
 
+        grid.Add(wx.StaticText(page, label=_("settings.pb_audio_device")), 0, wx.ALIGN_CENTER_VERTICAL)
+        cur_dev = str(self.config.get("playback", "audio_device", default="auto") or "auto")
+        if all(code != cur_dev for code, _lbl in self._audio_devices):
+            self._audio_devices.append((cur_dev, cur_dev))
+        dev_labels = [
+            (_("settings.pb_audio_device_auto") if code == "auto" else lbl)
+            for code, lbl in self._audio_devices
+        ]
+        self.audio_device_choice = wx.Choice(page, choices=dev_labels)
+        dev_idx = next((i for i, (code, _lbl) in enumerate(self._audio_devices) if code == cur_dev), 0)
+        self.audio_device_choice.SetSelection(dev_idx)
+        grid.Add(self.audio_device_choice, 0, wx.EXPAND)
+
         grid.Add(wx.StaticText(page, label=_("settings.engine_js_label")), 0, wx.ALIGN_CENTER_VERTICAL)
         self.js_engine_choice = wx.Choice(page, choices=[_(k) for _code, k in JS_ENGINES])
         cur_js = str(self.config.get("engine", "js_runtime", default="auto") or "auto")
@@ -395,14 +436,20 @@ class SettingsDialog(wx.Dialog):
 
         self.upd_auto_install_cb = wx.CheckBox(page, label=_("settings.upd_auto_install"))
         self.upd_auto_install_cb.SetValue(bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False)))
-        yt_sizer.Add(self.upd_auto_install_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        yt_sizer.Add(self.upd_auto_install_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 4)
+
+        self.engines_auto_cb = wx.CheckBox(page, label=_("settings.engines_auto_install"))
+        self.engines_auto_cb.SetValue(bool(self.config.get("engine", "auto_update_engines_on_start", default=True)))
+        yt_sizer.Add(self.engines_auto_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         self.upd_check_btn = wx.Button(page, label=_("settings.upd_check_btn"))
         self.upd_install_btn = wx.Button(page, label=_("settings.upd_install_btn"))
         self.upd_install_btn.Enable(False)
-        btn_row.Add(self.upd_check_btn, 0, wx.RIGHT, 10)
-        btn_row.Add(self.upd_install_btn, 0)
+        self.engines_check_btn = wx.Button(page, label=_("settings.engines_check_btn"))
+        btn_row.Add(self.upd_check_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(self.upd_install_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(self.engines_check_btn, 0)
         yt_sizer.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         self.upd_status_lbl = wx.StaticText(page, label="")
@@ -417,6 +464,7 @@ class SettingsDialog(wx.Dialog):
         self.app_open_btn.Bind(wx.EVT_BUTTON, self._on_open_app_release)
         self.upd_check_btn.Bind(wx.EVT_BUTTON, self._on_check_updates)
         self.upd_install_btn.Bind(wx.EVT_BUTTON, self._on_install_update)
+        self.engines_check_btn.Bind(wx.EVT_BUTTON, self._on_check_all_engines)
 
     def _on_check_app_updates(self, _event: wx.CommandEvent) -> None:
         self.app_check_btn.Enable(False)
@@ -570,6 +618,91 @@ class SettingsDialog(wx.Dialog):
             speaker.say(msg)
             wx.MessageBox(msg, _("settings.tab.updates"), wx.OK | wx.ICON_INFORMATION, self)
 
+    def _on_check_all_engines(self, _event: wx.CommandEvent) -> None:
+        ch = self._selected_channel()
+        self.engines_check_btn.Enable(False)
+        self.upd_status_lbl.SetLabel(_("settings.upd_checking"))
+        self._updates_page.Layout()
+        speaker.say(_("settings.upd_checking"), category="actions")
+
+        def _worker() -> None:
+            try:
+                items = check_all_engine_updates(ytdlp_channel=ch)
+                wx.CallAfter(self._on_all_engines_checked, items, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_all_engines_checked, [], str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_all_engines_checked(self, items: list[EngineComponentUpdate], err: str | None) -> None:
+        if not self:
+            return
+        self.engines_check_btn.Enable(True)
+        if err:
+            msg = _("settings.upd_failed", error=err)
+            self.upd_status_lbl.SetLabel(msg)
+            self._updates_page.Layout()
+            return
+        self._last_engine_checks = items
+        updates = [x for x in items if x.update_available]
+        if not updates:
+            summary = "\n".join(f"{x.name}: {x.current_version}" for x in items)
+            msg = _("settings.engines_all_ok")
+            self.upd_status_lbl.SetLabel(msg)
+            self._updates_page.Layout()
+            speaker.say(msg, category="actions")
+            wx.MessageBox(f"{msg}\n\n{summary}", _("settings.engines_check_btn"), wx.OK | wx.ICON_INFORMATION, self)
+            return
+
+        upd_list = "\n".join(f"- {x.name}: {x.current_version} -> {x.latest_version}" for x in updates)
+        confirm = wx.MessageBox(
+            _("settings.engines_confirm_install", list=upd_list),
+            _("settings.engines_check_btn"),
+            wx.YES_NO | wx.ICON_QUESTION,
+            self,
+        )
+        if confirm != wx.YES:
+            return
+
+        self.engines_check_btn.Enable(False)
+        msg = _("settings.engines_updating", count=len(updates))
+        self.upd_status_lbl.SetLabel(msg)
+        self._updates_page.Layout()
+        speaker.say(msg, category="actions")
+
+        def _install_worker() -> None:
+            installed: list[str] = []
+            need_restart = False
+            errs: list[str] = []
+            for upd in updates:
+                try:
+                    if install_engine_update(upd):
+                        need_restart = True
+                    installed.append(f"{upd.name} {upd.latest_version}")
+                except Exception as exc:
+                    errs.append(f"{upd.name}: {exc}")
+            wx.CallAfter(self._on_all_engines_installed, installed, need_restart, errs)
+
+        threading.Thread(target=_install_worker, daemon=True).start()
+
+    def _on_all_engines_installed(self, installed: list[str], need_restart: bool, errs: list[str]) -> None:
+        if not self:
+            return
+        self.engines_check_btn.Enable(True)
+        ver, src = get_current_ytdlp_info()
+        self.upd_ver_lbl.SetLabel(_("settings.upd_current", version=ver))
+        self.upd_src_lbl.SetLabel(_("settings.upd_source", source=src))
+        if installed:
+            msg = _("settings.engines_updated", items=", ".join(installed))
+            if need_restart:
+                msg += f"\n{_('settings.engines_restart_note')}"
+        else:
+            msg = _("settings.upd_failed", error="; ".join(errs) or "Unknown")
+        self.upd_status_lbl.SetLabel(msg.splitlines()[0])
+        self._updates_page.Layout()
+        speaker.say(msg.splitlines()[0], category="actions")
+        wx.MessageBox(msg, _("settings.engines_check_btn"), wx.OK | wx.ICON_INFORMATION, self)
+
     # ------------------------------------------------------------------
     # Tab 5: Hotkeys
     # ------------------------------------------------------------------
@@ -718,6 +851,12 @@ class SettingsDialog(wx.Dialog):
         pb["hwdec"] = HWDEC_MODES[self.hwdec_choice.GetSelection()]
         pb["repeat_mode"] = REPEAT_MODES[self.repeat_choice.GetSelection()][0]
         pb["audio_track_pref"] = AUDIO_TRACK_PREFS[self.audio_pref_choice.GetSelection()][0]
+        dev_sel = self.audio_device_choice.GetSelection()
+        pb["audio_device"] = (
+            self._audio_devices[dev_sel][0]
+            if 0 <= dev_sel < len(self._audio_devices)
+            else "auto"
+        )
         pb["shuffle"] = self.pb_shuffle_cb.GetValue()
 
         eng = self.config.data.setdefault("engine", {})
@@ -726,6 +865,7 @@ class SettingsDialog(wx.Dialog):
         eng["ytdlp_channel"] = self._selected_channel()
         eng["check_updates_on_start"] = self.upd_startup_cb.GetValue()
         eng["auto_update_ytdlp_on_start"] = self.upd_auto_install_cb.GetValue()
+        eng["auto_update_engines_on_start"] = self.engines_auto_cb.GetValue()
         eng["app_channel"] = "stable"
         eng["check_app_updates_on_start"] = self.app_upd_startup_cb.GetValue()
 

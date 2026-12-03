@@ -53,6 +53,11 @@ def test_config_and_hotkeys(tmp_path: Path) -> None:
     assert hm.match("Shift+N") == "next_track"
     assert hm.match("Shift+P") == "prev_track"
     assert hm.match("Ctrl+E") == "favorite_toggle"
+    assert hm.match("Ctrl+1") == "sort_default"
+    assert hm.match("Ctrl+2") == "sort_title"
+    assert hm.match("Ctrl+3") == "sort_channel"
+    assert hm.match("Ctrl+4") == "sort_duration"
+    assert hm.match("Ctrl+5") == "sort_date"
     assert normalize_shortcut("ctrl+shift+d") == "Ctrl+Shift+D"
 
     from app.paths import APP_DIR, resolve_download_folder
@@ -192,6 +197,7 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         cfg = ConfigManager(path=tmp_path / "cfg.json")
         cfg.set("speech_announcements", False)
         cfg.set("engine", "check_app_updates_on_start", False)
+        cfg.set("engine", "auto_update_engines_on_start", False)
         assert cfg.get("playback", "audio_only_default") is True
         assert cfg.get("playback", "show_video_panel") is False
         assert cfg.get("playback", "repeat_mode") == "off"
@@ -295,7 +301,33 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
 
         settings_dlg = SettingsDialog(frame, cfg)
         assert settings_dlg.theme_choice.GetCount() == 3
+        assert settings_dlg.notebook.GetPageCount() == 6
+        assert settings_dlg.audio_device_choice.GetCount() >= 1
+        assert settings_dlg.speech_cat_panel.IsShown() is False
+        settings_dlg.speech_cb.SetValue(True)
+        wx.PostEvent(settings_dlg.speech_cb, wx.CommandEvent(wx.wxEVT_CHECKBOX, settings_dlg.speech_cb.GetId()))
+        wx.YieldIfNeeded()
+        assert settings_dlg.speech_cat_panel.IsShown() is True
         settings_dlg.Destroy()
+
+        # Verify sorting state and View -> Sort menu default check
+        assert frame._sort_menu_items["default"].IsChecked() is True
+        s1 = VideoItem("id1", "Zebra", "https://youtube.com/watch?v=dQw4w9WgXcQ", channel="Beta", duration_sec=300, duration_str="5:00", published="01.01.2022")
+        s2 = VideoItem("id2", "Apple", "https://youtube.com/watch?v=jNQXAC9IVRw", channel="Alpha", duration_sec=60, duration_str="1:00", published="01.05.2024")
+        frame._set_results([s1, s2], announce=False, push_history=False)
+        frame._set_sort_mode("title")
+        assert [x.title for x in frame.results] == ["Apple", "Zebra"]
+        frame._set_sort_mode("title")  # Toggle reverse
+        assert [x.title for x in frame.results] == ["Zebra", "Apple"]
+        frame._set_sort_mode("duration")
+        assert [x.video_id for x in frame.results] == ["id2", "id1"]
+        frame._set_sort_mode("date")  # Newest first on initial date sort
+        assert [x.video_id for x in frame.results] == ["id2", "id1"]
+        frame._set_sort_mode("default", toggle_if_same=False)
+        assert [x.video_id for x in frame.results] == ["id1", "id2"]
+
+        devs = frame.player.get_audio_devices()
+        assert devs and devs[0][0] == "auto"
 
         for dlg in (
             GuideDialog(frame),
@@ -499,4 +531,59 @@ def test_v130_features(tmp_path: Path, monkeypatch) -> None:
     assert seen_formats[-1].startswith("251-0/bestaudio")
     yt.resolve_stream_urls("https://www.youtube.com/watch?v=0e3GPea1Tyg", audio_only=True)
     assert "bestaudio[format_note*=original]" in seen_formats[-1]
+
+
+def test_v140_comments_paging_and_engine_updater(tmp_path: Path, monkeypatch) -> None:
+    from app.engine_updater import (
+        EngineComponentUpdate,
+        get_ffmpeg_version,
+        get_quickjs_version,
+        get_ytdlp_ejs_version,
+        install_engine_update,
+    )
+    from app.ui.details_dialogs import CommentsDialog
+    from app.youtube_service import CommentItem
+
+    # 1. Local engine version readers
+    assert bool(get_ytdlp_ejs_version())
+    assert bool(get_quickjs_version())
+    assert bool(get_ffmpeg_version())
+
+    # 2. Staged replacement helper during engine install (QuickJS binary mock)
+    bin_dir = tmp_path / "bin"
+    ext_dir = tmp_path / "ext"
+    ver_file = tmp_path / "engine_versions.json"
+    monkeypatch.setattr("app.engine_updater.BIN_DIR", bin_dir)
+    monkeypatch.setattr("app.engine_updater.YTDLP_EXT_DIR", ext_dir)
+    monkeypatch.setattr("app.engine_updater.ENGINE_VERSIONS_FILE", ver_file)
+    monkeypatch.setattr("app.engine_updater._download_file", lambda _u, dest, timeout=120: dest.write_bytes(b"FAKE_QJS"))
+    upd = EngineComponentUpdate("quickjs", "QuickJS", "0.17.0", "0.18.0", True, "https://example.com/qjs.exe")
+    assert install_engine_update(upd) is False
+    assert (bin_dir / "qjs.exe").read_bytes() == b"FAKE_QJS"
+
+    # 3. Comments pagination UI ("Load More")
+    cfg = ConfigManager(path=tmp_path / "cfg_v140.json")
+    cfg.set("speech_announcements", False)
+    yt = YouTubeService(cfg)
+    calls: list[str | None] = []
+
+    def _fake_paged(_url, limit=None, continuation=None):
+        calls.append(continuation)
+        if continuation is None:
+            return [CommentItem("Alice", "First page", "10", "1 day ago")], "TOK_PAGE_2"
+        return [CommentItem("Bob", "Second page", "5", "2 days ago")], None
+
+    monkeypatch.setattr(yt, "get_video_comments_paged", _fake_paged)
+    app = wx.App(False)
+    try:
+        dlg = CommentsDialog(None, yt, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Test")
+        dlg._populate([CommentItem("Alice", "First page", "10", "1 day ago")], "TOK_PAGE_2", None)
+        assert dlg.load_more_btn.IsShown() is True
+        dlg._on_more_done([CommentItem("Bob", "Second page", "5", "2 days ago")], None, None)
+        assert len(dlg.comments) == 2
+        assert dlg.load_more_btn.IsShown() is False
+        dlg.Destroy()
+    finally:
+        app.Destroy()
+
 

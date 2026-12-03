@@ -45,6 +45,7 @@ class MpvPlayer:
             mpv_kwargs["wid"] = str(int(wid))
 
         self._mpv = mpv.MPV(**mpv_kwargs)
+        self.apply_settings()
 
         @self._mpv.event_callback("end-file")
         def _on_end_file(event) -> None:
@@ -224,12 +225,41 @@ class MpvPlayer:
             except Exception:
                 return 0.0
 
+    def get_audio_devices(self) -> list[tuple[str, str]]:
+        """Return available audio output devices as [(mpv_device_name, human_label), ...]."""
+        with self._lock:
+            devices: list[tuple[str, str]] = [("auto", "Autoselect device")]
+            try:
+                raw = self._mpv.audio_device_list or []
+                for entry in raw:
+                    if not isinstance(entry, dict):
+                        continue
+                    name = str(entry.get("name") or "").strip()
+                    desc = str(entry.get("description") or name).strip()
+                    if not name:
+                        continue
+                    if name == "auto":
+                        devices[0] = ("auto", desc)
+                    else:
+                        devices.append((name, desc))
+            except Exception:
+                pass
+            return devices
+
     def apply_settings(self) -> None:
         with self._lock:
             try:
                 self._mpv["hwdec"] = str(self.config.get("playback", "hwdec", default="auto") or "auto")
             except Exception:
                 pass
+            try:
+                audio_dev = str(self.config.get("playback", "audio_device", default="auto") or "auto")
+                self._mpv["audio-device"] = audio_dev
+            except Exception:
+                try:
+                    self._mpv["audio-device"] = "auto"
+                except Exception:
+                    pass
 
     def shutdown(self) -> None:
         with self._lock:

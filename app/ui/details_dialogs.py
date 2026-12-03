@@ -206,6 +206,11 @@ class CommentsDialog(wx.Dialog):
         self.list_ctrl.InsertColumn(3, _("details.col.likes"), width=70)
         vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
 
+        self.load_more_btn = wx.Button(panel, label=_("main.load_more", count=int(yt.config.get("comments_limit", default=40) or 40)))
+        self.load_more_btn.Disable()
+        self.load_more_btn.Hide()
+        vbox.Add(self.load_more_btn, 0, wx.LEFT | wx.RIGHT | wx.TOP | wx.EXPAND, 10)
+
         self.detail_txt = wx.TextCtrl(
             panel,
             value="",
@@ -227,7 +232,12 @@ class CommentsDialog(wx.Dialog):
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 
+        self._panel = panel
+        self._next_continuation: str | None = None
+        self._loading_more = False
+
         self.list_ctrl.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_select)
+        self.load_more_btn.Bind(wx.EVT_BUTTON, self._on_load_more)
         copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
         self.list_ctrl.SetFocus()
@@ -236,22 +246,36 @@ class CommentsDialog(wx.Dialog):
 
     def _load_worker(self) -> None:
         try:
-            items = self.yt.get_video_comments(self.url)
-            wx.CallAfter(self._populate, items, None)
+            items, next_tok = self.yt.get_video_comments_paged(self.url, continuation=None)
+            wx.CallAfter(self._populate, items, next_tok, None)
         except Exception as exc:
-            wx.CallAfter(self._populate, [], str(exc))
+            wx.CallAfter(self._populate, [], None, str(exc))
 
-    def _populate(self, items: list[CommentItem], err: str | None) -> None:
+    def _update_load_more_state(self) -> None:
+        show = bool(self._next_continuation)
+        page_sz = int(self.yt.config.get("comments_limit", default=40) or 40)
+        if show:
+            self.load_more_btn.SetLabel(_("main.load_more", count=page_sz))
+            self.load_more_btn.Enable(not self._loading_more)
+            self.load_more_btn.Show(True)
+        else:
+            self.load_more_btn.Disable()
+            self.load_more_btn.Hide()
+        self._panel.Layout()
+
+    def _populate(self, items: list[CommentItem], next_tok: str | None, err: str | None) -> None:
         if not self:
             return
         if err:
             self.status_lbl.SetLabel(_("main.status.error", error=err))
             return
         self.comments = items
+        self._next_continuation = next_tok
         self.list_ctrl.DeleteAllItems()
         if not items:
+            self._update_load_more_state()
             self.status_lbl.SetLabel(_("details.no_comments"))
-            speaker.say(_("details.no_comments"))
+            speaker.say(_("details.no_comments"), category="search")
             return
 
         self.status_lbl.SetLabel(_("main.status.found", count=len(items)))
@@ -262,10 +286,59 @@ class CommentsDialog(wx.Dialog):
             self.list_ctrl.SetItem(row, 2, localize_comment_time(c.time_text))
             self.list_ctrl.SetItem(row, 3, c.likes)
 
+        self._update_load_more_state()
         self.list_ctrl.Select(0)
         self.list_ctrl.Focus(0)
         self._show_comment(0)
-        speaker.say(_("main.status.found", count=len(items)))
+        speaker.say(_("main.status.found", count=len(items)), category="search")
+
+    def _on_load_more(self, _event: wx.CommandEvent) -> None:
+        if self._loading_more or not self._next_continuation:
+            return
+        self._loading_more = True
+        self.load_more_btn.Disable()
+        tok = self._next_continuation
+        self.status_lbl.SetLabel(_("main.status.loading_more"))
+        speaker.say(_("main.status.loading_more"), category="search")
+
+        def _worker() -> None:
+            try:
+                more, next_tok = self.yt.get_video_comments_paged(self.url, continuation=tok)
+                wx.CallAfter(self._on_more_done, more, next_tok, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_more_done, [], None, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_more_done(self, more: list[CommentItem], next_tok: str | None, err: str | None) -> None:
+        if not self:
+            return
+        self._loading_more = False
+        if err:
+            self._update_load_more_state()
+            self.status_lbl.SetLabel(_("main.status.error", error=err))
+            return
+        self._next_continuation = next_tok if more else None
+        base_idx = len(self.comments)
+        self.comments.extend(more)
+        for offset, c in enumerate(more):
+            preview = " ".join(c.text.split())
+            row = self.list_ctrl.InsertItem(base_idx + offset, c.author)
+            self.list_ctrl.SetItem(row, 1, preview[:120])
+            self.list_ctrl.SetItem(row, 2, localize_comment_time(c.time_text))
+            self.list_ctrl.SetItem(row, 3, c.likes)
+        self._update_load_more_state()
+        if self._next_continuation:
+            msg = _("main.status.loaded_more", added=len(more), total=len(self.comments))
+        else:
+            msg = _("main.status.all_loaded", total=len(self.comments))
+        self.status_lbl.SetLabel(msg)
+        if more:
+            self.list_ctrl.Select(base_idx)
+            self.list_ctrl.Focus(base_idx)
+            self._show_comment(base_idx)
+            self.list_ctrl.SetFocus()
+        speaker.say(msg, category="search")
 
     def _show_comment(self, idx: int) -> None:
         if 0 <= idx < len(self.comments):

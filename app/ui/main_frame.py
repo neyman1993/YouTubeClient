@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import datetime
 import os
 import random
+import re
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from typing import Any, Callable
 
@@ -14,6 +17,7 @@ from app.accessibility import copy_text_to_clipboard, speaker
 from app.app_updater import check_app_updates
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
+from app.engine_updater import check_all_engine_updates, install_engine_update
 from app.hotkeys import (
     HotkeyManager,
     TEXT_SAFE_PASS_KEYS,
@@ -97,7 +101,12 @@ class MainFrame(wx.Frame):
         self.download_manager = DownloadManager(self.yt, on_update=self._on_download_update)
 
         self.results: list[VideoItem] = []
+        self._raw_results: list[VideoItem] = []
         self._history: list[tuple[list[VideoItem], int]] = []
+        self._sort_mode: str = "default"
+        self._sort_reverse: bool = False
+        self._sort_menu_items: dict[str, wx.MenuItem] = {}
+        self._sort_reverse_menu_item: wx.MenuItem | None = None
         self._marked_indices: set[int] = set()
         self._mark_mode: bool = False
         self._suppress_mark_events: bool = False
@@ -141,6 +150,7 @@ class MainFrame(wx.Frame):
         if (
             self.config.get("engine", "check_updates_on_start", default=False)
             or self.config.get("engine", "auto_update_ytdlp_on_start", default=False)
+            or self.config.get("engine", "auto_update_engines_on_start", default=True)
             or self.config.get("engine", "check_app_updates_on_start", default=True)
         ):
             self._silent_startup_update_check()
@@ -241,6 +251,7 @@ class MainFrame(wx.Frame):
         self.search_btn.Bind(wx.EVT_BUTTON, lambda _e: self._start_search())
 
         self.results_list.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._play_selected(audio_only=None))
+        self.results_list.Bind(wx.EVT_LIST_COL_CLICK, self._on_results_col_click)
         self.results_list.Bind(wx.EVT_CONTEXT_MENU, self._on_results_context_menu)
         self.results_list.Bind(wx.EVT_LIST_ITEM_CHECKED, self._on_results_item_checked)
         self.results_list.Bind(wx.EVT_LIST_ITEM_UNCHECKED, self._on_results_item_unchecked)
@@ -279,6 +290,24 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_view, _("menu.view.playlists"), self._show_google_playlists)
         self._add_menu_item(m_view, _("menu.view.liked"), self._show_google_liked)
         self._add_menu_item(m_view, _("menu.view.favorites"), self._show_favorites)
+        m_view.AppendSeparator()
+        m_sort = wx.Menu()
+        self._sort_menu_items = {}
+        for mode, lbl_key, hk_act in (
+            ("default", "menu.sort.default", "sort_default"),
+            ("title", "menu.sort.title", "sort_title"),
+            ("channel", "menu.sort.channel", "sort_channel"),
+            ("duration", "menu.sort.duration", "sort_duration"),
+            ("date", "menu.sort.date", "sort_date"),
+        ):
+            mit = m_sort.AppendRadioItem(wx.ID_ANY, self._lbl_with_hk(_(lbl_key), hk_act))
+            self.Bind(wx.EVT_MENU, lambda _e, m=mode: self._set_sort_mode(m, toggle_if_same=False), mit)
+            self._sort_menu_items[mode] = mit
+        m_sort.AppendSeparator()
+        self._sort_reverse_menu_item = m_sort.AppendCheckItem(wx.ID_ANY, _("menu.sort.reverse"))
+        self.Bind(wx.EVT_MENU, self._on_toggle_sort_reverse_menu, self._sort_reverse_menu_item)
+        self._sync_sort_menu_checks()
+        m_view.AppendSubMenu(m_sort, _("menu.view.sort"))
         m_view.AppendSeparator()
         self.toggle_video_menu_item = m_view.AppendCheckItem(wx.ID_ANY, _("menu.view.toggle_video"))
         self.toggle_video_menu_item.Check(bool(self.config.get("playback", "show_video_panel", default=False)))
@@ -492,6 +521,11 @@ class MainFrame(wx.Frame):
             "open_in_browser": self._open_selected_in_browser,
             "focus_search": self._focus_search,
             "load_subscriptions": self._show_subscribed_channels,
+            "sort_default": lambda: self._set_sort_mode("default", toggle_if_same=False),
+            "sort_title": lambda: self._set_sort_mode("title"),
+            "sort_channel": lambda: self._set_sort_mode("channel"),
+            "sort_duration": lambda: self._set_sort_mode("duration"),
+            "sort_date": lambda: self._set_sort_mode("date"),
             "open_settings": self._open_settings,
             "open_user_guide": self._open_user_guide_dialog,
         }
@@ -529,6 +563,133 @@ class MainFrame(wx.Frame):
             self.load_more_btn.Hide()
         self.root_panel.Layout()
 
+    def _sync_sort_menu_checks(self) -> None:
+        item = self._sort_menu_items.get(self._sort_mode)
+        if item is not None:
+            item.Check(True)
+        if self._sort_reverse_menu_item is not None:
+            self._sort_reverse_menu_item.Check(self._sort_reverse)
+
+    def _on_results_col_click(self, event: wx.ListEvent) -> None:
+        col_map = {0: "title", 1: "channel", 2: "duration", 3: "date"}
+        mode = col_map.get(event.GetColumn())
+        if mode:
+            self._set_sort_mode(mode, toggle_if_same=True)
+
+    def _on_toggle_sort_reverse_menu(self, _event: wx.CommandEvent) -> None:
+        self._sort_reverse = bool(self._sort_reverse_menu_item.IsChecked()) if self._sort_reverse_menu_item else (not self._sort_reverse)
+        self._apply_live_sort(announce=True)
+
+    def _set_sort_mode(self, mode: str, toggle_if_same: bool = True) -> None:
+        if mode == self._sort_mode and toggle_if_same:
+            self._sort_reverse = not self._sort_reverse
+        else:
+            self._sort_mode = mode
+            self._sort_reverse = (mode == "date")
+        self._sync_sort_menu_checks()
+        self._apply_live_sort(announce=True)
+
+    @staticmethod
+    def _parse_date_sort_key(item: VideoItem) -> float:
+        if item.published_ts:
+            v = float(item.published_ts)
+            if 19000000 <= v <= 29999999:
+                y, rest = divmod(int(v), 10000)
+                m, d = divmod(rest, 100)
+                try:
+                    return datetime.datetime(y, max(1, m), max(1, d), tzinfo=datetime.timezone.utc).timestamp()
+                except ValueError:
+                    pass
+            return v
+        pub = (item.published or "").strip()
+        if not pub:
+            return 0.0
+        m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", pub)
+        if m:
+            try:
+                return datetime.datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), tzinfo=datetime.timezone.utc).timestamp()
+            except ValueError:
+                return 0.0
+        low = pub.lower()
+        rel = re.search(r"(\d+)\s+(sec|second|min|minute|hour|day|week|month|year|сек|мин|час|дн|ден|нед|мес|год|лет|san|dəq|dak|saat|gün|həft|haf|ay|il|yıl)", low)
+        if rel:
+            num = float(rel.group(1))
+            unit = rel.group(2)
+            mult = 1.0
+            if unit.startswith(("min", "мин", "dəq", "dak")):
+                mult = 60.0
+            elif unit.startswith(("hour", "час", "saat")):
+                mult = 3600.0
+            elif unit.startswith(("day", "дн", "ден", "gün")):
+                mult = 86400.0
+            elif unit.startswith(("week", "нед", "həft", "haf")):
+                mult = 7 * 86400.0
+            elif unit.startswith(("month", "мес", "ay")):
+                mult = 30 * 86400.0
+            elif unit.startswith(("year", "год", "лет", "il", "yıl")):
+                mult = 365 * 86400.0
+            return time.time() - num * mult
+        return 0.0
+
+    def _sort_items(self, items: list[VideoItem]) -> list[VideoItem]:
+        base = list(items)
+        if self._sort_mode == "default":
+            return list(reversed(base)) if self._sort_reverse else base
+        if self._sort_mode == "title":
+            return sorted(base, key=lambda it: (it.title or "").casefold(), reverse=self._sort_reverse)
+        if self._sort_mode == "channel":
+            return sorted(base, key=lambda it: ((it.channel or "").casefold(), (it.title or "").casefold()), reverse=self._sort_reverse)
+        if self._sort_mode == "duration":
+            return sorted(base, key=lambda it: (float(it.duration_sec or 0.0), (it.title or "").casefold()), reverse=self._sort_reverse)
+        if self._sort_mode == "date":
+            return sorted(base, key=lambda it: (self._parse_date_sort_key(it), (it.title or "").casefold()), reverse=self._sort_reverse)
+        return base
+
+    def _apply_live_sort(self, announce: bool = True) -> None:
+        if not self._raw_results:
+            if announce:
+                dir_lbl = _("menu.sort.desc") if self._sort_reverse else _("menu.sort.asc")
+                mode_lbl = _(f"menu.sort.{self._sort_mode}")
+                self._announce_status(_("msg.sorted_by", mode=mode_lbl, dir=dir_lbl), category="search")
+            return
+        sel = self._get_selected_item()
+        sel_key = (sel.video_id or sel.url) if sel else ""
+        marked_keys = {
+            (self.results[idx].video_id or self.results[idx].url)
+            for idx in self._marked_indices
+            if 0 <= idx < len(self.results)
+        }
+        sorted_items = self._sort_items(self._raw_results)
+        self.results = sorted_items
+
+        self._suppress_mark_events = True
+        try:
+            self.results_list.DeleteAllItems()
+            new_sel = 0
+            new_marked: set[int] = set()
+            for idx, item in enumerate(sorted_items):
+                row = self.results_list.InsertItem(idx, item.title)
+                self.results_list.SetItem(row, 1, item.channel)
+                self.results_list.SetItem(row, 2, item.duration_str)
+                self.results_list.SetItem(row, 3, item.published)
+                k = item.video_id or item.url
+                if k and k == sel_key:
+                    new_sel = idx
+                if self._mark_mode and self.results_list.HasCheckBoxes() and k and k in marked_keys:
+                    self.results_list.CheckItem(row, True)
+                    new_marked.add(idx)
+            self._marked_indices = new_marked
+        finally:
+            self._suppress_mark_events = False
+
+        if sorted_items:
+            self.results_list.Select(new_sel)
+            self.results_list.Focus(new_sel)
+        if announce:
+            dir_lbl = _("menu.sort.desc") if self._sort_reverse else _("menu.sort.asc")
+            mode_lbl = _(f"menu.sort.{self._sort_mode}")
+            self._announce_status(_("msg.sorted_by", mode=mode_lbl, dir=dir_lbl), category="search")
+
     def _set_results(
         self,
         items: list[VideoItem],
@@ -539,32 +700,34 @@ class MainFrame(wx.Frame):
         paging_source: dict[str, Any] | None = None,
         next_start: int | None = None,
     ) -> None:
-        if push_history and self.results:
+        if push_history and self._raw_results:
             prev_sel = max(0, self.results_list.GetFirstSelected())
             self._history.append(
-                (list(self.results), prev_sel, self._paging_source, self._next_start, self._has_more)
+                (list(self._raw_results), prev_sel, self._paging_source, self._next_start, self._has_more)
             )
             if len(self._history) > 25:
                 self._history.pop(0)
 
         self._paging_seq += 1
         self._exit_mark_mode(announce=False, refocus=False)
-        self.results = list(items)
+        self._raw_results = list(items)
+        sorted_items = self._sort_items(self._raw_results)
+        self.results = sorted_items
         self._paging_source = paging_source
         self._has_more = has_more
         self._next_start = next_start if next_start is not None else (len(items) + 1)
 
         self.results_list.DeleteAllItems()
-        for idx, item in enumerate(items):
+        for idx, item in enumerate(sorted_items):
             row = self.results_list.InsertItem(idx, item.title)
             self.results_list.SetItem(row, 1, item.channel)
             self.results_list.SetItem(row, 2, item.duration_str)
             self.results_list.SetItem(row, 3, item.published)
         self._update_load_more_btn()
-        msg = _("main.status.found", count=len(items))
+        msg = _("main.status.found", count=len(sorted_items))
         self.SetStatusText(msg)
-        if items:
-            target_sel = max(0, min(select_idx, len(items) - 1))
+        if sorted_items:
+            target_sel = max(0, min(select_idx, len(sorted_items) - 1))
             self.results_list.Select(target_sel)
             self.results_list.Focus(target_sel)
             self.results_list.SetFocus()
@@ -572,7 +735,7 @@ class MainFrame(wx.Frame):
             speaker.say(msg, category="search")
 
     def _append_results(self, new_items: list[VideoItem], has_more: bool, next_start: int) -> None:
-        existing_keys = {(it.video_id or it.url) for it in self.results}
+        existing_keys = {(it.video_id or it.url) for it in self._raw_results}
         added_items: list[VideoItem] = []
         for it in new_items:
             key = it.video_id or it.url
@@ -582,13 +745,17 @@ class MainFrame(wx.Frame):
                 existing_keys.add(key)
             added_items.append(it)
 
-        base_idx = len(self.results)
-        self.results.extend(added_items)
-        for offset, item in enumerate(added_items):
-            row = self.results_list.InsertItem(base_idx + offset, item.title)
-            self.results_list.SetItem(row, 1, item.channel)
-            self.results_list.SetItem(row, 2, item.duration_str)
-            self.results_list.SetItem(row, 3, item.published)
+        self._raw_results.extend(added_items)
+        if self._sort_mode == "default" and not self._sort_reverse:
+            base_idx = len(self.results)
+            self.results.extend(added_items)
+            for offset, item in enumerate(added_items):
+                row = self.results_list.InsertItem(base_idx + offset, item.title)
+                self.results_list.SetItem(row, 1, item.channel)
+                self.results_list.SetItem(row, 2, item.duration_str)
+                self.results_list.SetItem(row, 3, item.published)
+        else:
+            self._apply_live_sort(announce=False)
 
         self._next_start = next_start
         self._has_more = bool(has_more and len(new_items) > 0)
@@ -799,6 +966,7 @@ class MainFrame(wx.Frame):
 
             link_sub = wx.Menu()
             self._add_menu_item(link_sub, _("ctx.copy_url"), self._copy_selected_url)
+            self._add_menu_item(link_sub, _("ctx.copy_direct_url"), self._copy_selected_direct_url)
             self._add_menu_item(link_sub, _("ctx.open_browser"), self._open_selected_in_browser)
             menu.AppendSubMenu(link_sub, _("ctx.group_link"))
 
@@ -1618,6 +1786,44 @@ class MainFrame(wx.Frame):
         if copy_text_to_clipboard(item.url):
             self._announce_status(_("msg.copied"), category="actions")
 
+    def _copy_selected_direct_url(self) -> None:
+        item = self._get_selected_item()
+        if not item:
+            speaker.say(_("msg.select_item"), category="actions")
+            return
+        if item.item_type != "video":
+            self._announce_status(_("msg.video_only_action"), category="actions")
+            return
+        self._announce_status(_("msg.resolving_direct_url"), category="actions")
+        use_audio_only = bool(self.config.get("playback", "audio_only_default", default=True))
+        afid = (
+            self._active_audio_format_id
+            if (self._current_item and self._current_item.url == item.url)
+            else None
+        )
+
+        def _worker() -> None:
+            try:
+                primary_url, _sep, _hdr, _ttl = self.yt.resolve_stream_urls(
+                    item.url,
+                    audio_only=use_audio_only,
+                    audio_format_id=afid,
+                )
+                wx.CallAfter(self._on_direct_url_ready, primary_url, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_direct_url_ready, "", str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_direct_url_ready(self, direct_url: str, err: str | None) -> None:
+        if not self:
+            return
+        if err or not direct_url:
+            self._report_error(err or "Could not resolve direct URL.")
+            return
+        if copy_text_to_clipboard(direct_url):
+            self._announce_status(_("msg.direct_url_copied"), category="actions")
+
     def _open_selected_in_browser(self) -> None:
         item = self._get_selected_item()
         if not item:
@@ -1787,6 +1993,7 @@ class MainFrame(wx.Frame):
         check_app = bool(self.config.get("engine", "check_app_updates_on_start", default=True))
         check_yt = bool(self.config.get("engine", "check_updates_on_start", default=False))
         auto_yt = bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False))
+        auto_engines = bool(self.config.get("engine", "auto_update_engines_on_start", default=True))
         yt_ch = str(self.config.get("engine", "ytdlp_channel", default="stable") or "stable")
 
         def _worker() -> None:
@@ -1797,7 +2004,43 @@ class MainFrame(wx.Frame):
                         wx.CallAfter(self._on_startup_app_update_found, ares)
                 except Exception:
                     pass
-            if check_yt or auto_yt:
+            if auto_engines:
+                try:
+                    all_upds = check_all_engine_updates(ytdlp_channel=yt_ch)
+                    to_install = [
+                        u for u in all_upds
+                        if u.update_available and (u.key != "ytdlp" or auto_yt)
+                    ]
+                    if to_install:
+                        wx.CallAfter(
+                            self._announce_status,
+                            _("settings.engines_updating", count=len(to_install)),
+                            "actions",
+                        )
+                        done_names: list[str] = []
+                        need_restart = False
+                        for upd in to_install:
+                            try:
+                                if install_engine_update(upd):
+                                    need_restart = True
+                                done_names.append(f"{upd.name} {upd.latest_version}")
+                            except Exception:
+                                pass
+                        if done_names:
+                            msg = _("settings.engines_updated", items=", ".join(done_names))
+                            if need_restart:
+                                msg = f"{msg} ({_('settings.engines_restart_note')})"
+                            wx.CallAfter(self._announce_status, msg, "actions")
+                    elif check_yt:
+                        yt_u = next((u for u in all_upds if u.key == "ytdlp"), None)
+                        if yt_u and yt_u.update_available:
+                            wx.CallAfter(
+                                self.SetStatusText,
+                                _("settings.upd_available", latest=yt_u.latest_version, current=yt_u.current_version),
+                            )
+                except Exception:
+                    pass
+            elif check_yt or auto_yt:
                 try:
                     res = check_for_updates(channel=yt_ch)
                     if res.update_available:
@@ -1805,11 +2048,13 @@ class MainFrame(wx.Frame):
                             wx.CallAfter(
                                 self._announce_status,
                                 _("settings.upd_auto_updating", version=res.latest_version),
+                                "actions",
                             )
                             install_update(res.download_url)
                             wx.CallAfter(
                                 self._announce_status,
                                 _("settings.upd_installed", version=res.latest_version),
+                                "actions",
                             )
                         else:
                             wx.CallAfter(

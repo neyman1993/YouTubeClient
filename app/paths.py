@@ -61,6 +61,15 @@ def setup_portable_environment() -> None:
     """Configure PATH, DLL directories, and external yt-dlp override before imports."""
     ensure_portable_dirs()
 
+    # Finalize any staged binary replacements (e.g. libmpv-2.dll.new downloaded during previous run)
+    if BIN_DIR.is_dir():
+        for staged in BIN_DIR.glob("*.new"):
+            target = staged.with_name(staged.stem)
+            try:
+                staged.replace(target)
+            except OSError:
+                pass
+
     # Allow live-updated external yt_dlp package to take precedence over frozen/site-packages
     ext_pkg = YTDLP_EXT_DIR / "yt_dlp" / "__init__.py"
     if ext_pkg.exists():
