@@ -276,10 +276,20 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         about_dlg = AboutDialog(frame)
         about_txt = about_dlg.info_ctrl.GetValue()
         assert "Neyman Agayev" in about_txt and "neyman.agayev@gmail.com" in about_txt
+        assert "ytdlp_ext" not in about_txt and "Bundled" not in about_txt
         about_dlg.Destroy()
 
+        from app.theme import apply_theme
+        assert apply_theme(frame, "dark") is True
+        assert frame.GetBackgroundColour() == wx.Colour(30, 30, 30)
+        assert apply_theme(frame, "light") is False
+        assert cfg.get("theme", default="system") == "system"
+
+        settings_dlg = SettingsDialog(frame, cfg)
+        assert settings_dlg.theme_choice.GetCount() == 3
+        settings_dlg.Destroy()
+
         for dlg in (
-            SettingsDialog(frame, cfg),
             GuideDialog(frame),
             AppUpdateDialog(frame, upd_res),
             HotkeyCaptureDialog(frame, "Test", "Space"),

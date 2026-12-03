@@ -120,6 +120,7 @@
   "msg.download_failed": "Download failed: {error}",
   "msg.no_subs": "No subscriptions found. Connect Google Account or import subscriptions.",
   "msg.restart_lang": "Language changed. Some elements will update immediately; restart the app for full menu translation.",
+  "msg.restart_lang_prompt": "Language changed. Restart the application now so the entire interface updates?\n\nClick Yes to restart now, or No to keep working.",
   "msg.enter_url": "Enter YouTube video, channel, or playlist URL:",
   "msg.open_url_title": "Open URL",
 
@@ -195,6 +196,10 @@
   "settings.lang.en": "English",
   "settings.lang.tr": "Turkish (Türkçe)",
   "settings.lang.az": "Azerbaijani (Azərbaycan)",
+  "settings.theme_label": "Theme:",
+  "settings.theme.system": "System",
+  "settings.theme.light": "Light",
+  "settings.theme.dark": "Dark",
   "settings.speech_announce": "Announce events to screen reader (NVDA / JAWS)",
   "settings.search_limit": "Items per page:",
   "settings.limit_unlimited": "Unlimited (all)",

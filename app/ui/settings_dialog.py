@@ -14,6 +14,7 @@ from app.config import DEFAULT_HOTKEYS, ConfigManager
 from app.hotkeys import ACTION_ORDER, format_shortcut_display
 from app.i18n import _
 from app.paths import resolve_download_folder
+from app.theme import apply_theme, set_active_theme_mode
 from app.ui.details_dialogs import AppUpdateDialog
 from app.ui.hotkey_dialog import HotkeyCaptureDialog
 from app.version import APP_VERSION
@@ -30,6 +31,11 @@ LANG_CHOICES = [
     ("en", "settings.lang.en"),
     ("tr", "settings.lang.tr"),
     ("az", "settings.lang.az"),
+]
+THEME_MODES = [
+    ("system", "settings.theme.system"),
+    ("light", "settings.theme.light"),
+    ("dark", "settings.theme.dark"),
 ]
 
 AUDIO_FORMATS = ["mp3", "m4a", "opus"]
@@ -105,6 +111,7 @@ class SettingsDialog(wx.Dialog):
         root.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
         panel.SetSizer(root)
+        apply_theme(self)
         self.CentreOnParent()
 
         ok_btn.Bind(wx.EVT_BUTTON, self._on_save)
@@ -125,6 +132,13 @@ class SettingsDialog(wx.Dialog):
         lang_idx = next((i for i, (code, _lbl) in enumerate(LANG_CHOICES) if code == cur_lang), 0)
         self.lang_choice.SetSelection(lang_idx)
         grid.Add(self.lang_choice, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=_("settings.theme_label")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.theme_choice = wx.Choice(page, choices=[_(k) for _code, k in THEME_MODES])
+        cur_theme = str(self.config.get("theme", default="system") or "system").lower()
+        theme_idx = next((i for i, (code, _lbl) in enumerate(THEME_MODES) if code == cur_theme), 0)
+        self.theme_choice.SetSelection(theme_idx)
+        grid.Add(self.theme_choice, 0, wx.EXPAND)
 
         grid.Add(wx.StaticText(page, label=_("settings.search_limit")), 0, wx.ALIGN_CENTER_VERTICAL)
         limit_labels = [_(lbl) if lbl.startswith("settings.") else lbl for _val, lbl in SEARCH_LIMIT_CHOICES]
@@ -640,6 +654,9 @@ class SettingsDialog(wx.Dialog):
         self.language_changed = old_lang != new_lang
 
         self.config.data["language"] = new_lang
+        new_theme = THEME_MODES[self.theme_choice.GetSelection()][0]
+        self.config.data["theme"] = new_theme
+        set_active_theme_mode(new_theme)
         self.config.data["speech_announcements"] = self.speech_cb.GetValue()
         self.config.data["search_limit"] = SEARCH_LIMIT_CHOICES[self.search_limit_choice.GetSelection()][0]
         self.config.data["comments_limit"] = self.comments_limit_spin.GetValue()

@@ -120,6 +120,7 @@
   "msg.download_failed": "Ошибка загрузки: {error}",
   "msg.no_subs": "Подписки не найдены. Войдите в Google или импортируйте подписки из файла.",
   "msg.restart_lang": "Язык изменён. Для полного перевода всех пунктов меню перезапустите программу.",
+  "msg.restart_lang_prompt": "Язык изменён. Перезапустить программу сейчас, чтобы полностью применить перевод интерфейса?\n\nНажмите «Да» для перезапуска или «Нет», чтобы продолжить работу.",
   "msg.enter_url": "Введите ссылку на видео, канал или плейлист YouTube:",
   "msg.open_url_title": "Открыть ссылку",
 
@@ -195,6 +196,10 @@
   "settings.lang.en": "Английский (English)",
   "settings.lang.tr": "Турецкий (Türkçe)",
   "settings.lang.az": "Азербайджанский (Azərbaycan)",
+  "settings.theme_label": "Тема оформления:",
+  "settings.theme.system": "Системная",
+  "settings.theme.light": "Светлая",
+  "settings.theme.dark": "Тёмная",
   "settings.speech_announce": "Озвучивать события через скринридер (NVDA / JAWS)",
   "settings.search_limit": "Количество элементов на страницу:",
   "settings.limit_unlimited": "Неограниченно (все)",

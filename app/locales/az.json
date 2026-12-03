@@ -120,6 +120,7 @@
   "msg.download_failed": "Yükləmə xətası: {error}",
   "msg.no_subs": "Abunəlik tapılmadı. Google hesabına daxil olun və ya abunəlikləri fayldan idxal edin.",
   "msg.restart_lang": "Dil dəyişdirildi. Bütün menyuların tam tərcüməsi üçün proqramı yenidən başladın.",
+  "msg.restart_lang_prompt": "Dil dəyişdirildi. İnterfeysin tam yenilənməsi üçün proqram indi yenidən başladılsın?\n\nYenidən başlatmaq üçün Bəli, işə davam etmək üçün Xeyr seçin.",
   "msg.enter_url": "YouTube video, kanal və ya pleylist linkini daxil edin:",
   "msg.open_url_title": "Link aç",
 
@@ -195,6 +196,10 @@
   "settings.lang.en": "İngilis dili (English)",
   "settings.lang.tr": "Türk dili (Türkçe)",
   "settings.lang.az": "Azərbaycan dili",
+  "settings.theme_label": "Görünüş mövzusu:",
+  "settings.theme.system": "Sistem",
+  "settings.theme.light": "İşıqlı",
+  "settings.theme.dark": "Qaranlıq",
   "settings.speech_announce": "Hadisələri ekran oxuyucuya səsləndir (NVDA / JAWS)",
   "settings.search_limit": "Səhifə başına element sayı:",
   "settings.limit_unlimited": "Limitsiz (hamısı)",

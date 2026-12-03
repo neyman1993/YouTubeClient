@@ -120,6 +120,7 @@
   "msg.download_failed": "İndirme hatası: {error}",
   "msg.no_subs": "Abonelik bulunamadı. Google hesabıyla giriş yapın veya abonelikleri içe aktarın.",
   "msg.restart_lang": "Dil değiştirildi. Menülerin tamamen çevrilmesi için programı yeniden başlatın.",
+  "msg.restart_lang_prompt": "Dil değiştirildi. Arayüzün tamamen güncellenmesi için program şimdi yeniden başlatılsın mı?\n\nYeniden başlatmak için Evet'e, devam etmek için Hayır'a basın.",
   "msg.enter_url": "YouTube video, kanal veya oynatma listesi bağlantısını girin:",
   "msg.open_url_title": "Bağlantı Aç",
 
@@ -195,6 +196,10 @@
   "settings.lang.en": "İngilizce (English)",
   "settings.lang.tr": "Türkçe",
   "settings.lang.az": "Azerbaycanca (Azərbaycan)",
+  "settings.theme_label": "Tema:",
+  "settings.theme.system": "Sistem",
+  "settings.theme.light": "Açık",
+  "settings.theme.dark": "Koyu",
   "settings.speech_announce": "Olayları ekran okuyucuya bildir (NVDA / JAWS)",
   "settings.search_limit": "Sayfa başına öğe sayısı:",
   "settings.limit_unlimited": "Sınırsız (tümü)",

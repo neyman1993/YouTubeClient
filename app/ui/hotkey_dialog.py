@@ -5,6 +5,7 @@ import wx
 from app.accessibility import speaker
 from app.hotkeys import format_shortcut_display, key_event_to_shortcut
 from app.i18n import _
+from app.theme import apply_theme
 
 
 class HotkeyCaptureDialog(wx.Dialog):
@@ -40,6 +41,7 @@ class HotkeyCaptureDialog(wx.Dialog):
         vbox.Add(btn_row, 0, wx.ALL | wx.EXPAND, 12)
 
         panel.SetSizer(vbox)
+        apply_theme(self)
         self.CentreOnParent()
 
         self.clear_btn.Bind(wx.EVT_BUTTON, self._on_clear)

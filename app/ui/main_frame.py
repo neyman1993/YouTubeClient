@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import os
 import random
+import subprocess
+import sys
 import threading
 import webbrowser
-from typing import Callable
+from typing import Any, Callable
 
 import wx
 
@@ -19,8 +21,9 @@ from app.hotkeys import (
     key_event_to_shortcut,
 )
 from app.i18n import _, i18n
-from app.paths import DOCS_DIR
+from app.paths import APP_DIR, DOCS_DIR
 from app.player import MpvPlayer
+from app.theme import apply_theme, set_active_theme_mode
 from app.ui.account_dialog import AccountDialog, GuideDialog
 from app.ui.details_dialogs import (
     AboutDialog,
@@ -76,6 +79,7 @@ class MainFrame(wx.Frame):
         super().__init__(None, title=f"{_('app.title')} v{APP_VERSION}", size=(960, 640))
         self.config = config
         speaker.enabled = bool(self.config.get("speech_announcements", default=True))
+        set_active_theme_mode(str(self.config.get("theme", default="system") or "system"))
 
         self.yt = YouTubeService(self.config)
         self.auth = AuthAndSubscriptionsService(self.config)
@@ -117,6 +121,7 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_CLOSE, self._on_close)
 
         self.Centre()
+        apply_theme(self)
         self.search_ctrl.SetFocus()
 
         if (
@@ -195,6 +200,7 @@ class MainFrame(wx.Frame):
 
         # Non-focusable Video Surface (only shown when actively playing video)
         self.video_panel = NoFocusVideoSurface(self.root_panel, size=(-1, 220))
+        self.video_panel._keep_black_surface = True  # type: ignore[attr-defined]
         self.video_panel.SetBackgroundColour(wx.BLACK)
         vbox.Add(self.video_panel, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 8)
 
@@ -1409,13 +1415,27 @@ class MainFrame(wx.Frame):
                 self.player.apply_settings()
                 self._apply_video_panel_visibility()
                 self._update_load_more_btn()
+                set_active_theme_mode(str(self.config.get("theme", default="system") or "system"))
+                apply_theme(self)
                 if dlg.language_changed:
                     i18n.set_language(str(self.config.get("language", default="system")))
                     self.SetTitle(f"{_('app.title')} v{APP_VERSION}")
                     self._build_menubar()
-                    wx.MessageBox(_("msg.restart_lang"), _("settings.title"), wx.OK | wx.ICON_INFORMATION, self)
+                    ans = wx.MessageBox(
+                        _("msg.restart_lang_prompt"),
+                        _("settings.title"),
+                        wx.YES_NO | wx.ICON_QUESTION,
+                        self,
+                    )
+                    if ans == wx.YES:
+                        self._relaunch_app()
                 else:
                     self._build_menubar()
+
+    def _relaunch_app(self) -> None:
+        cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(APP_DIR / "main.py")]
+        subprocess.Popen(cmd, close_fds=True)
+        wx.CallAfter(self.Close)
 
     def _show_about(self) -> None:
         with AboutDialog(self) as dlg:

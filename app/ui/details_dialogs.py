@@ -16,6 +16,7 @@ from app.app_updater import AppUpdateResult
 from app.config import ConfigManager
 from app.i18n import _, i18n
 from app.paths import resolve_download_folder
+from app.theme import apply_theme
 from app.youtube_service import CommentItem, VideoDetails, VideoItem, YouTubeService
 
 
@@ -129,6 +130,7 @@ class DescriptionDialog(wx.Dialog):
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
         panel.SetSizer(vbox)
+        apply_theme(self)
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 
@@ -223,6 +225,7 @@ class CommentsDialog(wx.Dialog):
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
         panel.SetSizer(vbox)
+        apply_theme(self)
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 
@@ -507,6 +510,7 @@ class DownloadsDialog(wx.Dialog):
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
         panel.SetSizer(vbox)
+        apply_theme(self)
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 
@@ -617,6 +621,7 @@ class BatchSelectDownloadDialog(wx.Dialog):
         vbox.Add(dl_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
         panel.SetSizer(vbox)
+        apply_theme(self)
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 
@@ -779,6 +784,7 @@ class AppUpdateDialog(wx.Dialog):
         vbox.Add(btn_row, 0, wx.ALL | wx.EXPAND, 10)
 
         panel.SetSizer(vbox)
+        apply_theme(self)
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 
@@ -918,12 +924,12 @@ class AboutDialog(wx.Dialog):
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
 
-        ver, src = get_current_ytdlp_info()
+        ver, _src = get_current_ytdlp_info()
         info_lines = [
             f"{_('app.title')} v{APP_VERSION}",
             _("about.developer", name=self.DEVELOPER_NAME),
             _("about.email", email=self.DEVELOPER_EMAIL),
-            f"yt-dlp: {ver} ({src})",
+            f"yt-dlp: {ver}",
             _("about.components"),
         ]
 
@@ -949,6 +955,7 @@ class AboutDialog(wx.Dialog):
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
 
         panel.SetSizer(vbox)
+        apply_theme(self)
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 

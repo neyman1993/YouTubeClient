@@ -8,6 +8,7 @@ from app.accessibility import speaker
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
 from app.i18n import _
+from app.theme import apply_theme
 
 
 class TextReadOnlyDialog(wx.Dialog):
@@ -40,6 +41,7 @@ class TextReadOnlyDialog(wx.Dialog):
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
         panel.SetSizer(vbox)
+        apply_theme(self)
         self.CentreOnParent()
 
         copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
@@ -174,6 +176,7 @@ class AccountDialog(wx.Dialog):
         main_vbox.Add(bottom, 0, wx.ALL | wx.EXPAND, 10)
 
         panel.SetSizer(main_vbox)
+        apply_theme(self)
         self.CentreOnParent()
         self.SetEscapeId(wx.ID_CLOSE)
 

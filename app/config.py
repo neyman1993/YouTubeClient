@@ -48,6 +48,7 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "language": "system",
+    "theme": "system",
     "speech_announcements": True,
     "search_limit": 50,
     "comments_limit": 40,
