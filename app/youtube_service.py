@@ -422,11 +422,80 @@ class YouTubeService:
             )
         return comments
 
+    def _extract_info_fast_then_full(self, url: str, base_opts: dict[str, Any]) -> dict[str, Any]:
+        fast_opts = dict(base_opts)
+        fast_opts.pop("cookiefile", None)
+        fast_opts.pop("remote_components", None)
+        fast_opts["js_runtimes"] = {}
+
+        candidates: list[dict[str, Any]] = [fast_opts, base_opts]
+        if "cookiefile" in base_opts:
+            full_no_ck = dict(base_opts)
+            full_no_ck.pop("cookiefile", None)
+            candidates.append(full_no_ck)
+
+        last_exc: Exception | None = None
+        for attempt_opts in candidates:
+            try:
+                with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+                    info = ydl.extract_info(url, download=False)
+                if info:
+                    return info
+            except Exception as exc:
+                last_exc = exc
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("No stream information returned.")
+
+    def _audio_selector(self, audio_format_id: str | None = None) -> str:
+        if audio_format_id:
+            return f"{audio_format_id}/bestaudio"
+        pref = str(self.config.get("playback", "audio_track_pref", default="original") or "original").lower()
+        if pref == "original":
+            return "bestaudio[format_note*=original]/bestaudio"
+        return "bestaudio"
+
+    def get_audio_tracks(self, url: str) -> list[dict[str, Any]]:
+        """List distinct audio language tracks (Original vs Dubbed/Translated) for a video."""
+        opts = self._build_base_opts()
+        opts["skip_download"] = True
+        info = self._extract_info_fast_then_full(url, opts)
+        formats = info.get("formats") or []
+        by_lang: dict[str, dict[str, Any]] = {}
+        for f in formats:
+            if f.get("acodec") in (None, "none") or f.get("vcodec") not in (None, "none"):
+                continue
+            fid = str(f.get("format_id") or "")
+            if not fid:
+                continue
+            lang = str(f.get("language") or "").strip() or "default"
+            note = str(f.get("format_note") or "").strip()
+            pref = f.get("language_preference")
+            is_orig = bool((isinstance(pref, (int, float)) and pref >= 0) or "original" in note.lower())
+            abr = float(f.get("abr") or 0.0)
+            score = (1 if is_orig else 0, abr)
+            existing = by_lang.get(lang)
+            if existing is None or score > existing["_score"]:
+                by_lang[lang] = {
+                    "format_id": fid,
+                    "language": lang,
+                    "note": note,
+                    "is_original": is_orig,
+                    "abr": abr,
+                    "_score": score,
+                }
+        tracks = list(by_lang.values())
+        tracks.sort(key=lambda t: (0 if t["is_original"] else 1, t["language"].lower()))
+        for t in tracks:
+            t.pop("_score", None)
+        return tracks
+
     def resolve_stream_urls(
         self,
         url: str,
         audio_only: bool = False,
         max_height: int | None = None,
+        audio_format_id: str | None = None,
     ) -> tuple[str, str | None, dict[str, str], str]:
         """Resolve playable stream URL(s) for mpv.
 
@@ -436,39 +505,14 @@ class YouTubeService:
         full_opts = self._build_base_opts()
         full_opts["skip_download"] = True
 
+        audio_sel = self._audio_selector(audio_format_id)
         if audio_only:
-            fmt_selector = "bestaudio/best"
+            fmt_selector = f"{audio_sel}/best"
         else:
-            fmt_selector = f"bestvideo[height<={max_height}]+bestaudio/best[height<={max_height}]/best"
+            fmt_selector = f"bestvideo[height<={max_height}]+{audio_sel}/best[height<={max_height}]/best"
         full_opts["format"] = fmt_selector
 
-        # Fast path first (~2s vs ~12s with QuickJS): no cookiefile / no slow QuickJS unless needed
-        fast_opts = dict(full_opts)
-        fast_opts.pop("cookiefile", None)
-        fast_opts.pop("remote_components", None)
-        fast_opts["js_runtimes"] = {}
-
-        candidates: list[dict[str, Any]] = [fast_opts, full_opts]
-        if "cookiefile" in full_opts:
-            full_no_ck = dict(full_opts)
-            full_no_ck.pop("cookiefile", None)
-            candidates.append(full_no_ck)
-
-        info = None
-        last_exc: Exception | None = None
-        for attempt_opts in candidates:
-            try:
-                with yt_dlp.YoutubeDL(attempt_opts) as ydl:
-                    info = ydl.extract_info(url, download=False)
-                if info:
-                    break
-            except Exception as exc:
-                last_exc = exc
-        if not info and last_exc is not None:
-            raise last_exc
-
-        if not info:
-            raise RuntimeError("No stream information returned.")
+        info = self._extract_info_fast_then_full(url, full_opts)
 
         title = str(info.get("title") or "")
         headers: dict[str, str] = {}
@@ -521,10 +565,11 @@ class YouTubeService:
             opts["outtmpl"] = str(folder / "%(title).150B.%(ext)s")
             opts["noplaylist"] = True
 
+        audio_sel = self._audio_selector()
         if mode == "audio":
             audio_fmt = str(dl_cfg.get("audio_format") or "mp3").lower()
             mp3_bitrate = str(dl_cfg.get("mp3_bitrate") or "192")
-            opts["format"] = "bestaudio/best"
+            opts["format"] = f"{audio_sel}/best"
             opts["postprocessors"] = [
                 {
                     "key": "FFmpegExtractAudio",
@@ -536,9 +581,9 @@ class YouTubeService:
             video_fmt = str(dl_cfg.get("video_format") or "mp4").lower()
             quality = str(dl_cfg.get("video_quality") or "1080").lower()
             if quality == "best":
-                opts["format"] = "bestvideo+bestaudio/best"
+                opts["format"] = f"bestvideo+{audio_sel}/best"
             else:
-                opts["format"] = f"bestvideo[height<={quality}]+bestaudio/best[height<={quality}]/best"
+                opts["format"] = f"bestvideo[height<={quality}]+{audio_sel}/best[height<={quality}]/best"
             opts["merge_output_format"] = video_fmt
 
         final_path = {"value": ""}

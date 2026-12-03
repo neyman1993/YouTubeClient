@@ -50,6 +50,9 @@ def test_config_and_hotkeys(tmp_path: Path) -> None:
     assert hm.match("Escape") == "stop_playback"
     assert hm.match("Back") == "go_back"
     assert hm.match("Ctrl+Space") == "toggle_mark_item"
+    assert hm.match("Shift+N") == "next_track"
+    assert hm.match("Shift+P") == "prev_track"
+    assert hm.match("Ctrl+E") == "favorite_toggle"
     assert normalize_shortcut("ctrl+shift+d") == "Ctrl+Shift+D"
 
     from app.paths import APP_DIR, resolve_download_folder
@@ -167,10 +170,13 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         from app.ui.details_dialogs import (
             AboutDialog,
             AppUpdateDialog,
+            AudioTrackDialog,
             BatchSelectDownloadDialog,
             DownloadManager,
             DownloadTask,
             DownloadsDialog,
+            OnlinePlaylistDialog,
+            OpenUrlDialog,
             format_bytes,
             localize_comment_time,
         )
@@ -184,6 +190,8 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
             assert (DOCS_DIR / f"whatsnew_{lang}.html").is_file()
 
         cfg = ConfigManager(path=tmp_path / "cfg.json")
+        cfg.set("speech_announcements", False)
+        cfg.set("engine", "check_app_updates_on_start", False)
         assert cfg.get("playback", "audio_only_default") is True
         assert cfg.get("playback", "show_video_panel") is False
         assert cfg.get("playback", "repeat_mode") == "off"
@@ -294,8 +302,25 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
             AppUpdateDialog(frame, upd_res),
             HotkeyCaptureDialog(frame, "Test", "Space"),
             DownloadsDialog(frame, dm, cfg),
+            OpenUrlDialog(frame, "https://youtu.be/dQw4w9WgXcQ"),
         ):
             dlg.Destroy()
+
+        frame.auth.get_online_playlist_options = lambda _vid: [{"playlist_id": "PL1", "title": "My List", "contains": False}]  # type: ignore[method-assign]
+        frame.yt.get_audio_tracks = lambda _u: [{"format_id": "251", "language": "en", "note": "original", "is_original": True, "abr": 128}]  # type: ignore[method-assign]
+        pl_dlg = OnlinePlaylistDialog(frame, frame.auth, "dQw4w9WgXcQ", "Test")
+        at_dlg = AudioTrackDialog(frame, frame.yt, "https://youtu.be/dQw4w9WgXcQ", "Test")
+        pl_dlg.Destroy()
+        at_dlg.Destroy()
+
+        # Verify Help menu does not contain Import Guide and View menu has Favorites
+        mb = frame.GetMenuBar()
+        help_menu = mb.GetMenu(mb.GetMenuCount() - 1)
+        help_labels = [it.GetItemLabelText() for it in help_menu.GetMenuItems() if not it.IsSeparator()]
+        assert all("Import Guide" not in lbl and "импорту" not in lbl.lower() for lbl in help_labels)
+        view_menu = mb.GetMenu(1)
+        view_labels = [it.GetItemLabelText() for it in view_menu.GetMenuItems() if not it.IsSeparator()]
+        assert any("Favorites" in lbl or "Избранное" in lbl for lbl in view_labels)
 
         frame.player.shutdown()
         frame.Destroy()
@@ -400,3 +425,78 @@ def test_innertube_cookies_and_app_updater(tmp_path: Path) -> None:
     from app.ytdlp_updater import reload_ytdlp
     ver_after, _src_after = reload_ytdlp()
     assert bool(ver_after)
+
+
+def test_v130_features(tmp_path: Path, monkeypatch) -> None:
+    from app.accessibility import SPEECH_CATEGORIES, Speaker, copy_text_to_clipboard
+    from app.youtube_service import VideoItem
+
+    # 1. Speech category filtering
+    spoken: list[str] = []
+    spk = Speaker()
+    spk._speaker = type("_Out", (), {"speak": lambda _s, text, interrupt=True: spoken.append(text)})()  # type: ignore[assignment]
+    cfg = ConfigManager(path=tmp_path / "cfg_v130.json")
+    cfg.set("speech_categories", "player", False)
+    spk.apply_config(cfg)
+    assert set(SPEECH_CATEGORIES) == {"search", "player", "downloads", "actions"}
+    spk.say("Paused", category="player")
+    spk.say("Found 5", category="search")
+    assert spoken == ["Found 5"]
+
+    # 2. Persistent clipboard copy
+    assert copy_text_to_clipboard("https://youtu.be/dQw4w9WgXcQ") is True
+    app = wx.App(False)
+    try:
+        clip_text = ""
+        if wx.TheClipboard.Open():
+            obj = wx.TextDataObject()
+            if wx.TheClipboard.GetData(obj):
+                clip_text = obj.GetText()
+            wx.TheClipboard.Close()
+        assert clip_text == "https://youtu.be/dQw4w9WgXcQ"
+    finally:
+        app.Destroy()
+
+    # 3. Local Favorites persistence & toggle
+    fav_file = tmp_path / "favorites.json"
+    monkeypatch.setattr("app.auth_service.FAVORITES_FILE", fav_file)
+    auth = AuthAndSubscriptionsService(cfg)
+    v = VideoItem("vid1", "Fav Song", "https://www.youtube.com/watch?v=vid1", channel="Chan")
+    assert auth.toggle_favorite(v) is True
+    assert auth.is_favorite("vid1") is True
+    auth2 = AuthAndSubscriptionsService(cfg)
+    assert len(auth2.get_favorites()) == 1
+    assert auth2.get_favorites()[0].title == "Fav Song"
+    assert auth2.toggle_favorite(v) is False
+    assert auth2.get_favorites() == []
+
+    # 4. Multi-audio track extraction & original track preference
+    yt = YouTubeService(cfg)
+    assert yt._audio_selector("251-drc") == "251-drc/bestaudio"
+    assert "original" in yt._audio_selector(None)
+
+    seen_formats: list[str] = []
+    sample_info = {
+        "title": "MrBeast Test",
+        "url": "https://cdn/resolved",
+        "formats": [
+            {"format_id": "251-0", "vcodec": "none", "acodec": "opus", "language": "ru", "format_note": "Russian - dubbed", "language_preference": -1, "abr": 130, "url": "https://cdn/ru"},
+            {"format_id": "251-1", "vcodec": "none", "acodec": "opus", "language": "en", "format_note": "English - original (original)", "language_preference": 10, "abr": 128, "url": "https://cdn/en"},
+        ],
+    }
+
+    def _fake_extract(_u, opts):
+        seen_formats.append(str(opts.get("format") or ""))
+        return sample_info
+
+    monkeypatch.setattr(yt, "_extract_info_fast_then_full", _fake_extract)
+    tracks = yt.get_audio_tracks("https://www.youtube.com/watch?v=0e3GPea1Tyg")
+    assert len(tracks) == 2
+    assert tracks[0]["is_original"] is True
+    assert tracks[0]["language"] == "en"
+    primary, _sep, _hdr, _ttl = yt.resolve_stream_urls("https://www.youtube.com/watch?v=0e3GPea1Tyg", audio_only=True, audio_format_id="251-0")
+    assert primary == "https://cdn/resolved"
+    assert seen_formats[-1].startswith("251-0/bestaudio")
+    yt.resolve_stream_urls("https://www.youtube.com/watch?v=0e3GPea1Tyg", audio_only=True)
+    assert "bestaudio[format_note*=original]" in seen_formats[-1]
+

@@ -39,6 +39,7 @@
       <tr><td><code>Ctrl+Enter</code></td><td>Play Audio Only</td></tr>
       <tr><td><code>Space</code></td><td>Play / Pause (works ONLY while media is active; does nothing after <code>Esc</code>)</td></tr>
       <tr><td><code>Esc</code></td><td>Stop playback completely and unload stream</td></tr>
+      <tr><td><code>Shift+N</code> / <code>Shift+P</code></td><td>Next / Previous track in the current list (hardware media keys on keyboards &amp; Bluetooth headsets are also supported)</td></tr>
       <tr><td><code>Left / Right</code></td><td>Seek backward / forward (10s default)</td></tr>
       <tr><td><code>Ctrl+Left / Right</code></td><td>Fast seek (60s default)</td></tr>
       <tr><td><code>[</code> / <code>]</code></td><td>Decrease / Increase playback speed</td></tr>
@@ -47,47 +48,50 @@
       <tr><td><code>Backspace</code></td><td>Go back to previous list</td></tr>
     </tbody>
   </table>
-  <p>In <strong>Settings → Playback & Engine</strong>, you can configure <strong>Repeat mode</strong> (Off, Repeat current video, Repeat list) and <strong>Shuffle</strong> (random playback order).</p>
+  <p>In <strong>Settings → Playback &amp; Engine</strong>, you can configure <strong>Repeat mode</strong>, <strong>Shuffle</strong>, and <strong>Multi-language audio track preference</strong> (Original audio track by default, or Automatic/Dubbed). Use <strong>Playback → Select Audio Track / Dub...</strong> or the context menu to choose a specific track.</p>
 
-  <h2>4. Details, Comments, Channels & Playlists</h2>
+  <h2>4. Details, Comments, Favorites, Channels &amp; Playlists</h2>
   <table>
     <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
     <tbody>
-      <tr><td><code>I</code></td><td>View video description & chapters</td></tr>
+      <tr><td><code>I</code></td><td>View video description &amp; chapters</td></tr>
       <tr><td><code>C</code></td><td>View video comments</td></tr>
       <tr><td><code>Ctrl+H</code></td><td>Open videos of selected channel</td></tr>
       <tr><td><code>Ctrl+P</code></td><td>Open playlists of selected channel</td></tr>
       <tr><td><code>Ctrl+B</code></td><td>Subscribe / Unsubscribe (on your Google account when signed in, or locally)</td></tr>
-      <tr><td><code>Ctrl+L</code> / <code>Ctrl+Shift+L</code></td><td>Like / Dislike video (requires Google sign-in)</td></tr>
-      <tr><td><code>Ctrl+Shift+C</code> / <code>Ctrl+O</code></td><td>Copy link / Open in browser</td></tr>
+      <tr><td><code>Ctrl+E</code></td><td>Add or remove from Favorites (open via <strong>View → Favorites</strong>)</td></tr>
+      <tr><td><code>Ctrl+L</code> / <code>Ctrl+Shift+L</code></td><td>Like / Dislike or remove rating (requires Google sign-in)</td></tr>
+      <tr><td><code>Ctrl+Shift+C</code> / <code>Ctrl+O</code></td><td>Copy link (preserved in clipboard after exit) / Open in browser</td></tr>
     </tbody>
   </table>
+  <p>When signed in with Google, the video context menu also includes <strong>Add to Online Playlist...</strong> to toggle online YouTube playlists or create a new playlist.</p>
 
-  <h2>5. Downloading Audio (MP3), Video & Selective Checkboxes</h2>
+  <h2>5. Downloading Audio (MP3), Video &amp; Selective Checkboxes</h2>
   <ul>
     <li><code>Ctrl+D</code> — download audio (MP3 by default; bitrate 64–320 kbps configurable in <strong>Settings → Downloads</strong>).</li>
     <li><code>Ctrl+Shift+D</code> — download video (MP4/MKV/WebM and max resolution configurable in <strong>Settings → Downloads</strong>).</li>
+    <li><strong>File → Open Video / Playlist Link...</strong> lets you open the URL in the list or download audio/video directly.</li>
     <li><strong>Download → Select items (with checkboxes)...</strong> opens a checkbox list where you can mark specific videos or playlists with <code>Space</code> and download only the checked ones as MP3 or Video.</li>
     <li>On any channel or playlist, the <strong>Download</strong> submenu lets you download the whole channel or playlist at once.</li>
     <li><code>F6</code> — announces active download progress (title, %, downloaded MB, remaining MB, ETA).</li>
     <li><code>Ctrl+J</code> — opens Download Manager (with Open Folder and Stop Selected Download buttons).</li>
   </ul>
 
-  <h2>6. Google Account & Subscriptions</h2>
+  <h2>6. Google Account &amp; Subscriptions Import Guide</h2>
   <ul>
     <li><code>Ctrl+S</code> (or <strong>View → My Subscriptions</strong>) opens your subscribed channels list.</li>
     <li><strong>Account → Account and Subscriptions Import...</strong>:
       <ul>
-        <li><strong>Sign in with Google:</strong> opens a browser sign-in window (no API keys required). Enables syncing subscriptions, playlists, liked videos, Likes/Dislikes, and subscribing/unsubscribing.</li>
+        <li><strong>Sign in with Google:</strong> opens a browser sign-in window (no API keys required). Enables syncing subscriptions, playlists, liked videos, Likes/Dislikes, online playlists, and subscribing/unsubscribing.</li>
         <li><strong>Connect from Browser:</strong> imports an existing login from Firefox.</li>
-        <li><strong>Import Subscriptions File:</strong> imports <code>subscriptions.csv</code> (Google Takeout), <code>.json</code>, or <code>.opml</code> without logging in.</li>
+        <li><strong>Import Subscriptions File (no login required):</strong> go to <code>takeout.google.com</code> → export only <strong>YouTube and YouTube Music → subscriptions</strong> → extract <code>subscriptions.csv</code> and choose it via "Import File" (<code>.json</code> and <code>.opml</code> are also supported).</li>
       </ul>
     </li>
   </ul>
 
-  <h2>7. Settings, Updates & Localization</h2>
+  <h2>7. Settings, Updates &amp; Localization</h2>
   <ul>
-    <li><code>Ctrl+,</code> — opens Settings (Language: System, Russian, English, Turkish, Azerbaijani; Downloads; Playback & Engine; Updates; Hotkeys).</li>
+    <li><code>Ctrl+,</code> — opens Settings (Language, Theme, granular Speech Announcement categories, Downloads, Playback &amp; Audio Track, Updates, Hotkeys).</li>
     <li><strong>Help → Check App Updates...</strong> checks for new releases and opens a dialog with localized "What's new" notes.</li>
     <li><strong>Help → Check yt-dlp Updates...</strong> checks and updates the <code>yt-dlp</code> engine (Release or Beta channel + optional auto-update on startup in Settings).</li>
   </ul>

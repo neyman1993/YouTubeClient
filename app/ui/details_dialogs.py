@@ -11,7 +11,7 @@ from typing import Callable
 
 import wx
 
-from app.accessibility import speaker
+from app.accessibility import copy_text_to_clipboard, speaker
 from app.app_updater import AppUpdateResult
 from app.config import ConfigManager
 from app.i18n import _, i18n
@@ -175,9 +175,7 @@ class DescriptionDialog(wx.Dialog):
         speaker.say(_("details.desc_title", title=""))
 
     def _on_copy(self, _event: wx.CommandEvent) -> None:
-        if wx.TheClipboard.Open():
-            wx.TheClipboard.SetData(wx.TextDataObject(self.text_ctrl.GetValue()))
-            wx.TheClipboard.Close()
+        if copy_text_to_clipboard(self.text_ctrl.GetValue()):
             speaker.say(_("msg.copied"))
 
 
@@ -283,9 +281,7 @@ class CommentsDialog(wx.Dialog):
             f"{_('details.comment_header', author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))}\r\n{c.text}\r\n"
             for c in self.comments
         ]
-        if wx.TheClipboard.Open():
-            wx.TheClipboard.SetData(wx.TextDataObject("\r\n".join(lines)))
-            wx.TheClipboard.Close()
+        if copy_text_to_clipboard("\r\n".join(lines)):
             speaker.say(_("msg.copied"))
 
 
@@ -420,7 +416,7 @@ class DownloadManager:
         on_error: Callable[[str], None] | None = None,
     ) -> None:
         """Expand a playlist or channel into individual queued DownloadTask rows."""
-        speaker.say(_("batch.expanding", title=collection_title))
+        speaker.say(_("batch.expanding", title=collection_title), category="downloads")
 
         def _expand() -> None:
             try:
@@ -433,7 +429,7 @@ class DownloadManager:
                 for it in items:
                     if it.item_type == "video":
                         self.start_download(it.title, it.url, mode, allow_playlist=False, subfolder=collection_title)
-                speaker.say(_("batch.queued_count", count=len(items)))
+                speaker.say(_("batch.queued_count", count=len(items)), category="downloads")
             except Exception as exc:
                 if on_error:
                     on_error(str(exc))
@@ -727,7 +723,7 @@ class BatchSelectDownloadDialog(wx.Dialog):
             else:
                 self.manager.start_download(item.title, item.url, mode, allow_playlist=False, subfolder=self.subfolder)
                 queued_total += 1
-        speaker.say(_("batch.queued_count", count=queued_total))
+        speaker.say(_("batch.queued_count", count=queued_total), category="downloads")
         self.EndModal(wx.ID_OK)
 
 
@@ -960,9 +956,7 @@ class AboutDialog(wx.Dialog):
         self.SetEscapeId(wx.ID_CLOSE)
 
         def _on_copy(_e: wx.CommandEvent) -> None:
-            if wx.TheClipboard.Open():
-                wx.TheClipboard.SetData(wx.TextDataObject(self.DEVELOPER_EMAIL))
-                wx.TheClipboard.Close()
+            if copy_text_to_clipboard(self.DEVELOPER_EMAIL):
                 speaker.say(_("about.email_copied", email=self.DEVELOPER_EMAIL))
 
         def _on_whatsnew(_e: wx.CommandEvent) -> None:
@@ -977,3 +971,324 @@ class AboutDialog(wx.Dialog):
         whatsnew_btn.Bind(wx.EVT_BUTTON, _on_whatsnew)
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
         self.info_ctrl.SetFocus()
+
+
+class OpenUrlDialog(wx.Dialog):
+    """Accessible dialog for pasting a YouTube URL to open or directly download as audio/video."""
+
+    def __init__(self, parent: wx.Window, initial_url: str = "") -> None:
+        super().__init__(
+            parent,
+            title=_("msg.open_url_title"),
+            size=(560, 200),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.action = "open"
+        self.url_value = ""
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        vbox.Add(wx.StaticText(panel, label=_("msg.enter_url")), 0, wx.ALL, 10)
+        self.url_ctrl = wx.TextCtrl(panel, value=initial_url, style=wx.TE_PROCESS_ENTER)
+        self.url_ctrl.SetName(_("msg.enter_url"))
+        vbox.Add(self.url_ctrl, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        open_btn = wx.Button(panel, wx.ID_OK, label=_("openurl.open_btn"))
+        dl_audio_btn = wx.Button(panel, label=_("openurl.dl_audio_btn"))
+        dl_video_btn = wx.Button(panel, label=_("openurl.dl_video_btn"))
+        cancel_btn = wx.Button(panel, wx.ID_CANCEL, label=_("common.cancel"))
+        btn_row.Add(open_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(dl_audio_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(dl_video_btn, 0, wx.RIGHT, 6)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(cancel_btn, 0)
+        vbox.Add(btn_row, 0, wx.ALL | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        open_btn.SetDefault()
+
+        def _finish(action: str) -> None:
+            self.url_value = self.url_ctrl.GetValue().strip()
+            self.action = action
+            self.EndModal(wx.ID_OK)
+
+        self.url_ctrl.Bind(wx.EVT_TEXT_ENTER, lambda _e: _finish("open"))
+        open_btn.Bind(wx.EVT_BUTTON, lambda _e: _finish("open"))
+        dl_audio_btn.Bind(wx.EVT_BUTTON, lambda _e: _finish("download_audio"))
+        dl_video_btn.Bind(wx.EVT_BUTTON, lambda _e: _finish("download_video"))
+        self.url_ctrl.SetFocus()
+        self.url_ctrl.SelectAll()
+
+
+class OnlinePlaylistDialog(wx.Dialog):
+    """Accessible dialog to add/remove a video from online YouTube playlists or create a new one."""
+
+    def __init__(self, parent: wx.Window, auth, video_id: str, video_title: str) -> None:
+        super().__init__(
+            parent,
+            title=_("playlist.dlg_title"),
+            size=(620, 440),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.auth = auth
+        self.video_id = video_id
+        self.video_title = video_title
+        self.options: list[dict] = []
+        self._suppress_check = False
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.status_lbl = wx.StaticText(panel, label=_("batch.loading"))
+        vbox.Add(self.status_lbl, 0, wx.ALL, 10)
+
+        self.list_ctrl = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.list_ctrl.EnableCheckBoxes(True)
+        self.list_ctrl.InsertColumn(0, _("main.col.title"), width=480)
+        self.list_ctrl.SetName(_("playlist.dlg_title"))
+        vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.create_btn = wx.Button(panel, label=_("playlist.create_new"))
+        close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(self.create_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.ALL | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_CHECKED, lambda e: self._on_check_changed(e.GetIndex(), True))
+        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_UNCHECKED, lambda e: self._on_check_changed(e.GetIndex(), False))
+        self.list_ctrl.Bind(wx.EVT_KEY_DOWN, self._on_key)
+        self.create_btn.Bind(wx.EVT_BUTTON, self._on_create_playlist)
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.list_ctrl.SetFocus()
+
+        threading.Thread(target=self._load_worker, daemon=True).start()
+
+    def _on_key(self, event: wx.KeyEvent) -> None:
+        if event.GetKeyCode() == wx.WXK_SPACE and not event.AltDown():
+            idx = self.list_ctrl.GetFirstSelected()
+            if 0 <= idx < self.list_ctrl.GetItemCount():
+                self.list_ctrl.CheckItem(idx, not self.list_ctrl.IsItemChecked(idx))
+                return
+        event.Skip()
+
+    def _load_worker(self) -> None:
+        try:
+            opts = self.auth.get_online_playlist_options(self.video_id)
+            wx.CallAfter(self._populate, opts, None)
+        except Exception as exc:
+            wx.CallAfter(self._populate, [], str(exc))
+
+    def _populate(self, opts: list[dict], err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self.status_lbl.SetLabel(_("main.status.error", error=err))
+            return
+        self.options = opts
+        self._suppress_check = True
+        try:
+            self.list_ctrl.DeleteAllItems()
+            for idx, opt in enumerate(opts):
+                row = self.list_ctrl.InsertItem(idx, str(opt.get("title") or opt.get("playlist_id")))
+                if opt.get("contains"):
+                    self.list_ctrl.CheckItem(row, True)
+        finally:
+            self._suppress_check = False
+        self.status_lbl.SetLabel(_("playlist.dlg_hint", title=self.video_title))
+        if opts:
+            self.list_ctrl.Select(0)
+            self.list_ctrl.Focus(0)
+
+    def _on_check_changed(self, idx: int, add: bool) -> None:
+        if self._suppress_check or not (0 <= idx < len(self.options)):
+            return
+        opt = self.options[idx]
+        pid = str(opt.get("playlist_id") or "")
+        ptitle = str(opt.get("title") or pid)
+
+        def _worker() -> None:
+            try:
+                self.auth.set_video_in_online_playlist(pid, self.video_id, add=add)
+                key = "playlist.added_ok" if add else "playlist.removed_ok"
+                wx.CallAfter(self._announce_edit, _(key, playlist=ptitle))
+            except Exception as exc:
+                wx.CallAfter(self._revert_check, idx, not add, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _announce_edit(self, msg: str) -> None:
+        if not self:
+            return
+        self.status_lbl.SetLabel(msg)
+        speaker.say(msg)
+
+    def _revert_check(self, idx: int, prev_val: bool, err: str) -> None:
+        if not self:
+            return
+        self._suppress_check = True
+        try:
+            if 0 <= idx < self.list_ctrl.GetItemCount():
+                self.list_ctrl.CheckItem(idx, prev_val)
+        finally:
+            self._suppress_check = False
+        wx.MessageBox(_("main.status.error", error=err), _("playlist.dlg_title"), wx.OK | wx.ICON_ERROR, self)
+
+    def _on_create_playlist(self, _event: wx.CommandEvent) -> None:
+        dlg = wx.Dialog(self, title=_("playlist.create_new"), size=(460, 210))
+        p = wx.Panel(dlg)
+        v = wx.BoxSizer(wx.VERTICAL)
+        v.Add(wx.StaticText(p, label=_("playlist.name_label")), 0, wx.ALL, 8)
+        name_txt = wx.TextCtrl(p)
+        v.Add(name_txt, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 8)
+        v.Add(wx.StaticText(p, label=_("playlist.privacy_label")), 0, wx.ALL, 8)
+        priv_modes = [("PRIVATE", _("playlist.priv_private")), ("UNLISTED", _("playlist.priv_unlisted")), ("PUBLIC", _("playlist.priv_public"))]
+        priv_choice = wx.Choice(p, choices=[lbl for _c, lbl in priv_modes])
+        priv_choice.SetSelection(0)
+        v.Add(priv_choice, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 8)
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        btns.AddStretchSpacer(1)
+        btns.Add(wx.Button(p, wx.ID_OK, label=_("common.ok")), 0, wx.RIGHT, 8)
+        btns.Add(wx.Button(p, wx.ID_CANCEL, label=_("common.cancel")), 0)
+        v.Add(btns, 0, wx.ALL | wx.EXPAND, 10)
+        p.SetSizer(v)
+        apply_theme(dlg)
+        dlg.CentreOnParent()
+        name_txt.SetFocus()
+        if dlg.ShowModal() == wx.ID_OK:
+            new_title = name_txt.GetValue().strip()
+            priv = priv_modes[priv_choice.GetSelection()][0]
+            dlg.Destroy()
+            if not new_title:
+                return
+            self.create_btn.Enable(False)
+
+            def _worker() -> None:
+                try:
+                    pid = self.auth.create_online_playlist(new_title, privacy_status=priv, video_id=self.video_id)
+                    wx.CallAfter(self._on_created, pid, new_title, None)
+                except Exception as exc:
+                    wx.CallAfter(self._on_created, "", new_title, str(exc))
+
+            threading.Thread(target=_worker, daemon=True).start()
+        else:
+            dlg.Destroy()
+
+    def _on_created(self, pid: str, title: str, err: str | None) -> None:
+        if not self:
+            return
+        self.create_btn.Enable(True)
+        if err:
+            wx.MessageBox(_("main.status.error", error=err), _("playlist.create_new"), wx.OK | wx.ICON_ERROR, self)
+            return
+        self.options.append({"playlist_id": pid, "title": title, "contains": True})
+        self._suppress_check = True
+        try:
+            row = self.list_ctrl.InsertItem(self.list_ctrl.GetItemCount(), title)
+            self.list_ctrl.CheckItem(row, True)
+            self.list_ctrl.Select(row)
+            self.list_ctrl.Focus(row)
+        finally:
+            self._suppress_check = False
+        msg = _("playlist.added_ok", playlist=title)
+        self.status_lbl.SetLabel(msg)
+        speaker.say(msg)
+
+
+class AudioTrackDialog(wx.Dialog):
+    """Accessible dialog to pick original or translated/dubbed YouTube audio track."""
+
+    def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str) -> None:
+        super().__init__(
+            parent,
+            title=_("audiotrack.title", title=title),
+            size=(620, 400),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.yt = yt
+        self.url = url
+        self.tracks: list[dict] = []
+        self.selected_format_id: str | None = None
+        self.selected_label: str = ""
+
+        panel = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.status_lbl = wx.StaticText(panel, label=_("batch.loading"))
+        vbox.Add(self.status_lbl, 0, wx.ALL, 10)
+
+        self.list_ctrl = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.list_ctrl.InsertColumn(0, _("audiotrack.col_lang"), width=180)
+        self.list_ctrl.InsertColumn(1, _("audiotrack.col_note"), width=260)
+        self.list_ctrl.InsertColumn(2, _("audiotrack.col_bitrate"), width=110)
+        self.list_ctrl.SetName(_("audiotrack.title", title=title))
+        vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.ok_btn = wx.Button(panel, wx.ID_OK, label=_("audiotrack.play_btn"))
+        self.ok_btn.Enable(False)
+        close_btn = wx.Button(panel, wx.ID_CANCEL, label=_("common.cancel"))
+        btn_row.Add(self.ok_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(close_btn, 0)
+        vbox.Add(btn_row, 0, wx.ALL | wx.EXPAND, 10)
+
+        panel.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        self.ok_btn.SetDefault()
+
+        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._choose())
+        self.ok_btn.Bind(wx.EVT_BUTTON, lambda _e: self._choose())
+        self.list_ctrl.SetFocus()
+
+        threading.Thread(target=self._load_worker, daemon=True).start()
+
+    def _load_worker(self) -> None:
+        try:
+            tracks = self.yt.get_audio_tracks(self.url)
+            wx.CallAfter(self._populate, tracks, None)
+        except Exception as exc:
+            wx.CallAfter(self._populate, [], str(exc))
+
+    def _populate(self, tracks: list[dict], err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self.status_lbl.SetLabel(_("main.status.error", error=err))
+            return
+        self.tracks = tracks
+        self.list_ctrl.DeleteAllItems()
+        for idx, tr in enumerate(tracks):
+            lang_lbl = str(tr.get("language") or "default")
+            note_lbl = str(tr.get("note") or "")
+            if tr.get("is_original") and "original" not in note_lbl.lower():
+                note_lbl = f"{_('audiotrack.original_tag')} {note_lbl}".strip()
+            abr = float(tr.get("abr") or 0.0)
+            abr_lbl = f"{int(round(abr))} kbps" if abr > 0 else ""
+            row = self.list_ctrl.InsertItem(idx, lang_lbl)
+            self.list_ctrl.SetItem(row, 1, note_lbl or lang_lbl)
+            self.list_ctrl.SetItem(row, 2, abr_lbl)
+        self.status_lbl.SetLabel(_("main.status.found", count=len(tracks)))
+        self.ok_btn.Enable(bool(tracks))
+        if tracks:
+            self.list_ctrl.Select(0)
+            self.list_ctrl.Focus(0)
+
+    def _choose(self) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if 0 <= idx < len(self.tracks):
+            tr = self.tracks[idx]
+            self.selected_format_id = str(tr.get("format_id") or "")
+            self.selected_label = str(tr.get("note") or tr.get("language") or "")
+            self.EndModal(wx.ID_OK)

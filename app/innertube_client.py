@@ -562,6 +562,44 @@ class InnerTubeAuthClient:
         ep = "subscription/subscribe" if subscribe else "subscription/unsubscribe"
         self._post(ep, {"channelIds": [channel_id]})
 
+    def get_add_to_playlist_options(self, video_id: str) -> list[dict[str, Any]]:
+        data = self._post("playlist/get_add_to_playlist", {"videoIds": [video_id]})
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for node in _iter_dicts(data):
+            opt = node.get("playlistAddToOptionRenderer")
+            if isinstance(opt, dict):
+                pid = str(opt.get("playlistId") or "")
+                if not pid or pid in seen:
+                    continue
+                seen.add(pid)
+                title = _runs_text(opt.get("title")) or pid
+                contains = str(opt.get("containsSelectedVideos") or "NONE").upper() == "ALL"
+                out.append({"playlist_id": pid, "title": title, "contains": contains})
+        return out
+
+    def edit_playlist_video(self, playlist_id: str, video_id: str, add: bool = True) -> None:
+        if add:
+            action = {"action": "ACTION_ADD_VIDEO", "addedVideoId": video_id}
+        else:
+            action = {"action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID", "removedVideoId": video_id}
+        self._post("browse/edit_playlist", {"playlistId": playlist_id, "actions": [action]})
+
+    def create_playlist(
+        self,
+        title: str,
+        privacy_status: str = "PRIVATE",
+        video_ids: list[str] | None = None,
+    ) -> str:
+        payload: dict[str, Any] = {
+            "title": title.strip(),
+            "privacyStatus": privacy_status if privacy_status in ("PRIVATE", "UNLISTED", "PUBLIC") else "PRIVATE",
+        }
+        if video_ids:
+            payload["videoIds"] = list(video_ids)
+        resp = self._post("playlist/create", payload)
+        return str(resp.get("playlistId") or "")
+
 
 def _runs_text(obj: Any) -> str:
     if not isinstance(obj, dict):

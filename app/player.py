@@ -86,6 +86,7 @@ class MpvPlayer:
         headers: dict[str, str] | None = None,
         title: str = "",
         audio_only: bool = False,
+        start_pos: float | None = None,
     ) -> None:
         with self._lock:
             self._current_title = title
@@ -103,6 +104,7 @@ class MpvPlayer:
 
             self._mpv["vid"] = "no" if audio_only else "auto"
             self._mpv["audio-files"] = [audio_url] if (audio_url and not audio_only) else []
+            self._mpv["start"] = f"{start_pos:.1f}" if (start_pos is not None and start_pos > 1.0) else "none"
             self._mpv["pause"] = False
             self._mpv.play(primary_url)
 

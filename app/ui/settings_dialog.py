@@ -8,7 +8,7 @@ from typing import Any
 
 import wx
 
-from app.accessibility import speaker
+from app.accessibility import SPEECH_CATEGORIES, speaker
 from app.app_updater import AppUpdateResult, check_app_updates
 from app.config import DEFAULT_HOTKEYS, ConfigManager
 from app.hotkeys import ACTION_ORDER, format_shortcut_display
@@ -36,6 +36,10 @@ THEME_MODES = [
     ("system", "settings.theme.system"),
     ("light", "settings.theme.light"),
     ("dark", "settings.theme.dark"),
+]
+AUDIO_TRACK_PREFS = [
+    ("original", "settings.pb_audio_pref_orig"),
+    ("auto", "settings.pb_audio_pref_auto"),
 ]
 
 AUDIO_FORMATS = ["mp3", "m4a", "opus"]
@@ -163,9 +167,27 @@ class SettingsDialog(wx.Dialog):
         vbox = wx.BoxSizer(wx.VERTICAL)
         vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 14)
 
+        speech_box = wx.StaticBox(page, label=_("settings.speech_box"))
+        speech_sizer = wx.StaticBoxSizer(speech_box, wx.VERTICAL)
         self.speech_cb = wx.CheckBox(page, label=_("settings.speech_announce"))
-        self.speech_cb.SetValue(bool(self.config.get("speech_announcements", default=True)))
-        vbox.Add(self.speech_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 14)
+        master_on = bool(self.config.get("speech_announcements", default=True))
+        self.speech_cb.SetValue(master_on)
+        speech_sizer.Add(self.speech_cb, 0, wx.ALL, 6)
+
+        cat_cfg = self.config.get("speech_categories", default={}) or {}
+        self.speech_cat_cbs: dict[str, wx.CheckBox] = {}
+        for cat in SPEECH_CATEGORIES:
+            cb = wx.CheckBox(page, label=_(f"settings.speech_cat.{cat}"))
+            cb.SetValue(bool(cat_cfg.get(cat, True)))
+            cb.Enable(master_on)
+            self.speech_cat_cbs[cat] = cb
+            speech_sizer.Add(cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        self.speech_cb.Bind(
+            wx.EVT_CHECKBOX,
+            lambda _e: [c.Enable(self.speech_cb.GetValue()) for c in self.speech_cat_cbs.values()],
+        )
+        vbox.Add(speech_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
 
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.general"))
@@ -281,6 +303,13 @@ class SettingsDialog(wx.Dialog):
         rep_idx = next((i for i, (code, _lbl) in enumerate(REPEAT_MODES) if code == cur_rep), 0)
         self.repeat_choice.SetSelection(rep_idx)
         grid.Add(self.repeat_choice, 0, wx.EXPAND)
+
+        grid.Add(wx.StaticText(page, label=_("settings.pb_audio_pref")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.audio_pref_choice = wx.Choice(page, choices=[_(k) for _c, k in AUDIO_TRACK_PREFS])
+        cur_ap = str(self.config.get("playback", "audio_track_pref", default="original") or "original")
+        ap_idx = next((i for i, (code, _lbl) in enumerate(AUDIO_TRACK_PREFS) if code == cur_ap), 0)
+        self.audio_pref_choice.SetSelection(ap_idx)
+        grid.Add(self.audio_pref_choice, 0, wx.EXPAND)
 
         grid.Add(wx.StaticText(page, label=_("settings.engine_js_label")), 0, wx.ALIGN_CENTER_VERTICAL)
         self.js_engine_choice = wx.Choice(page, choices=[_(k) for _code, k in JS_ENGINES])
@@ -658,6 +687,9 @@ class SettingsDialog(wx.Dialog):
         self.config.data["theme"] = new_theme
         set_active_theme_mode(new_theme)
         self.config.data["speech_announcements"] = self.speech_cb.GetValue()
+        self.config.data["speech_categories"] = {
+            cat: cb.GetValue() for cat, cb in self.speech_cat_cbs.items()
+        }
         self.config.data["search_limit"] = SEARCH_LIMIT_CHOICES[self.search_limit_choice.GetSelection()][0]
         self.config.data["comments_limit"] = self.comments_limit_spin.GetValue()
 
@@ -685,6 +717,7 @@ class SettingsDialog(wx.Dialog):
         pb["max_video_height"] = int(STREAM_HEIGHTS[self.stream_height_choice.GetSelection()])
         pb["hwdec"] = HWDEC_MODES[self.hwdec_choice.GetSelection()]
         pb["repeat_mode"] = REPEAT_MODES[self.repeat_choice.GetSelection()][0]
+        pb["audio_track_pref"] = AUDIO_TRACK_PREFS[self.audio_pref_choice.GetSelection()][0]
         pb["shuffle"] = self.pb_shuffle_cb.GetValue()
 
         eng = self.config.data.setdefault("engine", {})

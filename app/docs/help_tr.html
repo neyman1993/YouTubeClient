@@ -39,6 +39,7 @@
       <tr><td><code>Ctrl+Enter</code></td><td>Sadece ses olarak oynat</td></tr>
       <tr><td><code>Boşluk</code></td><td>Oynat / Duraklat (yalnızca medya etkinken çalışır; <code>Esc</code> sonrasında bir şey yapmaz)</td></tr>
       <tr><td><code>Esc</code></td><td>Oynatmayı tamamen durdur</td></tr>
+      <tr><td><code>Shift+N</code> / <code>Shift+P</code></td><td>Listedeki sonraki / önceki parça (multimedya klavye ve Bluetooth kulaklık tuşları da desteklenir)</td></tr>
       <tr><td><code>Sol / Sağ ok</code></td><td>Geri / ileri sar (varsayılan 10 sn)</td></tr>
       <tr><td><code>Ctrl+Sol / Sağ ok</code></td><td>Hızlı sar (varsayılan 60 sn)</td></tr>
       <tr><td><code>[</code> / <code>]</code></td><td>Hızı azalt / artır</td></tr>
@@ -47,9 +48,9 @@
       <tr><td><code>Backspace</code></td><td>Önceki listeye geri dön</td></tr>
     </tbody>
   </table>
-  <p><strong>Ayarlar → Oynatıcı ve Motor</strong> sekmesinde <strong>Tekrar modu</strong> (Kapalı, Geçerli videoyu tekrarla, Listeyi tekrarla) ve <strong>Karışık çalma</strong> ayarları bulunur.</p>
+  <p><strong>Ayarlar → Oynatıcı ve Motor</strong> sekmesinde <strong>Tekrar modu</strong>, <strong>Karışık çalma</strong> ve <strong>Çok dilli ses parçası tercihi</strong> (varsayılan Orijinal ses) ayarlanır. <strong>Oynatma → Ses Parçası / Çeviri Seç...</strong> ile istediğiniz ses dilini seçebilirsiniz.</p>
 
-  <h2>4. Açıklama, Yorumlar, Kanallar ve Oynatma Listeleri</h2>
+  <h2>4. Açıklama, Yorumlar, Favoriler, Kanallar ve Oynatma Listeleri</h2>
   <table>
     <thead><tr><th>Kısayol</th><th>İşlem</th></tr></thead>
     <tbody>
@@ -58,29 +59,32 @@
       <tr><td><code>Ctrl+H</code></td><td>Seçili kanalın videolarını aç</td></tr>
       <tr><td><code>Ctrl+P</code></td><td>Seçili kanalın oynatma listelerini aç</td></tr>
       <tr><td><code>Ctrl+B</code></td><td>Abone ol / Abonelikten çık (Google hesabı bağlıysa hesapta, değilse yerelde)</td></tr>
-      <tr><td><code>Ctrl+L</code> / <code>Ctrl+Shift+L</code></td><td>Beğen / Beğenme (Google hesabı gerekir)</td></tr>
-      <tr><td><code>Ctrl+Shift+C</code> / <code>Ctrl+O</code></td><td>Bağlantıyı kopyala / Tarayıcıda aç</td></tr>
+      <tr><td><code>Ctrl+E</code></td><td>Favorilere ekle / çıkar (açmak için: <strong>Görünüm → Favoriler</strong>)</td></tr>
+      <tr><td><code>Ctrl+L</code> / <code>Ctrl+Shift+L</code></td><td>Beğen / Beğenme veya değerlendirmeyi kaldır (Google hesabı gerekir)</td></tr>
+      <tr><td><code>Ctrl+Shift+C</code> / <code>Ctrl+O</code></td><td>Bağlantıyı kopyala (çıkıştan sonra da panoda kalır) / Tarayıcıda aç</td></tr>
     </tbody>
   </table>
+  <p>Google hesabıyla giriş yapıldığında video bağlam menüsünde <strong>Çevrimiçi Oynatma Listesine Ekle...</strong> seçeneğiyle videoları listelerinize ekleyebilir veya yeni liste oluşturabilirsiniz.</p>
 
   <h2>5. Ses (MP3), Video İndirme ve Onay Kutulu Seçim</h2>
   <ul>
     <li><code>Ctrl+D</code> — ses indir (varsayılan MP3; bit hızı 64–320 kbps Ayarlar → İndirme sekmesinden ayarlanır).</li>
     <li><code>Ctrl+Shift+D</code> — video indir (MP4/MKV/WebM ve maks. kalite Ayarlar → İndirme sekmesinden seçilir).</li>
+    <li><strong>Dosya → Video / Oynatma Listesi Bağlantısı Aç...</strong> penceresinden doğrudan ses veya video da indirebilirsiniz.</li>
     <li>Bağlam menüsündeki <strong>İndir → Öğeleri seç (onay kutulu)...</strong> seçeneği, <code>Boşluk</code> ile istediğiniz video veya oynatma listelerini işaretleyip MP3 ya da Video olarak indirmenizi sağlar.</li>
     <li><code>F6</code> — aktif indirmelerin durumunu seslendirir (yüzde, indirilen MB, kalan MB, tahmini süre).</li>
     <li><code>Ctrl+J</code> — İndirme Yöneticisini açar.</li>
   </ul>
 
-  <h2>6. Google Hesabı ve Abonelikler</h2>
+  <h2>6. Google Hesabı ve Abonelik İçe Aktarma Rehberi</h2>
   <ul>
     <li><code>Ctrl+S</code> (veya <strong>Görünüm → Aboneliklerim</strong>) abone olduğunuz kanalları listeler.</li>
-    <li><strong>Hesap → Hesap ve Abonelik İçe Aktarma...</strong> menüsünden API anahtarı olmadan tarayıcı penceresiyle giriş yapabilir, Firefox oturumunuzu bağlayabilir veya Google Takeout dosyasını (<code>subscriptions.csv</code>) içe aktarabilirsiniz.</li>
+    <li><strong>Hesap → Hesap ve Abonelik İçe Aktarma...</strong> menüsünden API anahtarı olmadan tarayıcı penceresiyle giriş yapabilir, Firefox oturumunuzu bağlayabilir veya <code>takeout.google.com</code> üzerinden <strong>YouTube → abonelikler</strong> dışa aktarımıyla alınan <code>subscriptions.csv</code> (veya <code>.json</code>/<code>.opml</code>) dosyasını içe aktarabilirsiniz.</li>
   </ul>
 
   <h2>7. Ayarlar, Güncellemeler ve Dil</h2>
   <ul>
-    <li><code>Ctrl+,</code> — Ayarları açar (Dil: Sistem, Rusça, İngilizce, Türkçe, Azerbaycanca; İndirme; Oynatıcı ve Motor; Güncellemeler; Kısayol Tuşları).</li>
+    <li><code>Ctrl+,</code> — Ayarları açar (Dil, Tema, Erişilebilirlik bildirim kategorileri, İndirme, Oynatıcı ve Ses parçası, Güncellemeler, Kısayol Tuşları).</li>
     <li><strong>Yardım → Uygulama Güncellemelerini Denetle...</strong> yeni sürüm notlarını ayrı pencerede gösterir.</li>
     <li><strong>Yardım → yt-dlp Güncellemelerini Denetle...</strong> <code>yt-dlp</code> motorunu günceller (Ayarlar'da Kararlı / Beta kanalı seçilebilir).</li>
   </ul>

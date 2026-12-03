@@ -26,6 +26,7 @@ CLIENT_SECRET_FILE = DATA_DIR / "client_secret.json"
 APP_CLIENT_SECRET_FILE = APP_DIR / "client_secret.json"
 GOOGLE_TOKEN_FILE = DATA_DIR / "google_token.json"
 SUBSCRIPTIONS_FILE = DATA_DIR / "subscriptions.json"
+FAVORITES_FILE = DATA_DIR / "favorites.json"
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]
 CHANNEL_ID_RE = re.compile(r"\b(UC[A-Za-z0-9_-]{22})\b")
@@ -46,7 +47,76 @@ class AuthAndSubscriptionsService:
         ensure_portable_dirs()
         self.config = config
         self.channels: dict[str, SubscribedChannel] = {}
+        self.favorites: dict[str, VideoItem] = {}
         self.load_subscriptions()
+        self.load_favorites()
+
+    # ------------------------------------------------------------------
+    # Local Favorites Persistence
+    # ------------------------------------------------------------------
+
+    def load_favorites(self) -> list[VideoItem]:
+        self.favorites = {}
+        if FAVORITES_FILE.is_file():
+            try:
+                raw = json.loads(FAVORITES_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    for item in raw:
+                        vid = str(item.get("video_id") or "").strip()
+                        if not vid:
+                            continue
+                        self.favorites[vid] = VideoItem(
+                            video_id=vid,
+                            title=str(item.get("title") or vid),
+                            url=str(item.get("url") or f"https://www.youtube.com/watch?v={vid}"),
+                            channel=str(item.get("channel") or ""),
+                            channel_id=str(item.get("channel_id") or ""),
+                            channel_url=str(item.get("channel_url") or ""),
+                            duration_str=str(item.get("duration_str") or ""),
+                            duration_sec=float(item.get("duration_sec") or 0.0),
+                            published=str(item.get("published") or ""),
+                            item_type=str(item.get("item_type") or "video"),
+                        )
+            except Exception:
+                self.favorites = {}
+        return self.get_favorites()
+
+    def save_favorites(self) -> None:
+        payload = [
+            {
+                "video_id": it.video_id,
+                "title": it.title,
+                "url": it.url,
+                "channel": it.channel,
+                "channel_id": it.channel_id,
+                "channel_url": it.channel_url,
+                "duration_str": it.duration_str,
+                "duration_sec": it.duration_sec,
+                "published": it.published,
+                "item_type": it.item_type,
+            }
+            for it in self.favorites.values()
+        ]
+        FAVORITES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        FAVORITES_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def get_favorites(self) -> list[VideoItem]:
+        return list(reversed(list(self.favorites.values())))
+
+    def is_favorite(self, video_id: str) -> bool:
+        return bool(video_id and video_id in self.favorites)
+
+    def toggle_favorite(self, item: VideoItem) -> bool:
+        vid = item.video_id
+        if not vid:
+            return False
+        if vid in self.favorites:
+            del self.favorites[vid]
+            self.save_favorites()
+            return False
+        self.favorites[vid] = item
+        self.save_favorites()
+        return True
 
     # ------------------------------------------------------------------
     # Local / Cached Subscriptions Persistence & Import
@@ -505,3 +575,58 @@ class AuthAndSubscriptionsService:
             return
         yt = self._build_youtube_api()
         yt.videos().rate(id=video_id, rating=rating).execute()
+
+    def get_online_playlist_options(self, video_id: str) -> list[dict[str, Any]]:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.get_add_to_playlist_options(video_id)
+        yt = self._build_youtube_api()
+        resp = yt.playlists().list(part="snippet", mine=True, maxResults=50).execute()
+        return [
+            {
+                "playlist_id": str(item.get("id") or ""),
+                "title": str((item.get("snippet") or {}).get("title") or item.get("id") or ""),
+                "contains": False,
+            }
+            for item in resp.get("items", [])
+            if item.get("id")
+        ]
+
+    def set_video_in_online_playlist(self, playlist_id: str, video_id: str, add: bool = True) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.edit_playlist_video(playlist_id, video_id, add=add)
+            return
+        yt = self._build_youtube_api()
+        if add:
+            yt.playlistItems().insert(
+                part="snippet",
+                body={
+                    "snippet": {
+                        "playlistId": playlist_id,
+                        "resourceId": {"kind": "youtube#video", "videoId": video_id},
+                    }
+                },
+            ).execute()
+        else:
+            items = yt.playlistItems().list(part="id", playlistId=playlist_id, videoId=video_id, maxResults=10).execute()
+            for pi in items.get("items", []):
+                if pi.get("id"):
+                    yt.playlistItems().delete(id=pi["id"]).execute()
+
+    def create_online_playlist(self, title: str, privacy_status: str = "PRIVATE", video_id: str | None = None) -> str:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.create_playlist(title, privacy_status=privacy_status, video_ids=[video_id] if video_id else None)
+        yt = self._build_youtube_api()
+        resp = yt.playlists().insert(
+            part="snippet,status",
+            body={
+                "snippet": {"title": title.strip()},
+                "status": {"privacyStatus": privacy_status.lower()},
+            },
+        ).execute()
+        pid = str(resp.get("id") or "")
+        if pid and video_id:
+            self.set_video_in_online_playlist(pid, video_id, add=True)
+        return pid

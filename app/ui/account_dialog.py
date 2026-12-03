@@ -4,7 +4,7 @@ import threading
 
 import wx
 
-from app.accessibility import speaker
+from app.accessibility import copy_text_to_clipboard, speaker
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
 from app.i18n import _
@@ -50,9 +50,7 @@ class TextReadOnlyDialog(wx.Dialog):
         self.text_ctrl.SetFocus()
 
     def _on_copy(self, _event: wx.CommandEvent) -> None:
-        if wx.TheClipboard.Open():
-            wx.TheClipboard.SetData(wx.TextDataObject(self.text_ctrl.GetValue()))
-            wx.TheClipboard.Close()
+        if copy_text_to_clipboard(self.text_ctrl.GetValue()):
             speaker.say(_("msg.copied"))
 
 

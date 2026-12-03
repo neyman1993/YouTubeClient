@@ -23,6 +23,8 @@ ACTION_ORDER: tuple[str, ...] = (
     "speed_down",
     "speed_up",
     "speed_reset",
+    "next_track",
+    "prev_track",
     "go_back",
     "download_audio",
     "download_video",
@@ -33,6 +35,7 @@ ACTION_ORDER: tuple[str, ...] = (
     "view_comments",
     "like_video",
     "dislike_video",
+    "favorite_toggle",
     "open_channel",
     "open_channel_playlists",
     "subscribe_local",
@@ -59,6 +62,8 @@ TEXT_SAFE_PASS_KEYS = {
     "M",
     "[",
     "]",
+    "Shift+N",
+    "Shift+P",
 }
 
 _WXK_TO_NAME: dict[int, str] = {
@@ -78,6 +83,10 @@ _WXK_TO_NAME: dict[int, str] = {
     wx.WXK_PAGEUP: "PgUp",
     wx.WXK_PAGEDOWN: "PgDn",
     wx.WXK_TAB: "Tab",
+    getattr(wx, "WXK_MEDIA_NEXT_TRACK", 427): "MediaNext",
+    getattr(wx, "WXK_MEDIA_PREV_TRACK", 428): "MediaPrev",
+    getattr(wx, "WXK_MEDIA_STOP", 429): "MediaStop",
+    getattr(wx, "WXK_MEDIA_PLAY_PAUSE", 430): "MediaPlayPause",
     **{getattr(wx, f"WXK_F{i}"): f"F{i}" for i in range(1, 13)},
 }
 
@@ -85,6 +94,10 @@ _WXK_TO_NAME: dict[int, str] = {
 _VK_TO_NAME: dict[int, str] = {
     **{code: chr(code) for code in range(ord("A"), ord("Z") + 1)},
     **{code: chr(code) for code in range(ord("0"), ord("9") + 1)},
+    0xB0: "MediaNext",
+    0xB1: "MediaPrev",
+    0xB2: "MediaStop",
+    0xB3: "MediaPlayPause",
     0xDB: "[",
     0xDD: "]",
     0xBC: ",",
