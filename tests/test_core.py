@@ -642,6 +642,8 @@ def test_v150_features(tmp_path: Path, monkeypatch) -> None:
         assert dlg.pb_vol_boost_cb.GetValue() is True
         assert dlg.pb_vol_spin.GetMax() == 120
         assert dlg.error_log_cb.GetValue() is True
+        assert "QuickJS:" in dlg.engines_ver_lbl.GetLabel()
+        assert hasattr(dlg, "upd_status_lbl") and hasattr(dlg, "engines_status_lbl")
         dlg.Destroy()
     finally:
         app.Destroy()

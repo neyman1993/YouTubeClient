@@ -247,8 +247,8 @@
   "settings.upd_on_start": "Check for yt-dlp updates on startup",
   "settings.upd_auto_install": "Automatically update yt-dlp on startup when available",
   "settings.upd_confirm_install": "New yt-dlp version {latest} is available (current: {current}).\nDownload and install now?",
-  "settings.upd_check_btn": "Check for Updates Now",
-  "settings.upd_install_btn": "Download and Install Update",
+  "settings.upd_check_btn": "Check yt-dlp Updates Now",
+  "settings.upd_install_btn": "Install yt-dlp Update",
   "settings.upd_checking": "Checking GitHub for updates...",
   "settings.upd_up_to_date": "You already have the latest version ({version}).",
   "settings.upd_available": "Update available: {latest} (current: {current}).",
@@ -389,9 +389,9 @@
   "settings.tab.accessibility": "Accessibility",
   "settings.pb_audio_device": "Audio output device:",
   "settings.pb_audio_device_auto": "System Default (auto)",
-  "settings.engines_auto_install": "Automatically check & update all engines on startup (yt-dlp-ejs, QuickJS, FFmpeg, libmpv)",
-  "settings.engines_check_btn": "Check & Update All Engines",
-  "settings.engines_all_ok": "All engines are up to date.",
+  "settings.engines_auto_install": "Automatically update other engines on startup (yt-dlp-ejs, QuickJS, FFmpeg, libmpv)",
+  "settings.engines_check_btn": "Check & Update Other Engines...",
+  "settings.engines_all_ok": "All companion engines are up to date.",
   "settings.engines_confirm_install": "Updates are available for the following engines:\n{list}\n\nDownload and install now?",
   "settings.engines_updating": "Updating {count} engine(s)...",
   "settings.engines_updated": "Engines updated: {items}",
@@ -424,5 +424,6 @@
   "settings.dl_num_dot": "01. Title",
   "settings.dl_num_dash": "01 - Title",
   "settings.dl_num_bracket": "[01] Title",
-  "settings.pb_vol_boost": "Slightly boost max volume (up to 120% safely)"
+  "settings.pb_vol_boost": "Slightly boost max volume (up to 120% safely)",
+  "settings.engines_box": "Other Companion Engines (yt-dlp-ejs, QuickJS, FFmpeg, libmpv)"
 }

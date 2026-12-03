@@ -2022,13 +2022,33 @@ class MainFrame(wx.Frame):
                         wx.CallAfter(self._on_startup_app_update_found, ares)
                 except Exception:
                     pass
+            if check_yt or auto_yt:
+                try:
+                    res = check_for_updates(channel=yt_ch)
+                    if res.update_available:
+                        if auto_yt:
+                            wx.CallAfter(
+                                self._announce_status,
+                                _("settings.upd_auto_updating", version=res.latest_version),
+                                "actions",
+                            )
+                            install_update(res.download_url)
+                            wx.CallAfter(
+                                self._announce_status,
+                                _("settings.upd_installed", version=res.latest_version),
+                                "actions",
+                            )
+                        elif check_yt:
+                            wx.CallAfter(
+                                self.SetStatusText,
+                                _("settings.upd_available", latest=res.latest_version, current=res.current_version),
+                            )
+                except Exception:
+                    pass
             if auto_engines:
                 try:
-                    all_upds = check_all_engine_updates(ytdlp_channel=yt_ch)
-                    to_install = [
-                        u for u in all_upds
-                        if u.update_available and (u.key != "ytdlp" or auto_yt)
-                    ]
+                    other_upds = check_all_engine_updates(include_ytdlp=False)
+                    to_install = [u for u in other_upds if u.update_available]
                     if to_install:
                         wx.CallAfter(
                             self._announce_status,
@@ -2049,36 +2069,6 @@ class MainFrame(wx.Frame):
                             if need_restart:
                                 msg = f"{msg} ({_('settings.engines_restart_note')})"
                             wx.CallAfter(self._announce_status, msg, "actions")
-                    elif check_yt:
-                        yt_u = next((u for u in all_upds if u.key == "ytdlp"), None)
-                        if yt_u and yt_u.update_available:
-                            wx.CallAfter(
-                                self.SetStatusText,
-                                _("settings.upd_available", latest=yt_u.latest_version, current=yt_u.current_version),
-                            )
-                except Exception:
-                    pass
-            elif check_yt or auto_yt:
-                try:
-                    res = check_for_updates(channel=yt_ch)
-                    if res.update_available:
-                        if auto_yt:
-                            wx.CallAfter(
-                                self._announce_status,
-                                _("settings.upd_auto_updating", version=res.latest_version),
-                                "actions",
-                            )
-                            install_update(res.download_url)
-                            wx.CallAfter(
-                                self._announce_status,
-                                _("settings.upd_installed", version=res.latest_version),
-                                "actions",
-                            )
-                        else:
-                            wx.CallAfter(
-                                self.SetStatusText,
-                                _("settings.upd_available", latest=res.latest_version, current=res.current_version),
-                            )
                 except Exception:
                     pass
 

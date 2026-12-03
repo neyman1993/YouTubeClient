@@ -228,23 +228,36 @@ def check_libmpv_update(timeout: int = 12) -> EngineComponentUpdate:
     )
 
 
-def check_all_engine_updates(ytdlp_channel: str = "stable", timeout: int = 15) -> list[EngineComponentUpdate]:
+def get_companion_engines_summary() -> str:
+    ejs = get_ytdlp_ejs_version() or "?"
+    qjs = get_quickjs_version() or "missing"
+    ff = get_ffmpeg_version() or "missing"
+    mpv_v = get_libmpv_version() or "missing"
+    return f"yt-dlp-ejs: {ejs} | QuickJS: {qjs} | FFmpeg: {ff} | libmpv: {mpv_v}"
+
+
+def check_all_engine_updates(
+    ytdlp_channel: str = "stable",
+    timeout: int = 15,
+    include_ytdlp: bool = True,
+) -> list[EngineComponentUpdate]:
     results: list[EngineComponentUpdate] = []
-    try:
-        yt_res = check_ytdlp_updates(channel=ytdlp_channel, timeout=timeout)
-        results.append(
-            EngineComponentUpdate(
-                "ytdlp",
-                "yt-dlp",
-                yt_res.current_version,
-                yt_res.latest_version,
-                yt_res.update_available,
-                yt_res.download_url,
-                yt_res.latest_version,
+    if include_ytdlp:
+        try:
+            yt_res = check_ytdlp_updates(channel=ytdlp_channel, timeout=timeout)
+            results.append(
+                EngineComponentUpdate(
+                    "ytdlp",
+                    "yt-dlp",
+                    yt_res.current_version,
+                    yt_res.latest_version,
+                    yt_res.update_available,
+                    yt_res.download_url,
+                    yt_res.latest_version,
+                )
             )
-        )
-    except Exception:
-        pass
+        except Exception:
+            pass
 
     for fn in (check_ytdlp_ejs_update, check_quickjs_update, check_ffmpeg_update, check_libmpv_update):
         try:

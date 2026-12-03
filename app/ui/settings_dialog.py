@@ -11,7 +11,12 @@ import wx
 from app.accessibility import SPEECH_CATEGORIES, speaker
 from app.app_updater import AppUpdateResult, check_app_updates
 from app.config import DEFAULT_HOTKEYS, ConfigManager
-from app.engine_updater import EngineComponentUpdate, check_all_engine_updates, install_engine_update
+from app.engine_updater import (
+    EngineComponentUpdate,
+    check_all_engine_updates,
+    get_companion_engines_summary,
+    install_engine_update,
+)
 from app.error_logger import ERROR_LOG_FILE
 from app.hotkeys import ACTION_ORDER, format_shortcut_display
 from app.i18n import _
@@ -91,7 +96,7 @@ class SettingsDialog(wx.Dialog):
         super().__init__(
             parent,
             title=_("settings.title"),
-            size=(720, 560),
+            size=(740, 620),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.config = config
@@ -466,7 +471,7 @@ class SettingsDialog(wx.Dialog):
         app_sizer.Add(self.app_upd_status_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 6)
         vbox.Add(app_sizer, 0, wx.ALL | wx.EXPAND, 10)
 
-        # Box 2: yt-dlp Updates
+        # Box 2: yt-dlp Engine Updates ONLY
         yt_box = wx.StaticBox(page, label=_("settings.yt_upd_box"))
         yt_sizer = wx.StaticBoxSizer(yt_box, wx.VERTICAL)
 
@@ -491,25 +496,38 @@ class SettingsDialog(wx.Dialog):
 
         self.upd_auto_install_cb = wx.CheckBox(page, label=_("settings.upd_auto_install"))
         self.upd_auto_install_cb.SetValue(bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False)))
-        yt_sizer.Add(self.upd_auto_install_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 4)
-
-        self.engines_auto_cb = wx.CheckBox(page, label=_("settings.engines_auto_install"))
-        self.engines_auto_cb.SetValue(bool(self.config.get("engine", "auto_update_engines_on_start", default=True)))
-        yt_sizer.Add(self.engines_auto_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+        yt_sizer.Add(self.upd_auto_install_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         self.upd_check_btn = wx.Button(page, label=_("settings.upd_check_btn"))
         self.upd_install_btn = wx.Button(page, label=_("settings.upd_install_btn"))
         self.upd_install_btn.Enable(False)
-        self.engines_check_btn = wx.Button(page, label=_("settings.engines_check_btn"))
         btn_row.Add(self.upd_check_btn, 0, wx.RIGHT, 8)
-        btn_row.Add(self.upd_install_btn, 0, wx.RIGHT, 8)
-        btn_row.Add(self.engines_check_btn, 0)
+        btn_row.Add(self.upd_install_btn, 0)
         yt_sizer.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         self.upd_status_lbl = wx.StaticText(page, label="")
         yt_sizer.Add(self.upd_status_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 6)
         vbox.Add(yt_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        # Box 3: Other Companion Engines (yt-dlp-ejs, QuickJS, FFmpeg, libmpv)
+        eng_box = wx.StaticBox(page, label=_("settings.engines_box"))
+        eng_sizer = wx.StaticBoxSizer(eng_box, wx.VERTICAL)
+        self.engines_ver_lbl = wx.StaticText(page, label=get_companion_engines_summary())
+        eng_sizer.Add(self.engines_ver_lbl, 0, wx.ALL, 6)
+
+        self.engines_auto_cb = wx.CheckBox(page, label=_("settings.engines_auto_install"))
+        self.engines_auto_cb.SetValue(bool(self.config.get("engine", "auto_update_engines_on_start", default=True)))
+        eng_sizer.Add(self.engines_auto_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        eng_btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.engines_check_btn = wx.Button(page, label=_("settings.engines_check_btn"))
+        eng_btn_row.Add(self.engines_check_btn, 0)
+        eng_sizer.Add(eng_btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        self.engines_status_lbl = wx.StaticText(page, label="")
+        eng_sizer.Add(self.engines_status_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 6)
+        vbox.Add(eng_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
         self._updates_page = page
 
         page.SetSizer(vbox)
@@ -674,15 +692,14 @@ class SettingsDialog(wx.Dialog):
             wx.MessageBox(msg, _("settings.tab.updates"), wx.OK | wx.ICON_INFORMATION, self)
 
     def _on_check_all_engines(self, _event: wx.CommandEvent) -> None:
-        ch = self._selected_channel()
         self.engines_check_btn.Enable(False)
-        self.upd_status_lbl.SetLabel(_("settings.upd_checking"))
+        self.engines_status_lbl.SetLabel(_("settings.upd_checking"))
         self._updates_page.Layout()
         speaker.say(_("settings.upd_checking"), category="actions")
 
         def _worker() -> None:
             try:
-                items = check_all_engine_updates(ytdlp_channel=ch)
+                items = check_all_engine_updates(include_ytdlp=False)
                 wx.CallAfter(self._on_all_engines_checked, items, None)
             except Exception as exc:
                 wx.CallAfter(self._on_all_engines_checked, [], str(exc))
@@ -695,7 +712,7 @@ class SettingsDialog(wx.Dialog):
         self.engines_check_btn.Enable(True)
         if err:
             msg = _("settings.upd_failed", error=err)
-            self.upd_status_lbl.SetLabel(msg)
+            self.engines_status_lbl.SetLabel(msg)
             self._updates_page.Layout()
             return
         self._last_engine_checks = items
@@ -703,16 +720,17 @@ class SettingsDialog(wx.Dialog):
         if not updates:
             summary = "\n".join(f"{x.name}: {x.current_version}" for x in items)
             msg = _("settings.engines_all_ok")
-            self.upd_status_lbl.SetLabel(msg)
+            self.engines_ver_lbl.SetLabel(get_companion_engines_summary())
+            self.engines_status_lbl.SetLabel(msg)
             self._updates_page.Layout()
             speaker.say(msg, category="actions")
-            wx.MessageBox(f"{msg}\n\n{summary}", _("settings.engines_check_btn"), wx.OK | wx.ICON_INFORMATION, self)
+            wx.MessageBox(f"{msg}\n\n{summary}", _("settings.engines_box"), wx.OK | wx.ICON_INFORMATION, self)
             return
 
         upd_list = "\n".join(f"- {x.name}: {x.current_version} -> {x.latest_version}" for x in updates)
         confirm = wx.MessageBox(
             _("settings.engines_confirm_install", list=upd_list),
-            _("settings.engines_check_btn"),
+            _("settings.engines_box"),
             wx.YES_NO | wx.ICON_QUESTION,
             self,
         )
@@ -721,7 +739,7 @@ class SettingsDialog(wx.Dialog):
 
         self.engines_check_btn.Enable(False)
         msg = _("settings.engines_updating", count=len(updates))
-        self.upd_status_lbl.SetLabel(msg)
+        self.engines_status_lbl.SetLabel(msg)
         self._updates_page.Layout()
         speaker.say(msg, category="actions")
 
@@ -744,19 +762,17 @@ class SettingsDialog(wx.Dialog):
         if not self:
             return
         self.engines_check_btn.Enable(True)
-        ver, src = get_current_ytdlp_info()
-        self.upd_ver_lbl.SetLabel(_("settings.upd_current", version=ver))
-        self.upd_src_lbl.SetLabel(_("settings.upd_source", source=src))
+        self.engines_ver_lbl.SetLabel(get_companion_engines_summary())
         if installed:
             msg = _("settings.engines_updated", items=", ".join(installed))
             if need_restart:
                 msg += f"\n{_('settings.engines_restart_note')}"
         else:
             msg = _("settings.upd_failed", error="; ".join(errs) or "Unknown")
-        self.upd_status_lbl.SetLabel(msg.splitlines()[0])
+        self.engines_status_lbl.SetLabel(msg.splitlines()[0])
         self._updates_page.Layout()
         speaker.say(msg.splitlines()[0], category="actions")
-        wx.MessageBox(msg, _("settings.engines_check_btn"), wx.OK | wx.ICON_INFORMATION, self)
+        wx.MessageBox(msg, _("settings.engines_box"), wx.OK | wx.ICON_INFORMATION, self)
 
     # ------------------------------------------------------------------
     # Tab 5: Hotkeys
