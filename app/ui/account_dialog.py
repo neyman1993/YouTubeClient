@@ -69,7 +69,7 @@ class UserGuideDialog(TextReadOnlyDialog):
         super().__init__(parent, _("help.user_guide_title"), _("help.user_guide_text"))
 
 
-BROWSER_CHOICES = ["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium"]
+BROWSER_CHOICES = ["firefox"]
 
 
 class BrowserPickerDialog(wx.Dialog):
@@ -177,22 +177,14 @@ class AccountDialog(wx.Dialog):
 
         gbtn_row = wx.BoxSizer(wx.HORIZONTAL)
         self.signin_btn = wx.Button(panel, label=_("account.google_signin"))
+        self.grab_browser_btn = wx.Button(panel, label=_("account.grab_firefox_btn"))
         self.sync_btn = wx.Button(panel, label=_("account.google_sync"))
         self.signout_btn = wx.Button(panel, label=_("account.google_signout"))
         gbtn_row.Add(self.signin_btn, 0, wx.RIGHT, 8)
+        gbtn_row.Add(self.grab_browser_btn, 0, wx.RIGHT, 8)
         gbtn_row.Add(self.sync_btn, 0, wx.RIGHT, 8)
         gbtn_row.Add(self.signout_btn, 0)
         google_sizer.Add(gbtn_row, 0, wx.ALL, 6)
-
-        self.grab_row = wx.BoxSizer(wx.HORIZONTAL)
-        self.grab_browser_lbl = wx.StaticText(panel, label=_("account.grab_browser_label"))
-        self.browser_choice = wx.Choice(panel, choices=[b.capitalize() for b in BROWSER_CHOICES])
-        self.browser_choice.SetSelection(0)
-        self.grab_browser_btn = wx.Button(panel, label=_("account.grab_browser_btn"))
-        self.grab_row.Add(self.grab_browser_lbl, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
-        self.grab_row.Add(self.browser_choice, 0, wx.RIGHT, 8)
-        self.grab_row.Add(self.grab_browser_btn, 0)
-        google_sizer.Add(self.grab_row, 0, wx.ALL, 6)
 
         self.disclaimer_lbl = wx.StaticText(panel, label=_("account.disclaimer_short"))
         self.disclaimer_lbl.Wrap(600)
@@ -275,8 +267,6 @@ class AccountDialog(wx.Dialog):
         self.hint_lbl.Show(not signed_in)
         self.signin_btn.Show(not signed_in)
         self.signin_btn.Enable(not signed_in)
-        self.grab_browser_lbl.Show(not signed_in)
-        self.browser_choice.Show(not signed_in)
         self.grab_browser_btn.Show(not signed_in)
         self.grab_browser_btn.Enable(not signed_in)
 
@@ -314,7 +304,7 @@ class AccountDialog(wx.Dialog):
         threading.Thread(target=_worker, daemon=True).start()
 
     def _on_grab_browser(self, _event: wx.CommandEvent) -> None:
-        browser = BROWSER_CHOICES[self.browser_choice.GetSelection()]
+        browser = "firefox"
         self.signin_btn.Enable(False)
         self.grab_browser_btn.Enable(False)
 

@@ -9,7 +9,7 @@ from typing import Any
 
 from app.paths import LOCALES_DIR
 
-SUPPORTED_LANGUAGES = ("system", "ru", "en", "tr", "az")
+SUPPORTED_LANGUAGES = ("system", "ru", "en", "tr", "az", "uk", "de", "fr", "es")
 
 
 def detect_system_language() -> str:
@@ -30,7 +30,7 @@ def detect_system_language() -> str:
         except Exception:
             lang_code = "en"
 
-    if lang_code in ("ru", "tr", "az", "en"):
+    if lang_code in ("ru", "tr", "az", "uk", "de", "fr", "es", "en"):
         return lang_code
     return "en"
 
@@ -47,7 +47,7 @@ class Translator:
         self.set_language("system")
 
     def _load_all(self) -> None:
-        for code in ("en", "ru", "tr", "az"):
+        for code in ("en", "ru", "tr", "az", "uk", "de", "fr", "es"):
             path = self.locales_dir / f"{code}.json"
             if path.is_file():
                 try:

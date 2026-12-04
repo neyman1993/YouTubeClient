@@ -28,7 +28,7 @@ from app.ytdlp_updater import _parse_ver_tuple, _pick_wheel_or_zip  # noqa: E402
 def test_locales_complete() -> None:
     tr = Translator()
     base_keys = set(tr._strings["en"].keys())
-    for lang in ("ru", "tr", "az"):
+    for lang in ("ru", "tr", "az", "uk", "de", "fr", "es"):
         lang_keys = set(tr._strings[lang].keys())
         missing = base_keys - lang_keys
         assert not missing, f"Locale {lang} missing keys: {missing}"
@@ -1463,7 +1463,7 @@ def test_v190_features(tmp_path: Path) -> None:
     from app.youtube_service import YouTubeService
 
     assert APP_VERSION.startswith("1.")
-    assert "vivaldi" in BROWSER_CHOICES and "chromium" in BROWSER_CHOICES
+    assert BROWSER_CHOICES == ["firefox"]
     browsers = find_all_chromium_browsers()
     assert isinstance(browsers, list)
 
@@ -1586,7 +1586,7 @@ def test_v191_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import YouTubeService
 
-    assert APP_VERSION == "1.9.1"
+    assert APP_VERSION.startswith("1.9.")
     assert DEFAULT_CONFIG["ytm_countries"] == ["AUTO"]
 
     cfg = ConfigManager(path=tmp_path / "cfg_v191.json")
@@ -1639,13 +1639,19 @@ def test_v191_features(tmp_path: Path, monkeypatch) -> None:
         frame._build_menubar()
         try:
             mb = frame.GetMenuBar()
-            # View menu should NOT contain Liked Videos when signed out
+            # v1.9.2: No top-level Accounts menu; File menu has Account & Subscriptions Import
+            assert mb.GetMenuCount() == 5
+            file_menu = mb.GetMenu(0)
+            file_labels = [it.GetItemLabelText() for it in file_menu.GetMenuItems()]
+            assert any("Account" in x or "Аккаунт" in x for x in file_labels)
+
+            # View menu keeps Liked Videos visible but disabled & clearly labeled when signed out
             view_menu = mb.GetMenu(1)
-            view_labels = [it.GetItemLabelText() for it in view_menu.GetMenuItems()]
-            assert not any("Liked Videos" in x or "Понравившиеся" in x for x in view_labels)
-            # Accounts menu has 1 single non-duplicate item
-            acc_menu = mb.GetMenu(3)
-            assert acc_menu.GetMenuItemCount() == 1
+            liked_items = [
+                it for it in view_menu.GetMenuItems()
+                if "Liked Videos" in it.GetItemLabelText() or "Понравившиеся" in it.GetItemLabelText()
+            ]
+            assert liked_items and not liked_items[0].IsEnabled()
 
             # YtmCountriesDialog multi-select unchecks AUTO when picking specific countries
             with monkeypatch.context() as m:
@@ -1664,6 +1670,94 @@ def test_v191_features(tmp_path: Path, monkeypatch) -> None:
             adlg = AboutDialog(frame)
             assert "wxPython" in adlg.info_ctrl.GetValue()
             adlg.Destroy()
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v192_features(tmp_path: Path, monkeypatch) -> None:
+    import wx
+
+    from app.config import ConfigManager
+    from app.i18n import SUPPORTED_LANGUAGES
+    from app.youtube_service import VideoItem
+    from app.ui.account_dialog import BROWSER_CHOICES, AccountDialog
+    from app.ui.details_dialogs import YTM_COUNTRY_CHOICES
+    from app.ui.main_frame import MainFrame
+    from app.version import APP_VERSION
+
+    assert APP_VERSION == "1.9.2"
+    for lang in ("en", "ru", "tr", "az", "uk", "de", "fr", "es"):
+        assert lang in SUPPORTED_LANGUAGES
+    assert "hy" not in SUPPORTED_LANGUAGES
+
+    # Official YouTube Music supported countries only, without AM
+    country_codes = [c for c, _ in YTM_COUNTRY_CHOICES]
+    assert len(country_codes) >= 95
+    assert "AM" not in country_codes
+    for expected in ("AUTO", "RU", "TR", "AZ", "DE", "FR", "ES", "UA", "US", "GB"):
+        assert expected in country_codes
+
+    assert BROWSER_CHOICES == ["firefox"]
+
+    # Changelog coverage
+    docs_dir = PROJECT_ROOT / "app" / "docs"
+    for lang in ("en", "ru", "tr", "az"):
+        wn = (docs_dir / f"whatsnew_{lang}.html").read_text(encoding="utf-8")
+        assert "1.9.2" in wn
+
+    cfg = ConfigManager(path=tmp_path / "cfg_v192.json")
+    cfg.set("speech_announcements", False)
+
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        monkeypatch.setattr(frame.auth, "is_google_signed_in", lambda: False)
+        frame._build_menubar()
+        try:
+            mb = frame.GetMenuBar()
+            titles = [mb.GetMenuLabelText(i) for i in range(mb.GetMenuCount())]
+            assert not any("Accounts" in t or "Аккаунты" in t for t in titles)
+            assert mb.GetMenuCount() == 5
+
+            # YTM menu disables Liked Music / My Library with clear "requires Google account" label, keeps Search/Home enabled
+            from app.i18n import i18n
+            ytm_menu = mb.GetMenu(2)
+            req_tag = i18n.t("menu.requires_google")
+            ytm_items = {it.GetItemLabelText(): it.IsEnabled() for it in ytm_menu.GetMenuItems() if not it.IsSeparator()}
+            assert any(req_tag in lbl and not en for lbl, en in ytm_items.items())
+            assert any(("Search" in lbl or "Поиск" in lbl) and en for lbl, en in ytm_items.items())
+
+            # AccountDialog has direct Connect from Firefox button instead of Chromium DPAPI dropdown
+            adlg = AccountDialog(frame, cfg, frame.auth)
+            assert hasattr(adlg, "grab_browser_btn")
+            assert not hasattr(adlg, "grab_browser_combo")
+            adlg.Destroy()
+
+            # Auto-playing a 1-track Single release skips entering a 1/1 playlist folder
+            played_tracks: list[VideoItem] = []
+            single_track = VideoItem(
+                item_type="video",
+                title="İnsaf Elə",
+                url="https://www.youtube.com/watch?v=testSingle1",
+                video_id="testSingle1",
+                channel="Aydin Sani",
+                duration_sec=227,
+                duration_str="3:47",
+            )
+            monkeypatch.setattr(frame, "_fetch_source_page", lambda _src, start=1, limit=100: ([single_track], False))
+            monkeypatch.setattr(frame, "_play_video_item", lambda item, audio_only=None: played_tracks.append(item))
+            monkeypatch.setattr(wx, "CallAfter", lambda fn, *a, **kw: fn(*a, **kw))
+            frame._load_playlist_worker(
+                "https://www.youtube.com/playlist?list=OLAK5uy_single",
+                autoplay_if_single=True,
+                audio_only=True,
+            )
+            assert len(played_tracks) == 1
+            assert played_tracks[0].video_id == "testSingle1"
         finally:
             frame._quit_app()
             frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))

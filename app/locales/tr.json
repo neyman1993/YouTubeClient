@@ -9,7 +9,7 @@
   "account.cookies_browse": "cookies.txt Seç...",
   "account.cookies_enable": "yt-dlp ile cookies.txt kullan",
   "account.google_box": "1. Google / YouTube Hesabı",
-  "account.google_keyless_hint": "En kolay yol: 'Google ile Giriş Yap' düğmesine basın ve kurulu tarayıcınızı seçin (Microsoft Edge, Google Chrome, Yandex Browser, Brave, Opera, Vivaldi veya elle .exe). Alttaki tarayıcı listesi yalnızca yandaki 'Tarayıcıdan Bağlan' içindir.",
+  "account.google_keyless_hint": "En kolay yol: 'Google ile Giriş Yap' düğmesine basın ve kurulu tarayıcınızı seçin (Microsoft Edge, Google Chrome, Yandex Browser, Brave, Opera, Vivaldi veya elle .exe). Bir kez giriş yapın, pencere otomatik kapanır.",
   "account.google_signin": "Google ile Giriş Yap",
   "account.google_signout": "Çıkış Yap",
   "account.google_status_connected": "Durum: Bağlı ({info})",
@@ -638,5 +638,11 @@
   "settings.ytm_country.fr": "Fransa (FR)",
   "settings.ytm_country.jp": "Japonya (JP)",
   "settings.ytm_country.kr": "Güney Kore (KR)",
-  "settings.ytm_country.br": "Brezilya (BR)"
+  "settings.ytm_country.br": "Brezilya (BR)",
+  "menu.requires_google": "Google hesabı gerekir",
+  "account.grab_firefox_btn": "Firefox'tan Bağla",
+  "settings.lang.uk": "Ukraynaca (Українська)",
+  "settings.lang.de": "Almanca (Deutsch)",
+  "settings.lang.fr": "Fransızca (Français)",
+  "settings.lang.es": "İspanyolca (Español)"
 }

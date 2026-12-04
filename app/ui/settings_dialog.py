@@ -24,10 +24,10 @@ from app.paths import DATA_DIR, resolve_download_folder
 from app.theme import apply_theme, set_active_theme_mode
 from app.ui.details_dialogs import (
     EQ_PRESET_CODES,
-    YTM_COUNTRY_CHOICES,
     AppUpdateDialog,
     EqualizerDialog,
     YtmCountriesDialog,
+    format_ytm_country_label,
 )
 from app.ui.hotkey_dialog import HotkeyCaptureDialog
 from app.version import APP_VERSION
@@ -44,6 +44,10 @@ LANG_CHOICES = [
     ("en", "settings.lang.en"),
     ("tr", "settings.lang.tr"),
     ("az", "settings.lang.az"),
+    ("uk", "settings.lang.uk"),
+    ("de", "settings.lang.de"),
+    ("fr", "settings.lang.fr"),
+    ("es", "settings.lang.es"),
 ]
 THEME_MODES = [
     ("system", "settings.theme.system"),
@@ -243,8 +247,7 @@ class SettingsDialog(wx.Dialog):
         self.notebook.AddPage(page, _("settings.tab.general"))
 
     def _refresh_ytm_countries_label(self) -> None:
-        code_map = {code: _(key) for code, key in YTM_COUNTRY_CHOICES}
-        names = [code_map.get(c, c) for c in self._ytm_countries_draft]
+        names = [format_ytm_country_label(c) for c in self._ytm_countries_draft]
         self.ytm_countries_lbl.SetLabel(_("settings.ytm_countries_summary", countries=", ".join(names)))
 
     def _on_pick_ytm_countries(self, _e: wx.CommandEvent) -> None:
