@@ -87,17 +87,58 @@
     <li><code>Ctrl+J</code> — İndirme Yöneticisini açar.</li>
   </ul>
 
-  <h2>6. Google Hesabı ve Abonelik İçe Aktarma Rehberi</h2>
+  <h2>6. Google Hesabına Giriş ve Abonelik İçe Aktarma Rehberi</h2>
   <ul>
     <li><code>Ctrl+S</code> (veya <strong>Görünüm → Aboneliklerim</strong>) abone olduğunuz kanalları listeler.</li>
-    <li><strong>Hesap → Hesap ve Abonelik İçe Aktarma...</strong> menüsünden API anahtarı olmadan tarayıcı penceresiyle giriş yapabilir, Firefox oturumunuzu bağlayabilir veya <code>takeout.google.com</code> üzerinden <strong>YouTube → abonelikler</strong> dışa aktarımıyla alınan <code>subscriptions.csv</code> (veya <code>.json</code>/<code>.opml</code>) dosyasını içe aktarabilirsiniz.</li>
+    <li><strong>Hesap → Hesap ve Abonelik İçe Aktarma...</strong> penceresinde:
+      <ol>
+        <li><strong>En Kolay Yöntem — «Google ile Giriş Yap» düğmesi:</strong> API anahtarı veya <code>client_secret.json</code> gerekmez.
+          <ul>
+            <li><strong>Google ile Giriş Yap</strong> düğmesine basın. Program izole bir <strong>Microsoft Edge</strong> (veya Chrome) giriş penceresi açar. (Bu pencerede <code>NVDA+Insert+Ctrl+V</code> veya <code>Insert+Ctrl+V</code> basıldığında Microsoft Edge sürümünü duymanız tamamen normaldir.)</li>
+            <li><strong>Alttaki tarayıcı listesi («Firefox / Edge / Chrome / Brave / Opera»):</strong> bu liste <strong>Google ile Giriş Yap</strong> düğmesini <strong>etkilemez</strong> — giriş için orada seçim yapmanız gerekmez.</li>
+            <li>Gmail adresinizi, şifrenizi ve varsa iki adımlı doğrulamayı girin.</li>
+            <li>YouTube ana sayfası yüklenene kadar birkaç saniye bekleyin: pencere otomatik kapanır, oturumunuz <code>data/innertube_session.json</code> &amp; <code>data/cookies.txt</code> olarak kaydedilir ve abonelikleriniz yüklenir (Abonelik Akışı, Oynatma Listelerim, Daha Sonra İzle, Beğenilenler, Beğen/Beğenme, Yorum yazma, Çevrimiçi liste yönetimi açılır).</li>
+          </ul>
+        </li>
+        <li><strong>Alternatif — «Tarayıcıdan Bağlan» ve Tarayıcı Listesi:</strong> <code>Firefox / Edge / Chrome / Brave / Opera</code> seçimi yalnızca yanındaki <strong>Tarayıcıdan Bağlan</strong> düğmesi içindir (zaten giriş yapılmış tarayıcıdan çerez alır). Güncel Windows'ta Edge/Chrome çerezleri şifreli olabilir; Firefox doğrudan çalışır, diğer durumlarda üstteki <strong>Google ile Giriş Yap</strong> düğmesi en güvenilir yoldur.</li>
+        <li><strong>Giriş Yapmadan İçe Aktarma (Google Takeout):</strong> <code>takeout.google.com</code> üzerinden yalnızca <strong>YouTube ve YouTube Music → abonelikler</strong> dışa aktarımını indirip <code>subscriptions.csv</code> (<code>.json</code>/<code>.opml</code>) dosyasını seçebilirsiniz.</li>
+      </ol>
+    </li>
   </ul>
 
-  <h2>7. Ayarlar, Erişilebilirlik, Güncellemeler ve Hata Günlüğü</h2>
+  <h2>7. Tüm Ayarların Ayrıntılı Açıklaması (<code>Ctrl+,</code>)</h2>
+  <h3>Genel Sekmesi</h3>
   <ul>
-    <li><code>Ctrl+,</code> — Ayarları açar (Genel + yalnızca teknik hata kaydı <code>data/error.log</code>; ayrı <strong>Erişilebilirlik</strong> sekmesi; İndirme ve numaralandırma; Oynatıcı, ses çıkış aygıtı seçimi, %100 ses sınırı ve isteğe bağlı %120 yükseltme; Güncellemeler: Uygulama, <code>yt-dlp</code> ve Diğer Yardımcı Motorlar için ayrı bölümler; Kısayol Tuşları — tepsiye küçültme <code>Ctrl+M</code> ve arka plan kontrolü için <strong>Genel kısayollar</strong> onay kutusu dahil).</li>
-    <li><strong>Yardım → Uygulama Güncellemelerini Denetle...</strong> yeni sürüm notlarını ayrı pencerede gösterir.</li>
-    <li><strong>Yardım → yt-dlp Güncellemelerini Denetle...</strong> <code>yt-dlp</code> motorunu günceller (Ayarlar'da Kararlı / Beta kanalı seçilebilir).</li>
+    <li><strong>Dil ve Tema:</strong> Arayüz dili (Sistem / Türkçe / Rusça / İngilizce / Azerbaycanca) ve Tema (Sistem / Açık / Koyu).</li>
+    <li><strong>Sayfa başına sonuç ve Yorum sınırı:</strong> Arama/listelemede sayfa boyutu (<code>25–500</code> veya Sınırsız) ve yüklenen yorum sayısı (<code>5–200</code>).</li>
+    <li><strong>Kapatıldığında sistem tepsisine küçült:</strong> Kapatma düğmesiyle uygulamayı tepsiye gizler (<code>Ctrl+M</code> veya <strong>Dosya → Sistem Tepsisine Küçült</strong> ile de çalışır).</li>
+    <li><strong>Açılışta abonelik bildirimleri:</strong> İlk kutu varsayılan olarak <strong>kapalıdır</strong> ve hesap/abonelik yoksa deneme yapmaz. İşaretlendiğinde, ikinci kutu (<strong>Yeni videolar bulunduğunda pencere göster</strong>, varsayılan olarak işaretli) görünür.</li>
+    <li><strong>Teknik hata günlüğü (<code>data/error.log</code>):</strong> Varsayılan olarak kapalıdır; yalnızca teknik hataları kaydeder. Yanındaki düğme veri/günlük klasörünü açar.</li>
+  </ul>
+
+  <h3>Erişilebilirlik Sekmesi</h3>
+  <ul>
+    <li><strong>Ekran okuyucu duyurularını seslendir:</strong> NVDA / JAWS seslendirmesinin ana anahtarıdır; açıkken <em>Arama ve Listeler</em>, <em>Oynatıcı ve Sarma</em>, <em>İndirmeler</em> ve <em>Eylemler</em> kategorileri ayrı ayrı ayarlanabilir.</li>
+  </ul>
+
+  <h3>İndirmeler Sekmesi</h3>
+  <ul>
+    <li><strong>İndirme klasörü, Ses/Video formatı, MP3 bit hızı, Video kalitesi:</strong> Varsayılan MP3 (<code>64–320 kbps</code>), M4A/OPUS, MP4/MKV/WebM ve <code>En iyi / 2160p–360p</code> sınırları seçilir.</li>
+    <li><strong>Oynatma listesi numaralandırma ve Altyazılar:</strong> Dosya adlarına numara ekleme (<em>Numarasız</em>, <code>01. </code>, <code>01 - </code>, <code>[01] </code>) ve video indirirken otomatik <code>.srt</code> altyazı indirme.</li>
+  </ul>
+
+  <h3>Oynatıcı ve Motor Sekmesi</h3>
+  <ul>
+    <li><strong>Varsayılan olarak sadece ses / Video panelini göster:</strong> Yalnızca ses akışını açarak hızlı başlatır; video izlemek için <code>Shift+Enter</code> kullanılır.</li>
+    <li><strong>Ses düzeyi, Güvenli %120 yükseltme, Sarma ve Hız adımları:</strong> Standart ses <code>0–100%</code> sınırındadır; yükseltme onay kutusu hoparlörü zorlamadan <code>%120</code>'ye izin verir.</li>
+    <li><strong>Tekrar modu, Karışık çalma ve Hatırlama seçenekleri:</strong> <em>Oynatma konumunu hatırla</em>, <em>Her video/podcast için hızı hatırla</em> ve <em>Elle seçilen ses parçasını (dublaj/dil) hatırla</em> varsayılan olarak <strong>kapalıdır</strong>. (Ses parçası hatırlama, birden fazla dil/dublaj içeren YouTube videolarında seçtiğiniz dili video bazında saklar.)</li>
+    <li><strong>Ses çıkışı, Tercih edilen ses dili, JS motoru ve Ekolayzır:</strong> Çıkış aygıtı seçimi, <code>QuickJS/Deno/Node</code> motor seçimi, ses normalleştirme ve ekolayzır ön ayarları. <em>Özel...</em> seçili olduğunda yanında <strong>Ayarla...</strong> düğmesi görünür (10 bantlı NVDA uyumlu dialog).</li>
+  </ul>
+
+  <h3>Güncellemeler ve Kısayol Tuşları Sekmeleri</h3>
+  <ul>
+    <li><strong>Güncellemeler:</strong> Uygulama (GitHub kararlı sürümler), <code>yt-dlp</code> (Kararlı / Beta kanalı) ve Diğer Yardımcı Motorlar (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>) için birbirinden bağımsız üç bölüm bulunur.</li>
+    <li><strong>Kısayol Tuşları:</strong> Üst tabloda uygulama içi kısayollar düzenlenir; alttaki <strong>Genel kısayolları etkinleştir</strong> kutusu başka uygulamalardayken veya tepsideyken çalışan global tuşları açar.</li>
   </ul>
 </body>
 </html>

@@ -1332,7 +1332,7 @@ def test_v182_features(tmp_path: Path) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import YouTubeService
 
-    assert APP_VERSION == "1.8.2"
+    assert APP_VERSION.startswith("1.")
     assert DEFAULT_CONFIG["playback"]["remember_position"] is False
     assert DEFAULT_CONFIG["playback"]["remember_speed"] is False
     assert DEFAULT_CONFIG["playback"]["remember_audio_track"] is False
@@ -1429,6 +1429,26 @@ def test_v182_features(tmp_path: Path) -> None:
             frame.Destroy()
     finally:
         app.Destroy()
+
+
+def test_v183_docs_and_account_guide() -> None:
+    from app.i18n import Translator
+    from app.version import APP_VERSION
+
+    assert APP_VERSION == "1.8.3"
+    tr = Translator()
+    docs_dir = PROJECT_ROOT / "app" / "docs"
+    for lang in ("en", "ru", "tr", "az"):
+        guide = tr._strings[lang]["account.guide_text"]
+        assert "Microsoft Edge" in guide
+        assert "takeout.google.com" in guide
+        assert "https://console.cloud.google.com" not in guide
+
+        hp = (docs_dir / f"help_{lang}.html").read_text(encoding="utf-8")
+        wn = (docs_dir / f"whatsnew_{lang}.html").read_text(encoding="utf-8")
+        assert "Microsoft Edge" in hp
+        assert "cookies.txt" in hp or "Takeout" in hp
+        assert "1.8.3" in wn
 
 
 

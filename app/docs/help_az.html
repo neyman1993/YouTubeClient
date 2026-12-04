@@ -87,17 +87,56 @@
     <li><code>Ctrl+J</code> — Yükləmə menecerini açır.</li>
   </ul>
 
-  <h2>6. Google hesabı və Abunəlik idxal bələdçisi</h2>
+  <h2>6. Google hesabına giriş və Abunəlik idxal bələdçisi</h2>
   <ul>
     <li><code>Ctrl+S</code> (və ya <strong>Görünüş → Abunəliklərim</strong>) abunə olduğunuz kanalları açır.</li>
-    <li><strong>Hesab → Hesab və abunəliklərin idxalı...</strong> bölməsindən API açarı olmadan brauzer pəncərəsi ilə daxil ola, Firefox sessiyasını qoşa və ya <code>takeout.google.com</code> vasitəsilə ixrac edilən <code>subscriptions.csv</code> (<code>.json</code>/<code>.opml</code>) faylını idxal edə bilərsiniz.</li>
+    <li><strong>Hesab → Hesab və abunəliklərin idxalı...</strong> pəncərəsində:
+      <ol>
+        <li><strong>Ən sadə üsul — «Google ilə daxil ol» düyməsi:</strong> API açarı və ya <code>client_secret.json</code> lazım deyil.
+          <ul>
+            <li><strong>Google ilə daxil ol</strong> düyməsini sıxın. Proqram təcrid olunmuş <strong>Microsoft Edge</strong> (və ya Chrome) giriş pəncərəsi açır. (Həmin pəncərədə NVDA <code>Insert+Ctrl+V</code> basdıqda Microsoft Edge versiyasını oxuması normaldır.)</li>
+            <li><strong>Aşağıdakı brauzer siyahısı («Firefox / Edge / Chrome / Brave / Opera»):</strong> bu siyahı «Google ilə daxil ol» düyməsinə <strong>təsir etmir</strong> — giriş üçün orada nəsə seçməyə ehtiyac yoxdur.</li>
+            <li>Gmail, şifrə və tələb olunarsa 2-addımlı təsdiqi daxil edin; YouTube açılana qədər bir neçə saniyə gözləyin — pəncərə özü bağlanır, sessiya saxlanılır və abunəliklər yüklənir.</li>
+          </ul>
+        </li>
+        <li><strong>Alternativ — «Brauzerdən qoş» və Brauzer siyahısı:</strong> siyahı yalnız yanındakı <strong>Brauzerdən qoş</strong> düyməsi üçündür (artıq YouTube-a daxil olduğunuz brauzerdən kukiləri götürür; Firefox birbaşa işləyir, Windows-da Edge/Chrome kukiləri şifrəli ola bilər).</li>
+        <li><strong>Giriş olmadan idxal (Google Takeout):</strong> <code>takeout.google.com</code> saytından yalnız <strong>YouTube və YouTube Music → abunəliklər</strong> hissəsini ixrac edib <code>subscriptions.csv</code> (<code>.json</code>/<code>.opml</code>) faylını seçə bilərsiniz.</li>
+      </ol>
+    </li>
   </ul>
 
-  <h2>7. Sazlamalar, Əlçatanlıq, Yeniləmələr və Xəta jurnalı</h2>
+  <h2>7. Bütün Sazlamaların Ətraflı Təlimatı (<code>Ctrl+,</code>)</h2>
+  <h3>Ümumi vərəqi</h3>
   <ul>
-    <li><code>Ctrl+,</code> — Sazlamaları açır (Ümumi + yalnız texniki xəta jurnalı <code>data/error.log</code>; ayrıca <strong>Əlçatanlıq</strong> vərəqi; Yükləmə və nömrələmə; Pleyer, səs çıxış cihazı, 100% səs limiti və yüngül 120% gücləndirmə; Yeniləmələr: Proqram, <code>yt-dlp</code> və Digər Köməkçi Mühərriklər üçün ayrı bölmələr; Qaynar düymələr — panelə yığma <code>Ctrl+M</code> və arxa fon nəzarəti üçün <strong>Qlobal qaynar düymələr</strong> qutusu daxil olmaqla).</li>
-    <li><strong>Kömək → Proqram yeniləmələrini yoxla...</strong> yeni versiyanın «Yeniliklər» məlumatını ayrı pəncərədə göstərir.</li>
-    <li><strong>Kömək → yt-dlp yeniləmələrini yoxla...</strong> <code>yt-dlp</code> mühərrikini yeniləyir (Sazlamalarda Reliz / Beta kanalı seçilə bilər).</li>
+    <li><strong>Dil və Mövzu:</strong> İnterfeys dili (Sistem / Rus / İngilis / Türk / Azərbaycan) və Mövzu (Sistem / Açıq / Tünd).</li>
+    <li><strong>Səhifədəki nəticə sayı və Şərh limiti:</strong> Bir səhifədə yüklənən nəticələr (<code>25–500</code> və ya Limitsiz) və şərhlərin sayı (<code>5–200</code>).</li>
+    <li><strong>Bağladıqda sistem treyinə yığ:</strong> Pəncərəni treydə gizlədir (həmçinin <code>Ctrl+M</code> və <strong>Fayl → Sistem treyinə yığ</strong>).</li>
+    <li><strong>Başlanğıcda abunəlik bildirişləri:</strong> Birinci qutu susmaya görə <strong>bağlıdır</strong> və hesab/abunəlik yoxdursa yoxlamır. Aktiv etdikdə ikinci qutu (<strong>Yeni videolar tapıldıqda pəncərə göstər</strong>, susmaya görə aktiv) görünür.</li>
+    <li><strong>Texniki xəta jurnalı (<code>data/error.log</code>):</strong> Susmaya görə bağlıdır; yalnız texniki xətaları yazır, yanındakı düymə qovluğu açır.</li>
+  </ul>
+
+  <h3>Əlçatanlıq vərəqi</h3>
+  <ul>
+    <li><strong>Ekran oxuyucu bildirişləri:</strong> NVDA / JAWS səsləndirməsinin əsas açarı və 4 müstəqil kateqoriya (Axtarış, Pleyer, Yükləmələr, Əməliyyatlar).</li>
+  </ul>
+
+  <h3>Yükləmələr vərəqi</h3>
+  <ul>
+    <li><strong>Qovluq, Audio/Video formatı, MP3 bitreyti, Video keyfiyyəti:</strong> MP3 (<code>64–320 kbit/s</code>), M4A/OPUS, MP4/MKV/WebM və <code>Ən yaxşı / 2160p–360p</code>.</li>
+    <li><strong>Pleylist nömrələməsi və Altyazılar:</strong> Nömrələmə üsulu (<em>Nömrəsiz</em>, <code>01. </code>, <code>01 - </code>, <code>[01] </code>) və avtomatik <code>.srt</code> altyazı yükləməsi.</li>
+  </ul>
+
+  <h3>Pleyer və Mühərrik vərəqi</h3>
+  <ul>
+    <li><strong>Susmaya görə yalnız səs / Video panelini göstər, Səs (0–100% + təhlükəsiz 120% gücləndirmə), Çəkmə və Sürət addımları.</strong></li>
+    <li><strong>Təkrar, Təsadüfi ardıcıllıq və Yadda saxlama qutuları:</strong> <em>Mövqeyi yadda saxla</em>, <em>Hər video/podkast üçün sürəti yadda saxla</em> və <em>Əl ilə seçilmiş səs yolunu (dublyaj/dil) yadda saxla</em> susmaya görə <strong>bağlıdır</strong>.</li>
+    <li><strong>Səs çıxış cihazı, Üstünlük verilən səs dili, JS mühərriki (<code>QuickJS/Deno/Node</code>) və Ekvalayzer:</strong> Presetlər + <em>Fərdi...</em> seçili olduqda görünən <strong>Tənzimlə...</strong> düyməsi (10 zolaqlı tənzimləmə) və Səs normallaşdırma.</li>
+  </ul>
+
+  <h3>Yeniləmələr və Qaynar Düymələr vərəqləri</h3>
+  <ul>
+    <li><strong>Yeniləmələr:</strong> Proqram, <code>yt-dlp</code> (Reliz / Beta kanalı) və Digər Mühərriklər (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>) ayrı-ayrı idarə olunur.</li>
+    <li><strong>Qaynar düymələr:</strong> Yuxarı cədvəl daxili qısayolları, aşağıdakı <strong>Qlobal qaynar düymələr</strong> isə proqram treydə və ya fonda olarkən işləyən sistem qısayollarını idarə edir.</li>
   </ul>
 </body>
 </html>

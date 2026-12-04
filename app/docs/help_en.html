@@ -88,23 +88,80 @@
     <li><code>Ctrl+J</code> — opens Download Manager (with Open Folder and Stop Selected Download buttons).</li>
   </ul>
 
-  <h2>6. Google Account &amp; Subscriptions Import Guide</h2>
+  <h2>6. How to Sign In to Google &amp; Import Subscriptions</h2>
   <ul>
     <li><code>Ctrl+S</code> (or <strong>View → My Subscriptions</strong>) opens your subscribed channels list.</li>
-    <li><strong>Account → Account and Subscriptions Import...</strong>:
-      <ul>
-        <li><strong>Sign in with Google:</strong> opens a browser sign-in window (no API keys required). Enables syncing subscriptions, playlists, liked videos, Likes/Dislikes, online playlists, and subscribing/unsubscribing.</li>
-        <li><strong>Connect from Browser:</strong> imports an existing login from Firefox.</li>
-        <li><strong>Import Subscriptions File (no login required):</strong> go to <code>takeout.google.com</code> → export only <strong>YouTube and YouTube Music → subscriptions</strong> → extract <code>subscriptions.csv</code> and choose it via "Import File" (<code>.json</code> and <code>.opml</code> are also supported).</li>
-      </ul>
+    <li>Open <strong>Account → Account and Subscriptions Import...</strong>:
+      <ol>
+        <li><strong>Easiest Method — Click "Sign in with Google":</strong> no API keys or <code>client_secret.json</code> required.
+          <ul>
+            <li>Click <strong>Sign in with Google</strong>. The app opens an isolated <strong>Microsoft Edge</strong> (or Chrome) window dedicated to Google login. (Pressing <code>NVDA+Ctrl+V</code> inside that window reports Microsoft Edge version — this is expected even if your default browser is different.)</li>
+            <li><strong>About the browser dropdown below ("Firefox / Edge / Chrome / Brave / Opera"):</strong> that list does <strong>NOT</strong> affect the "Sign in with Google" button — you do not need to touch it to sign in.</li>
+            <li>Enter your Google email, password, and complete 2-factor authentication if prompted.</li>
+            <li>Wait a few seconds until the main YouTube page loads inside that window: it closes automatically, saves your session in <code>data/innertube_session.json</code> &amp; <code>data/cookies.txt</code>, and loads your subscriptions. Signed-in access unlocks: <strong>My Subscriptions</strong>, <strong>Subscriptions Feed</strong>, <strong>Playlists</strong>, <strong>Watch Later</strong>, <strong>Liked Videos</strong>, <strong>History</strong>, <strong>Like / Dislike</strong>, <strong>Posting Comments</strong>, <strong>Subscribe / Unsubscribe</strong>, and online playlist management.</li>
+          </ul>
+        </li>
+        <li><strong>Alternative — "Connect from Browser" + Browser Dropdown:</strong> the <code>Firefox / Edge / Chrome / Brave / Opera</code> selector applies <em>only</em> to the <strong>Connect from Browser</strong> button next to it, which reads cookies from a browser where you are already logged in to YouTube. On modern Windows, Chrome/Edge encrypt cookies so external tools often cannot read them (Firefox works directly; otherwise use <strong>Sign in with Google</strong> above).</li>
+        <li><strong>Without Google Login — Import File (Google Takeout):</strong> go to <code>takeout.google.com</code> → Deselect all → select only <strong>YouTube and YouTube Music → All YouTube data → subscriptions</strong> → extract <code>subscriptions.csv</code> (or <code>.json</code> / <code>.opml</code>) and pick it via <strong>Import Subscriptions File...</strong>.</li>
+        <li><strong>Optional <code>cookies.txt</code>:</strong> if a video requires age verification or bot confirmation in <code>yt-dlp</code>, enable <strong>Use cookies.txt with yt-dlp</strong> (automatically populated by Google Sign-In, or choose your own file via <strong>Select cookies.txt...</strong>).</li>
+      </ol>
     </li>
   </ul>
 
-  <h2>7. Settings, Accessibility, Updates &amp; Error Log</h2>
+  <h2>7. Complete Reference for All Settings (<code>Ctrl+,</code>)</h2>
+  <h3>Tab 1: General</h3>
   <ul>
-    <li><code>Ctrl+,</code> — opens Settings (General + optional error-only logging to <code>data/error.log</code>; dedicated <strong>Accessibility</strong> tab; Downloads &amp; playlist numbering; Playback with audio output device, 100% volume cap + optional 120% boost, and audio track preference; Updates with separate sections for App, <code>yt-dlp</code>, and Other Companion Engines; Hotkeys, including <code>Ctrl+M</code> Minimize to Tray and the <strong>Enable global hotkeys</strong> toggle for background playback &amp; downloads).</li>
-    <li><strong>Help → Check App Updates...</strong> checks for new releases and opens a dialog with localized "What's new" notes.</li>
-    <li><strong>Help → Check yt-dlp Updates...</strong> checks and updates the <code>yt-dlp</code> engine (Release or Beta channel + optional auto-update on startup in Settings).</li>
+    <li><strong>Interface language:</strong> Follow system or choose English, Russian, Turkish, or Azerbaijani (restart required to switch).</li>
+    <li><strong>Theme:</strong> System, Light, or Dark.</li>
+    <li><strong>Results per page:</strong> how many items load per request (<code>25</code>–<code>500</code> or <code>Unlimited</code>; additional pages load via "Load More").</li>
+    <li><strong>Comments per page:</strong> how many top-level comments load at once (<code>5</code>–<code>200</code>).</li>
+    <li><strong>Minimize to system tray on Close:</strong> pressing the window Close button minimizes to tray instead of exiting (also bound to <code>Ctrl+M</code> and <strong>File → Minimize to System Tray</strong>).</li>
+    <li><strong>Check subscribed channels for new uploads on startup:</strong> defaults to <strong>Off</strong>, and skips automatically when no account or subscriptions exist. Enabling it reveals the secondary checkbox <strong>Show result window when new uploads are found</strong> (On by default; uncheck to announce only).</li>
+    <li><strong>Log technical failures to <code>data/error.log</code>:</strong> defaults to <strong>Off</strong>; prompts confirmation and records only technical failures (e.g., <code>yt-dlp</code> or network errors), with an <strong>Open Data Folder</strong> button right beside it.</li>
+  </ul>
+
+  <h3>Tab 2: Accessibility</h3>
+  <ul>
+    <li><strong>Speak announcements for screen readers:</strong> master toggle for NVDA / JAWS / Narrator speech output.</li>
+    <li><strong>Announcement categories:</strong> visible when speech is enabled; independently toggle speech for <em>Search &amp; Lists</em>, <em>Player &amp; Seek</em>, <em>Downloads</em>, and <em>Actions (likes, bookmarks, subscriptions)</em>.</li>
+  </ul>
+
+  <h3>Tab 3: Downloads</h3>
+  <ul>
+    <li><strong>Download folder:</strong> target folder (defaults to portable <code>downloads</code>).</li>
+    <li><strong>Audio format &amp; MP3 bitrate:</strong> <code>MP3</code>, <code>M4A</code>, or <code>OPUS</code>, plus MP3 bitrate (<code>64–320 kbps</code>).</li>
+    <li><strong>Video format &amp; Max video quality:</strong> <code>MP4</code>, <code>MKV</code>, or <code>WebM</code>, and cap from <code>Best</code> / <code>2160p</code> down to <code>360p</code>.</li>
+    <li><strong>Playlist file numbering:</strong> optional prefix when downloading playlists (<em>None</em> by default, <code>01. </code>, <code>01 - </code>, or <code>[01] </code>).</li>
+    <li><strong>Download subtitles (.srt) &amp; Subtitle languages:</strong> saves matching subtitle files alongside downloaded videos (e.g., <code>ru,en,tr,az</code>).</li>
+  </ul>
+
+  <h3>Tab 4: Playback &amp; Engine</h3>
+  <ul>
+    <li><strong>Audio-only by default / Show video panel:</strong> starts streams audio-only unless <code>Shift+Enter</code> is pressed, and keeps the video surface hidden during audio playback.</li>
+    <li><strong>Default volume (%) &amp; Allow safe boost up to 120%:</strong> standard volume stops at <code>100%</code>; enabling boost unlocks <code>101–120%</code> with a soft limiter to protect speakers.</li>
+    <li><strong>Seek step &amp; Fast seek step:</strong> seconds jumped by <code>Left/Right</code> (default 10s) and <code>Ctrl+Left/Right</code> (default 60s).</li>
+    <li><strong>Speed step &amp; Max playback stream height &amp; Hardware decoding (<code>hwdec</code>):</strong> step size for <code>[</code>/<code>]</code>, max live playback resolution, and GPU decoding (<code>auto</code>, <code>d3d11va</code>, <code>no</code>).</li>
+    <li><strong>Repeat mode &amp; Shuffle:</strong> Off / Current Track / Whole List, plus shuffled next-track selection.</li>
+    <li><strong>Remember playback position (Off by default):</strong> saves pause position and resumes there automatically next time ("Play from Beginning" appears in the context menu).</li>
+    <li><strong>Remember playback speed per video/podcast (Off by default):</strong> stores custom speed separately for each video ID.</li>
+    <li><strong>Remember manually selected audio track (dub/language) (Off by default):</strong> if a multi-language YouTube video has multiple audio dubs and you manually pick one in the context menu, remembers it per video.</li>
+    <li><strong>Preferred audio track:</strong> <em>Original</em>, <em>Auto</em>, or <em>Preferred Language</em> (shows a language-code input box when selected).</li>
+    <li><strong>Audio output device:</strong> Auto or any specific system speakers/headphones.</li>
+    <li><strong>JS runtime engine &amp; Path:</strong> <code>auto</code>, <code>QuickJS</code>, <code>Deno</code>, <code>Node</code>, or <code>None</code> used by <code>yt-dlp</code> for YouTube signature solving.</li>
+    <li><strong>Equalizer &amp; Volume Normalization:</strong> pick a preset or <em>Custom...</em>. Whenever <em>Custom...</em> is active, a <strong>Configure...</strong> button appears beside the list to open the 10-band NVDA-friendly sliders (31 Hz–16 kHz). Normalization balances quiet/loud passages.</li>
+  </ul>
+
+  <h3>Tab 5: Updates</h3>
+  <ul>
+    <li><strong>App Updates:</strong> checks official GitHub releases of <code>YouTubeClient</code> (startup check toggle + Check &amp; Open Release buttons).</li>
+    <li><strong><code>yt-dlp</code> Engine Updates:</strong> select Stable or Beta branch, optional check/auto-install on startup, and manual Check / Install buttons.</li>
+    <li><strong>Other Companion Engines (<code>yt-dlp-ejs</code>, <code>QuickJS</code>, <code>FFmpeg</code>, <code>libmpv</code>):</strong> displays installed versions with an independent auto-update on startup toggle and Check/Update button without touching <code>yt-dlp</code>.</li>
+  </ul>
+
+  <h3>Tab 6: Hotkeys</h3>
+  <ul>
+    <li>Top table configures all in-app shortcuts (Edit, Enable/Disable, Clear, Reset selected, Reset all).</li>
+    <li>Bottom <strong>Enable global hotkeys</strong> checkbox reveals 7 system-wide shortcuts (default <code>Ctrl+Shift+Alt+...</code>) for Play/Pause, Next/Previous track, Seek, and Audio/Video download even while minimized or in another app.</li>
   </ul>
 </body>
 </html>
