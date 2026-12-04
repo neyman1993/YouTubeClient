@@ -1956,3 +1956,173 @@ class SearchHistoryDialog(wx.Dialog):
         if 0 <= idx < len(self.queries):
             self.selected_query = self.queries[idx]
             self.EndModal(wx.ID_OK)
+
+
+EQ_PRESET_CODES: tuple[str, ...] = (
+    "flat",
+    "speech",
+    "bass_boost",
+    "treble",
+    "podcast",
+    "music",
+    "night",
+    "custom",
+)
+
+
+class EqualizerDialog(wx.Dialog):
+    """NVDA/JAWS-accessible 10-band graphic equalizer & volume normalization dialog with live preview."""
+
+    def __init__(
+        self,
+        parent: wx.Window | None,
+        preset: str = "flat",
+        bands: list[int] | None = None,
+        normalize: bool = False,
+        player: Any | None = None,
+    ) -> None:
+        from app.config import EQ_BANDS, EQ_PRESETS
+
+        super().__init__(
+            parent,
+            title=_("eq.title"),
+            size=(600, 430),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self._eq_bands = EQ_BANDS
+        self._eq_presets = EQ_PRESETS
+        self._player = player
+        self._orig_preset = preset if preset in EQ_PRESET_CODES else "flat"
+        self._orig_bands = list((bands or [0] * len(EQ_BANDS))[: len(EQ_BANDS)])
+        while len(self._orig_bands) < len(EQ_BANDS):
+            self._orig_bands.append(0)
+        self._orig_normalize = bool(normalize)
+
+        self.preset: str = self._orig_preset
+        self.bands: list[int] = (
+            list(self._orig_bands)
+            if self.preset == "custom"
+            else list(EQ_PRESETS.get(self.preset, EQ_PRESETS["flat"]))
+        )
+        self.normalize: bool = self._orig_normalize
+        self._suppress_spin = False
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        top_row = wx.BoxSizer(wx.HORIZONTAL)
+        top_row.Add(wx.StaticText(p, label=_("eq.preset_label")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.preset_choice = wx.Choice(p, choices=[_(f"eq.preset.{c}") for c in EQ_PRESET_CODES])
+        self.preset_choice.SetSelection(EQ_PRESET_CODES.index(self.preset))
+        top_row.Add(self.preset_choice, 1)
+        vbox.Add(top_row, 0, wx.ALL | wx.EXPAND, 12)
+
+        grid = wx.FlexGridSizer(cols=4, vgap=10, hgap=12)
+        grid.AddGrowableCol(1, 1)
+        grid.AddGrowableCol(3, 1)
+        self.band_spins: list[wx.SpinCtrl] = []
+        for idx, freq in enumerate(EQ_BANDS):
+            freq_lbl = f"{freq // 1000} kHz" if freq >= 1000 else f"{freq} Hz"
+            lbl = wx.StaticText(p, label=_("eq.band_label", freq=freq_lbl))
+            init_g = max(-12, min(12, int(self.bands[idx])))
+            spin = wx.SpinCtrl(p, min=-12, max=12, initial=init_g)
+            spin.SetName(_("eq.band_label", freq=freq_lbl))
+            grid.Add(lbl, 0, wx.ALIGN_CENTER_VERTICAL)
+            grid.Add(spin, 0, wx.EXPAND)
+            self.band_spins.append(spin)
+        vbox.Add(grid, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 12)
+
+        self.normalize_cb = wx.CheckBox(p, label=_("eq.normalize"))
+        self.normalize_cb.SetValue(self.normalize)
+        vbox.Add(self.normalize_cb, 0, wx.ALL, 12)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        reset_btn = wx.Button(p, label=_("eq.reset_btn"))
+        ok_btn = wx.Button(p, wx.ID_OK, label=_("common.save"))
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        btns.Add(reset_btn, 0, wx.RIGHT, 8)
+        btns.AddStretchSpacer(1)
+        btns.Add(ok_btn, 0, wx.RIGHT, 8)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        ok_btn.SetDefault()
+
+        self.preset_choice.Bind(wx.EVT_CHOICE, self._on_preset_changed)
+        for spin in self.band_spins:
+            spin.Bind(wx.EVT_SPINCTRL, self._on_band_changed)
+            spin.Bind(wx.EVT_TEXT, self._on_band_changed)
+        self.normalize_cb.Bind(wx.EVT_CHECKBOX, self._on_norm_changed)
+        reset_btn.Bind(wx.EVT_BUTTON, self._on_reset)
+        ok_btn.Bind(wx.EVT_BUTTON, self._on_save)
+        cancel_btn.Bind(wx.EVT_BUTTON, self._on_cancel)
+        self.Bind(wx.EVT_CLOSE, self._on_window_close)
+
+        self.preset_choice.SetFocus()
+
+    def _preview(self) -> None:
+        if self._player is not None and hasattr(self._player, "apply_audio_effects"):
+            self._player.apply_audio_effects(self.preset, self.bands, self.normalize)
+
+    def _on_preset_changed(self, _e: wx.CommandEvent) -> None:
+        idx = self.preset_choice.GetSelection()
+        if not (0 <= idx < len(EQ_PRESET_CODES)):
+            return
+        self.preset = EQ_PRESET_CODES[idx]
+        if self.preset != "custom":
+            gains = list(self._eq_presets.get(self.preset, self._eq_presets["flat"]))
+            self._suppress_spin = True
+            try:
+                for i, sp in enumerate(self.band_spins):
+                    sp.SetValue(gains[i])
+            finally:
+                self._suppress_spin = False
+            self.bands = gains
+        self._preview()
+
+    def _on_band_changed(self, _e: wx.Event) -> None:
+        if self._suppress_spin:
+            return
+        self.bands = [max(-12, min(12, sp.GetValue())) for sp in self.band_spins]
+        self.preset = "custom"
+        self.preset_choice.SetSelection(EQ_PRESET_CODES.index("custom"))
+        self._preview()
+
+    def _on_norm_changed(self, _e: wx.CommandEvent) -> None:
+        self.normalize = bool(self.normalize_cb.GetValue())
+        self._preview()
+
+    def _on_reset(self, _e: wx.CommandEvent) -> None:
+        self.preset = "flat"
+        self.bands = [0] * len(self._eq_bands)
+        self.normalize = False
+        self._suppress_spin = True
+        try:
+            self.preset_choice.SetSelection(EQ_PRESET_CODES.index("flat"))
+            for sp in self.band_spins:
+                sp.SetValue(0)
+            self.normalize_cb.SetValue(False)
+        finally:
+            self._suppress_spin = False
+        self._preview()
+        speaker.say(_("eq.reset_done"), category="player")
+
+    def _on_save(self, _e: wx.CommandEvent) -> None:
+        self.bands = [max(-12, min(12, sp.GetValue())) for sp in self.band_spins]
+        self.normalize = bool(self.normalize_cb.GetValue())
+        self.EndModal(wx.ID_OK)
+
+    def _restore_original(self) -> None:
+        if self._player is not None and hasattr(self._player, "apply_audio_effects"):
+            self._player.apply_audio_effects(self._orig_preset, self._orig_bands, self._orig_normalize)
+
+    def _on_cancel(self, _e: wx.CommandEvent) -> None:
+        self._restore_original()
+        self.EndModal(wx.ID_CANCEL)
+
+    def _on_window_close(self, event: wx.CloseEvent) -> None:
+        self._restore_original()
+        event.Skip()

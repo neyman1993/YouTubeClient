@@ -45,6 +45,7 @@ from app.ui.details_dialogs import (
     DownloadManager,
     DownloadsDialog,
     DownloadTask,
+    EqualizerDialog,
     OnlinePlaylistDialog,
     OpenUrlDialog,
     SearchHistoryDialog,
@@ -172,6 +173,9 @@ class MainFrame(wx.Frame):
         self._sleep_action: str = "stop"
         self._force_quit: bool = False
         self._last_resume_save_ts: float = 0.0
+        self._repeat_menu_items: dict[str, wx.MenuItem] = {}
+        self._shuffle_menu_item: wx.MenuItem | None = None
+        self._new_uploads_cache: list[VideoItem] = []
 
         self._build_ui()
         self._build_menubar()
@@ -208,6 +212,7 @@ class MainFrame(wx.Frame):
             or self.config.get("engine", "auto_update_ytdlp_on_start", default=False)
             or self.config.get("engine", "auto_update_engines_on_start", default=True)
             or self.config.get("engine", "check_app_updates_on_start", default=True)
+            or self.config.get("notifications", "check_on_start", default=True)
         ):
             self._silent_startup_update_check()
 
@@ -345,6 +350,7 @@ class MainFrame(wx.Frame):
         m_view = wx.Menu()
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.channels"), "load_subscriptions"), self._show_subscribed_channels)
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.subs_feed"), "subs_feed"), self._show_subscriptions_feed)
+        self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.new_uploads"), "check_new_uploads"), lambda: self._check_new_uploads(interactive=True))
         self._add_menu_item(m_view, _("menu.view.playlists"), self._show_google_playlists)
         self._add_menu_item(m_view, _("menu.view.watch_later"), self._show_google_watch_later)
         self._add_menu_item(m_view, _("menu.view.liked"), self._show_google_liked)
@@ -405,6 +411,24 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.speed_down"), "speed_down"), lambda: self._action_speed(-1))
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.speed_up"), "speed_up"), lambda: self._action_speed(1))
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.speed_reset"), "speed_reset"), self._action_speed_reset)
+        m_pb.AppendSeparator()
+        m_rep = wx.Menu()
+        self._repeat_menu_items = {}
+        for rep_mode, rep_key in (
+            ("off", "settings.repeat.off"),
+            ("one", "settings.repeat.one"),
+            ("all", "settings.repeat.all"),
+        ):
+            rit = m_rep.AppendRadioItem(wx.ID_ANY, _(rep_key))
+            self.Bind(wx.EVT_MENU, lambda _e, m=rep_mode: self._set_repeat_mode(m), rit)
+            self._repeat_menu_items[rep_mode] = rit
+        m_rep.AppendSeparator()
+        self._add_menu_item(m_rep, self._lbl_with_hk(_("menu.playback.cycle_repeat"), "cycle_repeat"), self._cycle_repeat_mode)
+        m_pb.AppendSubMenu(m_rep, _("settings.pb_repeat"))
+        self._shuffle_menu_item = m_pb.AppendCheckItem(wx.ID_ANY, self._lbl_with_hk(_("menu.playback.shuffle"), "toggle_shuffle"))
+        self.Bind(wx.EVT_MENU, self._on_shuffle_menu, self._shuffle_menu_item)
+        self._sync_playback_menu_checks()
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.equalizer"), "equalizer"), self._open_equalizer_dialog)
         m_pb.AppendSeparator()
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.vol_up"), "volume_up"), lambda: self._action_volume(5))
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.vol_down"), "volume_down"), lambda: self._action_volume(-5))
@@ -704,6 +728,10 @@ class MainFrame(wx.Frame):
             "open_settings": self._open_settings,
             "open_user_guide": self._open_user_guide_dialog,
             "minimize_tray": self._minimize_to_tray,
+            "cycle_repeat": self._cycle_repeat_mode,
+            "toggle_shuffle": self._toggle_shuffle,
+            "equalizer": self._open_equalizer_dialog,
+            "check_new_uploads": lambda: self._check_new_uploads(interactive=True),
         }
         fn = handlers.get(action)
         if fn:
@@ -1838,6 +1866,16 @@ class MainFrame(wx.Frame):
                 start_pos = saved_pos
 
         self.auth.record_watch_history(item)
+        if hasattr(self, "player"):
+            target_spd = (
+                self.auth.get_video_speed(item.video_id)
+                if (self.config.get("playback", "remember_speed", default=True) and item.video_id)
+                else None
+            )
+            if target_spd is None:
+                target_spd = float(self.config.get("playback", "speed", default=1.0) or 1.0)
+            applied_spd = self.player.set_speed(target_spd)
+            self.vol_lbl.SetLabel(f"Vol: {self.player.get_volume()}% | {applied_spd:.2f}x")
         self._current_chapters = []
         threading.Thread(target=self._prefetch_chapters, args=(item.url, req_seq), daemon=True).start()
 
@@ -1975,15 +2013,136 @@ class MainFrame(wx.Frame):
     def _action_speed(self, direction: int) -> None:
         step = float(self.config.get("playback", "speed_step", default=0.25) or 0.25)
         spd = self.player.change_speed(step * direction)
+        if self.config.get("playback", "remember_speed", default=True) and self._current_item and self._current_item.video_id:
+            self.auth.set_video_speed(self._current_item.video_id, spd)
         vol = self.player.get_volume()
         self.vol_lbl.SetLabel(f"Vol: {vol}% | {spd:.2f}x")
         speaker.say(f"{spd:.2f}x", category="player")
 
     def _action_speed_reset(self) -> None:
         spd = self.player.reset_speed()
+        if self.config.get("playback", "remember_speed", default=True) and self._current_item and self._current_item.video_id:
+            self.auth.set_video_speed(self._current_item.video_id, spd)
         vol = self.player.get_volume()
         self.vol_lbl.SetLabel(f"Vol: {vol}% | {spd:.2f}x")
         speaker.say("1.0x", category="player")
+
+    def _sync_playback_menu_checks(self) -> None:
+        rep = str(self.config.get("playback", "repeat_mode", default="off") or "off")
+        mit = getattr(self, "_repeat_menu_items", {}).get(rep)
+        if mit:
+            mit.Check(True)
+        shf = getattr(self, "_shuffle_menu_item", None)
+        if shf:
+            shf.Check(bool(self.config.get("playback", "shuffle", default=False)))
+
+    def _set_repeat_mode(self, mode: str) -> None:
+        if mode not in ("off", "one", "all"):
+            mode = "off"
+        self.config.set("playback", "repeat_mode", mode)
+        self._sync_playback_menu_checks()
+        self._announce_status(_("msg.repeat_mode", mode=_(f"settings.repeat.{mode}")), category="player")
+
+    def _cycle_repeat_mode(self) -> None:
+        order = ("off", "one", "all")
+        cur = str(self.config.get("playback", "repeat_mode", default="off") or "off")
+        nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else "off"
+        self._set_repeat_mode(nxt)
+
+    def _on_shuffle_menu(self, _event: wx.CommandEvent) -> None:
+        if not self._shuffle_menu_item:
+            return
+        new_val = bool(self._shuffle_menu_item.IsChecked())
+        self.config.set("playback", "shuffle", new_val)
+        state = _("common.enabled") if new_val else _("common.disabled")
+        self._announce_status(_("msg.shuffle_state", state=state), category="player")
+
+    def _toggle_shuffle(self) -> None:
+        cur = bool(self.config.get("playback", "shuffle", default=False))
+        nxt = not cur
+        self.config.set("playback", "shuffle", nxt)
+        self._sync_playback_menu_checks()
+        state = _("common.enabled") if nxt else _("common.disabled")
+        self._announce_status(_("msg.shuffle_state", state=state), category="player")
+
+    def _open_equalizer_dialog(self) -> None:
+        cur_p = str(self.config.get("playback", "eq_preset", default="flat") or "flat")
+        cur_b = list(self.config.get("playback", "eq_bands", default=[0] * 10) or [0] * 10)
+        cur_n = bool(self.config.get("playback", "normalize_audio", default=False))
+        with EqualizerDialog(self, preset=cur_p, bands=cur_b, normalize=cur_n, player=self.player) as dlg:
+            if dlg.ShowModal() == wx.ID_OK:
+                pb = self.config.data.setdefault("playback", {})
+                pb["eq_preset"] = dlg.preset
+                pb["eq_bands"] = list(dlg.bands)
+                pb["normalize_audio"] = bool(dlg.normalize)
+                self.config.save()
+                self.player.apply_audio_effects(dlg.preset, dlg.bands, dlg.normalize)
+                self._announce_status(_("eq.saved_status", preset=_(f"eq.preset.{dlg.preset}")), category="player")
+
+    def _check_new_uploads(self, interactive: bool = True) -> None:
+        if interactive and self._new_uploads_cache:
+            items = list(self._new_uploads_cache)
+            self._new_uploads_cache.clear()
+            self._set_results(items, announce=False)
+            self._announce_status(_("notif.found", count=len(items)), category="search")
+            return
+        if not self.auth.get_subscriptions() and not self.auth.is_google_signed_in():
+            if interactive:
+                self._announce_status(_("msg.no_subs"), category="search")
+            return
+        if interactive:
+            self._announce_status(_("notif.checking"), category="search")
+
+        def _worker() -> None:
+            try:
+                new_items, baseline_init = self.auth.detect_new_subscription_uploads(max_per_channel=3, manual=interactive)
+                wx.CallAfter(self._on_new_uploads_checked, new_items, baseline_init, interactive, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_new_uploads_checked, [], False, interactive, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_new_uploads_checked(
+        self,
+        new_items: list[VideoItem],
+        baseline_init: bool,
+        interactive: bool,
+        err: str | None,
+    ) -> None:
+        if not self:
+            return
+        if err:
+            if interactive:
+                self._report_error(err)
+            return
+        if new_items:
+            if interactive:
+                self._new_uploads_cache.clear()
+                self._set_results(new_items, announce=False)
+                self._announce_status(_("notif.found", count=len(new_items)), category="search")
+                return
+            self._new_uploads_cache = list(new_items)
+            msg = _("notif.startup_found", count=len(new_items))
+            self.SetStatusText(msg)
+            speaker.say(msg, category="search")
+            if getattr(self, "_tray_icon", None):
+                try:
+                    self._tray_icon.ShowBalloon(_("app.title"), msg, 5000, wx.ICON_INFORMATION)
+                except Exception:
+                    pass
+            if self.config.get("notifications", "show_popup", default=False) and self.IsShownOnScreen():
+                ans = wx.MessageBox(
+                    _("notif.popup_prompt", count=len(new_items)),
+                    _("app.title"),
+                    wx.YES_NO | wx.ICON_INFORMATION,
+                    self,
+                )
+                if ans == wx.YES:
+                    items = list(self._new_uploads_cache)
+                    self._new_uploads_cache.clear()
+                    self._set_results(items, announce=True)
+        elif interactive:
+            self._announce_status(_("notif.none"), category="search")
 
     def _on_player_state_change(self, state: str) -> None:
         wx.CallAfter(self._sync_player_ui, state)
@@ -2522,6 +2681,7 @@ class MainFrame(wx.Frame):
                 self.hotkeys.load_from_config(self.config.get("hotkeys", default={}))
                 self._sync_global_hotkeys()
                 self.player.apply_settings()
+                self._sync_playback_menu_checks()
                 self.vol_lbl.SetLabel(f"Vol: {self.player.get_volume()}% | {self.player.get_speed():.2f}x")
                 self._apply_video_panel_visibility()
                 self._update_load_more_btn()
@@ -2643,8 +2803,16 @@ class MainFrame(wx.Frame):
         auto_yt = bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False))
         auto_engines = bool(self.config.get("engine", "auto_update_engines_on_start", default=True))
         yt_ch = str(self.config.get("engine", "ytdlp_channel", default="stable") or "stable")
+        check_notifs = bool(self.config.get("notifications", "check_on_start", default=True))
 
         def _worker() -> None:
+            if check_notifs and (self.auth.get_subscriptions() or self.auth.is_google_signed_in()):
+                try:
+                    new_items, baseline_init = self.auth.detect_new_subscription_uploads(max_per_channel=3, manual=False)
+                    if new_items:
+                        wx.CallAfter(self._on_new_uploads_checked, new_items, baseline_init, False, None)
+                except Exception:
+                    pass
             if check_app:
                 try:
                     ares = check_app_updates(channel="stable")

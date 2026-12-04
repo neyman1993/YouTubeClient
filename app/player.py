@@ -5,7 +5,26 @@ from typing import Callable
 
 import mpv
 
-from app.config import ConfigManager
+from app.config import EQ_BANDS, EQ_PRESETS, ConfigManager
+
+
+def build_audio_filter_string(preset: str, bands: list[int] | None, normalize: bool) -> str:
+    """Build an mpv libavfilter graph string for 10-band EQ presets and dynamic normalization."""
+    p = (preset or "flat").lower()
+    if p == "custom":
+        gains = [max(-12, min(12, int(g))) for g in (bands or [0] * len(EQ_BANDS))[: len(EQ_BANDS)]]
+    else:
+        gains = list(EQ_PRESETS.get(p, EQ_PRESETS["flat"]))
+    while len(gains) < len(EQ_BANDS):
+        gains.append(0)
+
+    filters: list[str] = []
+    for freq, gain in zip(EQ_BANDS, gains):
+        if gain != 0:
+            filters.append(f"equalizer=f={freq}:t=q:w=1.4:g={gain}")
+    if normalize:
+        filters.append("dynaudnorm=f=150:g=15:p=0.9:m=6")
+    return f"lavfi=[{','.join(filters)}]" if filters else ""
 
 
 class MpvPlayer:
@@ -206,6 +225,12 @@ class MpvPlayer:
             self._mpv.speed = 1.0
             return 1.0
 
+    def set_speed(self, spd: float) -> float:
+        with self._lock:
+            nxt = round(max(0.25, min(4.0, float(spd))), 2)
+            self._mpv.speed = nxt
+            return nxt
+
     def get_speed(self) -> float:
         with self._lock:
             try:
@@ -252,6 +277,22 @@ class MpvPlayer:
                 pass
             return devices
 
+    def apply_audio_effects(
+        self,
+        preset: str | None = None,
+        bands: list[int] | None = None,
+        normalize: bool | None = None,
+    ) -> None:
+        with self._lock:
+            p = preset if preset is not None else str(self.config.get("playback", "eq_preset", default="flat") or "flat")
+            b = bands if bands is not None else self.config.get("playback", "eq_bands", default=[0] * 10)
+            n = normalize if normalize is not None else bool(self.config.get("playback", "normalize_audio", default=False))
+            af_val = build_audio_filter_string(p, b, n)
+            try:
+                self._mpv["af"] = af_val
+            except Exception:
+                pass
+
     def apply_settings(self) -> None:
         with self._lock:
             try:
@@ -274,6 +315,7 @@ class MpvPlayer:
                     self._mpv["audio-device"] = "auto"
                 except Exception:
                     pass
+            self.apply_audio_effects()
 
     def shutdown(self) -> None:
         with self._lock:

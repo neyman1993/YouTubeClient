@@ -29,7 +29,9 @@ SUBSCRIPTIONS_FILE = DATA_DIR / "subscriptions.json"
 FAVORITES_FILE = DATA_DIR / "favorites.json"
 WATCH_HISTORY_FILE = DATA_DIR / "watch_history.json"
 RESUME_POSITIONS_FILE = DATA_DIR / "resume_positions.json"
+VIDEO_SPEEDS_FILE = DATA_DIR / "video_speeds.json"
 SEARCH_HISTORY_FILE = DATA_DIR / "search_history.json"
+SEEN_UPLOADS_FILE = DATA_DIR / "seen_uploads.json"
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]
 CHANNEL_ID_RE = re.compile(r"\b(UC[A-Za-z0-9_-]{22})\b")
@@ -53,11 +55,13 @@ class AuthAndSubscriptionsService:
         self.favorites: dict[str, VideoItem] = {}
         self.watch_history: list[VideoItem] = []
         self.resume_positions: dict[str, float] = {}
+        self.video_speeds: dict[str, float] = {}
         self.search_history: list[str] = []
         self.load_subscriptions()
         self.load_favorites()
         self.load_watch_history()
         self.load_resume_positions()
+        self.load_video_speeds()
         self.load_search_history()
 
     @staticmethod
@@ -199,6 +203,73 @@ class AuthAndSubscriptionsService:
         if video_id in self.resume_positions:
             del self.resume_positions[video_id]
             self.save_resume_positions()
+
+    def load_video_speeds(self) -> dict[str, float]:
+        self.video_speeds = {}
+        if VIDEO_SPEEDS_FILE.is_file():
+            try:
+                raw = json.loads(VIDEO_SPEEDS_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    self.video_speeds = {str(k): float(v) for k, v in raw.items() if k and v}
+            except Exception:
+                self.video_speeds = {}
+        return self.video_speeds
+
+    def save_video_speeds(self) -> None:
+        VIDEO_SPEEDS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        items = list(self.video_speeds.items())[-500:]
+        VIDEO_SPEEDS_FILE.write_text(json.dumps(dict(items), ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def get_video_speed(self, video_id: str) -> float | None:
+        if not video_id:
+            return None
+        val = self.video_speeds.get(video_id)
+        return float(val) if val else None
+
+    def set_video_speed(self, video_id: str, speed: float) -> None:
+        if not video_id:
+            return
+        spd = round(float(speed), 2)
+        if abs(spd - 1.0) < 0.01:
+            if video_id in self.video_speeds:
+                del self.video_speeds[video_id]
+                self.save_video_speeds()
+            return
+        self.video_speeds[video_id] = spd
+        self.save_video_speeds()
+
+    def detect_new_subscription_uploads(self, max_per_channel: int = 3, manual: bool = False) -> tuple[list[VideoItem], bool]:
+        """Fetch subscription uploads and compare against seen_uploads.json.
+
+        Returns (new_items, baseline_initialized).
+        On automatic first check without prior state, seeds seen IDs quietly and returns ([], True).
+        When manual=True on first run, returns latest uploads so user sees immediate results.
+        """
+        had_baseline = SEEN_UPLOADS_FILE.is_file()
+        seen: list[str] = []
+        if had_baseline:
+            try:
+                raw = json.loads(SEEN_UPLOADS_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    seen = [str(x) for x in raw if x]
+            except Exception:
+                seen = []
+        seen_set = set(seen)
+
+        feed = self.fetch_subscriptions_feed(max_per_channel=max_per_channel)
+        if not feed:
+            return [], False
+
+        feed_ids = [it.video_id for it in feed if it.video_id]
+        merged_seen = list(dict.fromkeys(feed_ids + seen))[:1000]
+        SEEN_UPLOADS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        SEEN_UPLOADS_FILE.write_text(json.dumps(merged_seen, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        if not had_baseline and not seen:
+            return (feed if manual else []), True
+
+        new_items = [it for it in feed if it.video_id and it.video_id not in seen_set]
+        return new_items, False
 
     def load_search_history(self) -> list[str]:
         self.search_history = []

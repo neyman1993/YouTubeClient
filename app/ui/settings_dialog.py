@@ -22,7 +22,7 @@ from app.hotkeys import ACTION_ORDER, GLOBAL_HOTKEY_ORDER, format_shortcut_displ
 from app.i18n import _
 from app.paths import DATA_DIR, resolve_download_folder
 from app.theme import apply_theme, set_active_theme_mode
-from app.ui.details_dialogs import AppUpdateDialog
+from app.ui.details_dialogs import EQ_PRESET_CODES, AppUpdateDialog, EqualizerDialog
 from app.ui.hotkey_dialog import HotkeyCaptureDialog
 from app.version import APP_VERSION
 from app.ytdlp_updater import (
@@ -96,7 +96,7 @@ class SettingsDialog(wx.Dialog):
         super().__init__(
             parent,
             title=_("settings.title"),
-            size=(740, 620),
+            size=(760, 680),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.config = config
@@ -107,6 +107,11 @@ class SettingsDialog(wx.Dialog):
         self._global_hotkeys_draft: dict[str, dict[str, Any]] = copy.deepcopy(
             self.config.get("global_hotkeys", default=DEFAULT_GLOBAL_HOTKEYS) or DEFAULT_GLOBAL_HOTKEYS
         )
+        self._eq_preset_draft: str = str(self.config.get("playback", "eq_preset", default="flat") or "flat")
+        if self._eq_preset_draft not in EQ_PRESET_CODES:
+            self._eq_preset_draft = "flat"
+        self._eq_bands_draft: list[int] = list(self.config.get("playback", "eq_bands", default=[0] * 10) or [0] * 10)
+        self._eq_norm_draft: bool = bool(self.config.get("playback", "normalize_audio", default=False))
         self._last_update_check: UpdateCheckResult | None = None
         self._last_app_update: AppUpdateResult | None = None
         self._last_engine_checks: list[EngineComponentUpdate] = []
@@ -192,7 +197,15 @@ class SettingsDialog(wx.Dialog):
 
         self.minimize_tray_cb = wx.CheckBox(page, label=_("settings.minimize_to_tray"))
         self.minimize_tray_cb.SetValue(bool(self.config.get("minimize_to_tray", default=False)))
-        vbox.Add(self.minimize_tray_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 14)
+        vbox.Add(self.minimize_tray_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        self.notif_startup_cb = wx.CheckBox(page, label=_("settings.notif_check_on_start"))
+        self.notif_startup_cb.SetValue(bool(self.config.get("notifications", "check_on_start", default=True)))
+        vbox.Add(self.notif_startup_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        self.notif_popup_cb = wx.CheckBox(page, label=_("settings.notif_show_popup"))
+        self.notif_popup_cb.SetValue(bool(self.config.get("notifications", "show_popup", default=False)))
+        vbox.Add(self.notif_popup_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
 
         log_row = wx.BoxSizer(wx.HORIZONTAL)
         self.error_log_cb = wx.CheckBox(page, label=_("settings.error_log_enable"))
@@ -423,7 +436,28 @@ class SettingsDialog(wx.Dialog):
 
         self.pb_remember_pos_cb = wx.CheckBox(page, label=_("settings.pb_remember_pos"))
         self.pb_remember_pos_cb.SetValue(bool(self.config.get("playback", "remember_position", default=True)))
-        vbox.Add(self.pb_remember_pos_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+        vbox.Add(self.pb_remember_pos_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        self.pb_remember_speed_cb = wx.CheckBox(page, label=_("settings.pb_remember_speed"))
+        self.pb_remember_speed_cb.SetValue(bool(self.config.get("playback", "remember_speed", default=True)))
+        vbox.Add(self.pb_remember_speed_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+
+        eq_row = wx.BoxSizer(wx.HORIZONTAL)
+        eq_row.Add(wx.StaticText(page, label=_("eq.preset_label")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.eq_preset_choice = wx.Choice(page, choices=[_(f"eq.preset.{c}") for c in EQ_PRESET_CODES])
+        self.eq_preset_choice.SetSelection(EQ_PRESET_CODES.index(self._eq_preset_draft))
+        self.eq_customize_btn = wx.Button(page, label=_("settings.eq_configure_btn"))
+        eq_row.Add(self.eq_preset_choice, 1, wx.RIGHT, 8)
+        eq_row.Add(self.eq_customize_btn, 0)
+        vbox.Add(eq_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 8)
+
+        self.pb_norm_audio_cb = wx.CheckBox(page, label=_("eq.normalize"))
+        self.pb_norm_audio_cb.SetValue(self._eq_norm_draft)
+        vbox.Add(self.pb_norm_audio_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        self.eq_preset_choice.Bind(wx.EVT_CHOICE, self._on_eq_preset_choice)
+        self.eq_customize_btn.Bind(wx.EVT_BUTTON, lambda _e: self._open_eq_dialog())
+        self.pb_norm_audio_cb.Bind(wx.EVT_CHECKBOX, self._on_eq_norm_cb)
 
         path_row = wx.BoxSizer(wx.HORIZONTAL)
         path_row.Add(wx.StaticText(page, label=_("settings.engine_js_path")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
@@ -436,6 +470,34 @@ class SettingsDialog(wx.Dialog):
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.playback"))
         js_browse_btn.Bind(wx.EVT_BUTTON, self._on_browse_js)
+
+    def _on_eq_preset_choice(self, _event: wx.CommandEvent) -> None:
+        idx = self.eq_preset_choice.GetSelection()
+        if not (0 <= idx < len(EQ_PRESET_CODES)):
+            return
+        code = EQ_PRESET_CODES[idx]
+        self._eq_preset_draft = code
+        if code == "custom":
+            self._open_eq_dialog()
+
+    def _on_eq_norm_cb(self, _event: wx.CommandEvent) -> None:
+        self._eq_norm_draft = bool(self.pb_norm_audio_cb.GetValue())
+
+    def _open_eq_dialog(self) -> None:
+        player = getattr(self.GetParent(), "player", None)
+        with EqualizerDialog(
+            self,
+            preset=self._eq_preset_draft,
+            bands=self._eq_bands_draft,
+            normalize=self._eq_norm_draft,
+            player=player,
+        ) as dlg:
+            if dlg.ShowModal() == wx.ID_OK:
+                self._eq_preset_draft = dlg.preset
+                self._eq_bands_draft = list(dlg.bands)
+                self._eq_norm_draft = bool(dlg.normalize)
+                self.eq_preset_choice.SetSelection(EQ_PRESET_CODES.index(self._eq_preset_draft))
+                self.pb_norm_audio_cb.SetValue(self._eq_norm_draft)
 
     def _on_toggle_vol_boost(self, _event: wx.CommandEvent) -> None:
         boost = self.pb_vol_boost_cb.GetValue()
@@ -986,6 +1048,9 @@ class SettingsDialog(wx.Dialog):
         self.config.data["search_limit"] = SEARCH_LIMIT_CHOICES[self.search_limit_choice.GetSelection()][0]
         self.config.data["comments_limit"] = self.comments_limit_spin.GetValue()
         self.config.data["minimize_to_tray"] = self.minimize_tray_cb.GetValue()
+        notif_cfg = self.config.data.setdefault("notifications", {})
+        notif_cfg["check_on_start"] = self.notif_startup_cb.GetValue()
+        notif_cfg["show_popup"] = self.notif_popup_cb.GetValue()
         log_cfg = self.config.data.setdefault("logging", {})
         log_cfg["error_log_enabled"] = self.error_log_cb.GetValue()
 
@@ -1028,6 +1093,10 @@ class SettingsDialog(wx.Dialog):
         )
         pb["shuffle"] = self.pb_shuffle_cb.GetValue()
         pb["remember_position"] = self.pb_remember_pos_cb.GetValue()
+        pb["remember_speed"] = self.pb_remember_speed_cb.GetValue()
+        pb["eq_preset"] = self._eq_preset_draft
+        pb["eq_bands"] = list(self._eq_bands_draft)
+        pb["normalize_audio"] = self._eq_norm_draft
 
         eng = self.config.data.setdefault("engine", {})
         eng["js_runtime"] = JS_ENGINES[self.js_engine_choice.GetSelection()][0]

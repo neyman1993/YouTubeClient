@@ -677,7 +677,7 @@ def test_v160_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import CommentItem, VideoItem
 
-    assert APP_VERSION.startswith("1.6.")
+    assert APP_VERSION.startswith("1.")
 
     # 1. Watch history, resume positions, search history persistence
     monkeypatch.setattr("app.auth_service.WATCH_HISTORY_FILE", tmp_path / "watch_history.json")
@@ -912,7 +912,7 @@ def test_v161_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem
 
-    assert APP_VERSION == "1.6.1"
+    assert int(APP_VERSION.split(".")[0]) >= 1
 
     # 1. Minimize to Tray hotkey + Win32 conversion + Global Hotkeys defaults
     assert DEFAULT_HOTKEYS["minimize_tray"]["shortcut"] == "Ctrl+M"
@@ -974,6 +974,118 @@ def test_v161_features(tmp_path: Path, monkeypatch) -> None:
             )
             frame._global_download("video")
             assert started == [("Current", "https://www.youtube.com/watch?v=v1", "video")]
+        finally:
+            frame._quit_app()
+            real_close = wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW)
+            frame._on_close(real_close)
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v170_features(tmp_path: Path, monkeypatch) -> None:
+    from app.config import EQ_BANDS, EQ_PRESETS
+    from app.player import build_audio_filter_string
+    from app.ui.details_dialogs import EQ_PRESET_CODES, EqualizerDialog
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem
+
+    assert APP_VERSION == "1.7.0"
+
+    # 1. Audio filter graph builder + live mpv filter / speed check
+    assert build_audio_filter_string("flat", None, False) == ""
+    sp_flt = build_audio_filter_string("speech", None, True)
+    assert "equalizer=f=1000:t=q:w=1.4:g=4" in sp_flt
+    assert "dynaudnorm=" in sp_flt
+    cust_flt = build_audio_filter_string("custom", [5, 0, -3] + [0] * 7, False)
+    assert cust_flt == "lavfi=[equalizer=f=31:t=q:w=1.4:g=5,equalizer=f=125:t=q:w=1.4:g=-3]"
+
+    cfg = ConfigManager(path=tmp_path / "cfg_v170.json")
+    cfg.set("speech_announcements", False)
+
+    p = MpvPlayer(cfg)
+    try:
+        p.apply_audio_effects("speech", [0] * 10, True)
+        assert p._mpv["af"]
+        p.apply_audio_effects("flat", [0] * 10, False)
+        assert p._mpv["af"] == []
+        assert p.set_speed(1.75) == 1.75
+    finally:
+        p.shutdown()
+
+    # 2. Per-video speed persistence + new subscription uploads detector
+    monkeypatch.setattr("app.auth_service.VIDEO_SPEEDS_FILE", tmp_path / "video_speeds.json")
+    monkeypatch.setattr("app.auth_service.SEEN_UPLOADS_FILE", tmp_path / "seen_uploads.json")
+
+    auth = AuthAndSubscriptionsService(cfg)
+    assert auth.get_video_speed("v1") is None
+    auth.set_video_speed("v1", 1.5)
+    assert auth.get_video_speed("v1") == 1.5
+    auth.set_video_speed("v1", 1.0)
+    assert auth.get_video_speed("v1") is None
+
+    v_a = VideoItem(video_id="va", title="Old Video", url="https://www.youtube.com/watch?v=va")
+    v_b = VideoItem(video_id="vb", title="New Video", url="https://www.youtube.com/watch?v=vb")
+    feed_seq = [[v_a], [v_b, v_a]]
+    monkeypatch.setattr(auth, "fetch_subscriptions_feed", lambda max_per_channel=3: feed_seq.pop(0))
+
+    new1, baseline1 = auth.detect_new_subscription_uploads(manual=False)
+    assert baseline1 is True and new1 == []
+    new2, baseline2 = auth.detect_new_subscription_uploads(manual=False)
+    assert baseline2 is False and [x.video_id for x in new2] == ["vb"]
+
+    # 3. Docs + hotkeys
+    for k in ("cycle_repeat", "toggle_shuffle", "equalizer", "check_new_uploads"):
+        assert k in DEFAULT_HOTKEYS
+    docs_dir = PROJECT_ROOT / "app" / "docs"
+    for lang in ("en", "ru", "tr", "az"):
+        assert "1.7.0" in (docs_dir / f"whatsnew_{lang}.html").read_text(encoding="utf-8")
+        assert "Ctrl+Shift+E" in (docs_dir / f"help_{lang}.html").read_text(encoding="utf-8")
+
+    # 4. EqualizerDialog, SettingsDialog & MainFrame v1.7.0 interactions
+    app = wx.App(False)
+    try:
+        eq = EqualizerDialog(None, preset="flat", bands=[0] * 10, normalize=False)
+        assert len(eq.band_spins) == len(EQ_BANDS)
+        eq.preset_choice.SetSelection(EQ_PRESET_CODES.index("bass_boost"))
+        eq._on_preset_changed(wx.CommandEvent())
+        assert eq.bands == EQ_PRESETS["bass_boost"]
+        eq.band_spins[0].SetValue(8)
+        eq._on_band_changed(wx.CommandEvent())
+        assert eq.preset == "custom" and eq.bands[0] == 8
+        eq._on_reset(wx.CommandEvent())
+        assert eq.preset == "flat" and eq.bands == [0] * 10
+        eq.Destroy()
+
+        sdlg = SettingsDialog(None, cfg)
+        assert hasattr(sdlg, "notif_startup_cb") and hasattr(sdlg, "notif_popup_cb")
+        assert hasattr(sdlg, "pb_remember_speed_cb") and hasattr(sdlg, "eq_preset_choice") and hasattr(sdlg, "pb_norm_audio_cb")
+        sdlg.Destroy()
+
+        frame = MainFrame(cfg)
+        try:
+            assert cfg.get("playback", "repeat_mode") == "off"
+            frame._dispatch_action("cycle_repeat")
+            assert cfg.get("playback", "repeat_mode") == "one"
+            frame._dispatch_action("cycle_repeat")
+            assert cfg.get("playback", "repeat_mode") == "all"
+            frame._dispatch_action("cycle_repeat")
+            assert cfg.get("playback", "repeat_mode") == "off"
+
+            assert cfg.get("playback", "shuffle") is False
+            frame._dispatch_action("toggle_shuffle")
+            assert cfg.get("playback", "shuffle") is True
+            frame._dispatch_action("toggle_shuffle")
+            assert cfg.get("playback", "shuffle") is False
+
+            # Startup notification cache -> interactive check renders new uploads
+            frame._on_new_uploads_checked([v_b], False, False, None)
+            assert [it.video_id for it in frame._new_uploads_cache] == ["vb"]
+            frame._check_new_uploads(interactive=True)
+            assert [it.video_id for it in frame.results] == ["vb"]
+            assert frame._new_uploads_cache == []
         finally:
             frame._quit_app()
             real_close = wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW)

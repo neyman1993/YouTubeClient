@@ -60,6 +60,10 @@ ACTION_ORDER: tuple[str, ...] = (
     "open_settings",
     "open_user_guide",
     "minimize_tray",
+    "cycle_repeat",
+    "toggle_shuffle",
+    "equalizer",
+    "check_new_uploads",
 )
 
 GLOBAL_HOTKEY_ORDER: tuple[str, ...] = (

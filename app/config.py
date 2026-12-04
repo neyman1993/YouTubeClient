@@ -62,6 +62,22 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "open_settings": {"shortcut": "Ctrl+,", "enabled": True},
     "open_user_guide": {"shortcut": "F1", "enabled": True},
     "minimize_tray": {"shortcut": "Ctrl+M", "enabled": True},
+    "cycle_repeat": {"shortcut": "Ctrl+R", "enabled": True},
+    "toggle_shuffle": {"shortcut": "Ctrl+Shift+R", "enabled": True},
+    "equalizer": {"shortcut": "Ctrl+Shift+E", "enabled": True},
+    "check_new_uploads": {"shortcut": "Ctrl+Shift+U", "enabled": True},
+}
+
+EQ_BANDS: tuple[int, ...] = (31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
+
+EQ_PRESETS: dict[str, list[int]] = {
+    "flat": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    "speech": [-4, -3, -1, 0, 2, 4, 5, 4, 1, -1],
+    "bass_boost": [6, 5, 4, 2, 0, 0, 0, 1, 1, 0],
+    "treble": [0, 0, 0, 0, 1, 2, 3, 4, 5, 5],
+    "podcast": [-5, -3, 0, 2, 3, 4, 4, 3, 0, -2],
+    "music": [3, 2, 1, 0, 1, 2, 2, 3, 3, 2],
+    "night": [-2, 0, 1, 2, 2, 2, 1, 0, -1, -2],
 }
 
 DEFAULT_GLOBAL_HOTKEYS: dict[str, dict[str, Any]] = {
@@ -95,6 +111,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "audio_track_pref": "original",  # original | auto
         "audio_device": "auto",
         "remember_position": True,
+        "remember_speed": True,
+        "eq_preset": "flat",  # flat | speech | bass_boost | treble | podcast | music | night | custom
+        "eq_bands": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        "normalize_audio": False,
         "volume": 80,
         "volume_boost": False,
         "speed": 1.0,
@@ -108,6 +128,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "logging": {
         "error_log_enabled": False,
+    },
+    "notifications": {
+        "check_on_start": True,
+        "show_popup": False,
     },
     "engine": {
         "js_runtime": "auto",  # auto | quickjs | deno | node | none
