@@ -66,6 +66,9 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "toggle_shuffle": {"shortcut": "Ctrl+Shift+R", "enabled": True},
     "equalizer": {"shortcut": "Ctrl+Shift+E", "enabled": True},
     "check_new_uploads": {"shortcut": "Ctrl+Shift+U", "enabled": True},
+    "goto_time": {"shortcut": "Ctrl+G", "enabled": True},
+    "bookmark_add": {"shortcut": "Ctrl+Shift+B", "enabled": True},
+    "bookmarks_list": {"shortcut": "Ctrl+Alt+B", "enabled": True},
 }
 
 EQ_BANDS: tuple[int, ...] = (31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
@@ -108,7 +111,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "playback": {
         "audio_only_default": True,
         "show_video_panel": False,
-        "audio_track_pref": "original",  # original | auto
+        "audio_track_pref": "original",  # original | auto | lang
+        "audio_track_lang": "",
+        "remember_audio_track": True,
         "audio_device": "auto",
         "remember_position": True,
         "remember_speed": True,
@@ -150,6 +155,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "video_format": "mp4",  # mp4 | mkv | webm
         "video_quality": "1080",  # best | 2160 | 1440 | 1080 | 720 | 480 | 360
         "playlist_numbering": "none",  # none | dot | dash | bracket
+        "download_subtitles": False,
+        "subtitle_langs": "ru,en,tr,az",
     },
     "account": {
         "mode": "none",  # none | google_oauth | local_import | both

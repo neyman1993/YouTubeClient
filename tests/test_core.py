@@ -992,7 +992,7 @@ def test_v170_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem
 
-    assert APP_VERSION == "1.7.0"
+    assert APP_VERSION.startswith("1.")
 
     # 1. Audio filter graph builder + live mpv filter / speed check
     assert build_audio_filter_string("flat", None, False) == ""
@@ -1090,6 +1090,193 @@ def test_v170_features(tmp_path: Path, monkeypatch) -> None:
             frame._quit_app()
             real_close = wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW)
             frame._on_close(real_close)
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v180_features(tmp_path: Path, monkeypatch) -> None:
+    from app.ui.details_dialogs import (
+        BookmarksDialog,
+        DownloadManager,
+        DownloadTask,
+        DownloadsDialog,
+        GoToTimeDialog,
+    )
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem, parse_duration_seconds
+
+    assert APP_VERSION == "1.8.0"
+
+    # 1. Fast InnerTube search parser & duration helper & channel tabs (/streams, /shorts)
+    assert parse_duration_seconds("12:34") == 754.0
+    assert parse_duration_seconds("1:02:03") == 3723.0
+
+    cfg = ConfigManager(path=tmp_path / "cfg_v180.json")
+    cfg.set("speech_announcements", False)
+    yt = YouTubeService(cfg)
+
+    assert yt._normalize_channel_tab_url("UC1234567890123456789012", "streams") == "https://www.youtube.com/channel/UC1234567890123456789012/streams"
+    assert yt._normalize_channel_tab_url("https://www.youtube.com/@Google/videos", "shorts") == "https://www.youtube.com/@Google/shorts"
+
+    sample_search_json = {
+        "contents": {
+            "twoColumnSearchResultsRenderer": {
+                "primaryContents": {
+                    "sectionListRenderer": {
+                        "contents": [
+                            {
+                                "itemSectionRenderer": {
+                                    "contents": [
+                                        {
+                                            "videoRenderer": {
+                                                "videoId": "vidA",
+                                                "title": {"runs": [{"text": "Fast Search Video"}]},
+                                                "ownerText": {"runs": [{"text": "FastChan", "navigationEndpoint": {"browseEndpoint": {"browseId": "UCFAST123", "canonicalBaseUrl": "/@fast"}}}]},
+                                                "lengthText": {"simpleText": "5:10"},
+                                                "publishedTimeText": {"simpleText": "2 days ago"},
+                                            }
+                                        },
+                                        {
+                                            "videoRenderer": {
+                                                "videoId": "vidB",
+                                                "title": {"runs": [{"text": "Second Buffered"}]},
+                                                "ownerText": {"runs": [{"text": "FastChan"}]},
+                                                "lengthText": {"simpleText": "1:00"},
+                                                "publishedTimeText": {"simpleText": "1 week ago"},
+                                            }
+                                        },
+                                    ]
+                                }
+                            },
+                            {"continuationItemRenderer": {"continuationEndpoint": {"continuationCommand": {"token": "TOK_NEXT"}}}},
+                        ]
+                    }
+                }
+            }
+        }
+    }
+
+    class _FakeHttpResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self):
+            return sample_search_json
+
+    monkeypatch.setattr(yt._http, "post", lambda *a, **k: _FakeHttpResp())
+    page1, more1 = yt.search_paged("test fast", "video", start=1, limit=1)
+    assert len(page1) == 1 and page1[0].video_id == "vidA" and page1[0].published == "2 days ago" and more1 is True
+    # Buffered item on page 2 returns immediately without hitting HTTP again!
+    page2, more2 = yt.search_paged("test fast", "video", start=2, limit=1)
+    assert len(page2) == 1 and page2[0].video_id == "vidB" and more2 is True
+
+    # 2. Preferred audio track language + subtitles download options
+    cfg.set("playback", "audio_track_pref", "lang")
+    cfg.set("playback", "audio_track_lang", "ru")
+    assert yt._audio_selector().startswith("bestaudio[language^=ru]/")
+
+    captured_opts: dict = {}
+
+    class _DummyYDL:
+        def __init__(self, opts):
+            captured_opts.update(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def extract_info(self, _url, download=True):
+            return {"title": "Sub Vid"}
+
+        def prepare_filename(self, info):
+            return str(tmp_path / "subvid.mp4")
+
+    monkeypatch.setattr("yt_dlp.YoutubeDL", _DummyYDL)
+    cfg.set("download", "folder", str(tmp_path / "dl"))
+    cfg.set("download", "download_subtitles", True)
+    cfg.set("download", "subtitle_langs", "ru,en")
+    yt.download_media("https://www.youtube.com/watch?v=vidA", mode="video")
+    assert captured_opts.get("writesubtitles") is True and captured_opts.get("subtitleslangs") == ["ru", "en"]
+
+    # 3. Bookmarks & per-video audio track persistence
+    monkeypatch.setattr("app.auth_service.BOOKMARKS_FILE", tmp_path / "bookmarks.json")
+    monkeypatch.setattr("app.auth_service.VIDEO_TRACKS_FILE", tmp_path / "video_tracks.json")
+    auth = AuthAndSubscriptionsService(cfg)
+
+    it_bm = VideoItem(video_id="vidA", title="Fast Search Video", url="https://www.youtube.com/watch?v=vidA", channel="FastChan")
+    bm = auth.add_bookmark(it_bm, 125.0, note="Key point")
+    assert bm["time_str"] == "2:05" and len(auth.get_bookmarks()) == 1
+    assert auth.remove_bookmark(0) is True and auth.get_bookmarks() == []
+
+    auth.add_bookmark(it_bm, 90.0, note="Second note")
+    auth.set_video_audio_track("vidA", "251-1")
+    assert auth.get_video_audio_track("vidA") == "251-1"
+
+    # 4. DownloadManager retry_task & clear_finished
+    mgr = DownloadManager(yt)
+    t_err = DownloadTask(task_id="1", title="Failed", url="u1", mode="audio", status="error", error="Net")
+    t_done = DownloadTask(task_id="2", title="Done", url="u2", mode="audio", status="done")
+    mgr.tasks = [t_err, t_done]
+    assert mgr.retry_task(t_err) is True and t_err.status == "queued"
+    assert mgr.clear_finished() == 1 and len(mgr.tasks) == 1
+
+    # 5. Hotkeys + Docs check
+    for k in ("goto_time", "bookmark_add", "bookmarks_list"):
+        assert k in DEFAULT_HOTKEYS
+    docs_dir = PROJECT_ROOT / "app" / "docs"
+    for lang in ("en", "ru", "tr", "az"):
+        assert "1.8.0" in (docs_dir / f"whatsnew_{lang}.html").read_text(encoding="utf-8")
+        assert "Ctrl+G" in (docs_dir / f"help_{lang}.html").read_text(encoding="utf-8")
+
+    # 6. UI Dialogs & MainFrame wiring
+    app = wx.App(False)
+    try:
+        with monkeypatch.context() as m:
+            m.setattr(wx.Dialog, "EndModal", lambda self, _code: None)
+            gd = GoToTimeDialog(None, current_sec=60.0, duration_sec=600.0)
+            gd.time_txt.SetValue("2:30")
+            gd._on_ok(wx.CommandEvent())
+            assert gd.target_sec == 150.0
+            gd.Destroy()
+
+            bmd = BookmarksDialog(None, auth)
+            assert bmd.list_ctrl.GetItemCount() == 1
+            bmd.list_ctrl.Select(0)
+            bmd._on_go()
+            assert bmd.selected_bookmark["time_sec"] == 90.0
+            bmd.Destroy()
+
+        dd = DownloadsDialog(None, mgr, cfg)
+        dd.Destroy()
+
+        sdlg = SettingsDialog(None, cfg)
+        assert hasattr(sdlg, "dl_subtitles_cb") and hasattr(sdlg, "dl_sub_langs_txt")
+        assert hasattr(sdlg, "audio_lang_txt") and hasattr(sdlg, "pb_remember_track_cb")
+        sdlg.Destroy()
+
+        frame = MainFrame(cfg)
+        try:
+            assert hasattr(frame, "_open_selected_channel_streams")
+            assert hasattr(frame, "_open_selected_channel_shorts")
+            seeks: list[float] = []
+            monkeypatch.setattr(frame.player, "has_media", lambda: True)
+            monkeypatch.setattr(frame.player, "seek_absolute", lambda s: seeks.append(s))
+            frame._current_item = it_bm
+            bm_entry = {"video_id": "vidA", "title": "T", "url": it_bm.url, "channel": "", "time_sec": 75.0, "time_str": "1:15", "note": ""}
+            with monkeypatch.context() as m:
+                orig_bm_init = BookmarksDialog.__init__
+                m.setattr(BookmarksDialog, "__init__", lambda s, p, a: (orig_bm_init(s, p, a), setattr(s, "selected_bookmark", bm_entry))[0])
+                m.setattr(BookmarksDialog, "ShowModal", lambda s: wx.ID_OK)
+                frame._open_bookmarks_dialog()
+            assert seeks == [75.0]
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
             frame.Destroy()
     finally:
         app.Destroy()

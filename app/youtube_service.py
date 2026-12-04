@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import threading
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote_plus
 
+import requests
 import yt_dlp
 
 from app.config import ConfigManager
@@ -96,6 +98,21 @@ def format_upload_date(raw: str | None) -> str:
     return s
 
 
+def parse_duration_seconds(text: str | None) -> float:
+    """Convert '12:34' or '1:02:03' text into seconds."""
+    if not text:
+        return 0.0
+    s = str(text).strip()
+    if not s or not re.fullmatch(r"\d+(?::\d{1,2}){0,2}", s):
+        return 0.0
+    parts = [int(p) for p in s.split(":")]
+    if len(parts) == 1:
+        return float(parts[0])
+    if len(parts) == 2:
+        return float(parts[0] * 60 + parts[1])
+    return float(parts[0] * 3600 + parts[1] * 60 + parts[2])
+
+
 def extract_video_id(url_or_id: str) -> str:
     if not url_or_id:
         return ""
@@ -110,6 +127,12 @@ class YouTubeService:
 
     def __init__(self, config: ConfigManager) -> None:
         self.config = config
+        self._http = requests.Session()
+        self._http.headers.update({
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept-Encoding": "gzip, deflate",
+        })
+        self._search_state: dict[tuple[str, str, int], tuple[list[VideoItem], str | None]] = {}
 
     def _build_base_opts(self) -> dict[str, Any]:
         opts: dict[str, Any] = {
@@ -239,6 +262,218 @@ class YouTubeService:
         cfg_val = self.config.get("search_limit", default=50)
         return 0 if cfg_val in (0, "0") else int(cfg_val or 50)
 
+    @staticmethod
+    def _text_of(obj: Any) -> str:
+        if not isinstance(obj, dict):
+            return ""
+        if "simpleText" in obj:
+            return str(obj.get("simpleText") or "")
+        if "content" in obj:
+            return str(obj.get("content") or "")
+        runs = obj.get("runs")
+        if isinstance(runs, list):
+            return "".join(str(r.get("text") or "") for r in runs if isinstance(r, dict))
+        return ""
+
+    def _parse_innertube_search_item(self, wrapper: dict[str, Any], search_type: str) -> VideoItem | None:
+        if "videoRenderer" in wrapper:
+            vr = wrapper["videoRenderer"]
+            vid = str(vr.get("videoId") or "")
+            if not vid:
+                return None
+            title = self._text_of(vr.get("title")) or vid
+            ch_runs = (vr.get("ownerText") or vr.get("longBylineText") or {}).get("runs") or []
+            channel = "".join(str(r.get("text") or "") for r in ch_runs if isinstance(r, dict))
+            ch_id = ""
+            ch_url = ""
+            if ch_runs and isinstance(ch_runs[0], dict):
+                nav = ch_runs[0].get("navigationEndpoint") or {}
+                be = nav.get("browseEndpoint") or {}
+                ch_id = str(be.get("browseId") or "")
+                canon = str(be.get("canonicalBaseUrl") or "")
+                if canon:
+                    ch_url = f"https://www.youtube.com{canon}"
+                elif ch_id:
+                    ch_url = f"https://www.youtube.com/channel/{ch_id}"
+            dur_str = self._text_of(vr.get("lengthText"))
+            dur_sec = parse_duration_seconds(dur_str)
+            badges = json.dumps(vr.get("badges") or [], ensure_ascii=False)
+            is_live = (search_type == "live") or ("BADGE_STYLE_TYPE_LIVE_NOW" in badges) or (not dur_str)
+            if is_live and not dur_str:
+                dur_str = "LIVE"
+            pub = self._text_of(vr.get("publishedTimeText"))
+            return VideoItem(
+                video_id=vid,
+                title=title,
+                url=f"https://www.youtube.com/watch?v={vid}",
+                channel=channel,
+                channel_id=ch_id,
+                channel_url=ch_url,
+                duration_str=dur_str,
+                duration_sec=dur_sec,
+                published=pub,
+                item_type="video",
+            )
+
+        if "channelRenderer" in wrapper:
+            cr = wrapper["channelRenderer"]
+            cid = str(cr.get("channelId") or "")
+            if not cid:
+                return None
+            title = self._text_of(cr.get("title")) or cid
+            canon = str(((cr.get("navigationEndpoint") or {}).get("browseEndpoint") or {}).get("canonicalBaseUrl") or "")
+            url = f"https://www.youtube.com{canon}" if canon else f"https://www.youtube.com/channel/{cid}"
+            subs = self._text_of(cr.get("subscriberCountText"))
+            return VideoItem(
+                video_id=cid,
+                title=title,
+                url=url,
+                channel=title,
+                channel_id=cid,
+                channel_url=url,
+                published=subs,
+                item_type="channel",
+            )
+
+        if "playlistRenderer" in wrapper:
+            pr = wrapper["playlistRenderer"]
+            pid = str(pr.get("playlistId") or "")
+            if not pid:
+                return None
+            title = self._text_of(pr.get("title")) or pid
+            ch = self._text_of(pr.get("shortBylineText") or pr.get("longBylineText"))
+            cnt = str(pr.get("videoCount") or "")
+            return VideoItem(
+                video_id=pid,
+                title=title,
+                url=f"https://www.youtube.com/playlist?list={pid}",
+                channel=ch,
+                published=cnt,
+                item_type="playlist",
+            )
+
+        if "lockupViewModel" in wrapper:
+            lvm = wrapper["lockupViewModel"]
+            pid = str(lvm.get("contentId") or "")
+            if not pid:
+                return None
+            meta = (lvm.get("metadata") or {}).get("lockupMetadataViewModel") or {}
+            title = self._text_of(meta.get("title")) or pid
+            ch = ""
+            rows = ((meta.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or []
+            if rows and isinstance(rows[0], dict):
+                parts = rows[0].get("metadataParts") or []
+                if parts and isinstance(parts[0], dict):
+                    ch = self._text_of(parts[0].get("text"))
+            return VideoItem(
+                video_id=pid,
+                title=title,
+                url=f"https://www.youtube.com/playlist?list={pid}",
+                channel=ch,
+                item_type="playlist",
+            )
+        return None
+
+    def _search_innertube_paged(
+        self,
+        query: str,
+        search_type: str,
+        start: int,
+        page_size: int,
+    ) -> tuple[list[VideoItem], bool]:
+        params_map = {
+            "video": "EgIQAQ==",
+            "channel": "EgIQAg==",
+            "playlist": "EgIQAw==",
+            "live": "EgJAAQ==",
+        }
+        sp = params_map.get(search_type, "EgIQAQ==")
+        target_count = page_size if page_size > 0 else 200
+        key = (query, search_type, start)
+
+        items: list[VideoItem] = []
+        next_tok: str | None = None
+        if start > 1 and key in self._search_state:
+            buffered, next_tok = self._search_state.pop(key)
+            items.extend(buffered)
+        elif start > 1:
+            return [], False
+
+        seen_ids = {(it.video_id or it.url) for it in items}
+        first_call = (start == 1 and not items)
+
+        while len(items) < target_count and (first_call or next_tok):
+            payload: dict[str, Any] = {
+                "context": {
+                    "client": {
+                        "clientName": "WEB",
+                        "clientVersion": "2.20241126.01.00",
+                        "hl": "en",
+                        "gl": "US",
+                    }
+                }
+            }
+            if first_call:
+                payload["query"] = query
+                payload["params"] = sp
+                first_call = False
+            else:
+                payload["continuation"] = next_tok
+
+            resp = self._http.post("https://www.youtube.com/youtubei/v1/search", json=payload, timeout=10)
+            resp.raise_for_status()
+            data = resp.json()
+
+            sections: list[dict[str, Any]] = []
+            primary = (
+                (data.get("contents") or {})
+                .get("twoColumnSearchResultsRenderer", {})
+                .get("primaryContents", {})
+                .get("sectionListRenderer", {})
+                .get("contents", [])
+            )
+            if isinstance(primary, list):
+                sections.extend(primary)
+            for cmd in data.get("onResponseReceivedCommands") or []:
+                cont_items = (cmd.get("appendContinuationItemsAction") or {}).get("continuationItems") or []
+                if isinstance(cont_items, list):
+                    sections.extend(cont_items)
+
+            candidate_tok: str | None = None
+            added = 0
+            for sec in sections:
+                if not isinstance(sec, dict):
+                    continue
+                if "itemSectionRenderer" in sec:
+                    for raw_item in sec["itemSectionRenderer"].get("contents") or []:
+                        parsed = self._parse_innertube_search_item(raw_item, search_type)
+                        if parsed:
+                            k = parsed.video_id or parsed.url
+                            if k and k in seen_ids:
+                                continue
+                            if k:
+                                seen_ids.add(k)
+                            items.append(parsed)
+                            added += 1
+                elif "continuationItemRenderer" in sec:
+                    tok = (
+                        (sec["continuationItemRenderer"].get("continuationEndpoint") or {})
+                        .get("continuationCommand", {})
+                        .get("token")
+                    )
+                    if tok:
+                        candidate_tok = str(tok)
+            next_tok = candidate_tok if (candidate_tok and added > 0 and candidate_tok != next_tok) else None
+
+        if page_size > 0:
+            out = items[:page_size]
+            leftover = items[page_size:]
+            has_more = bool(leftover or next_tok)
+            if has_more:
+                self._search_state[(query, search_type, start + len(out))] = (leftover, next_tok)
+            return out, has_more
+        return items, False
+
     def search_paged(
         self,
         query: str,
@@ -253,6 +488,14 @@ class YouTubeService:
 
         if re.match(r"^https?://", q, re.IGNORECASE):
             return self.fetch_url_items_paged(q, start=start, limit=page_size)
+
+        if search_type in ("video", "channel", "playlist", "live"):
+            try:
+                it_items, it_more = self._search_innertube_paged(q, search_type, start=start, page_size=page_size)
+                if it_items or start > 1:
+                    return it_items, it_more
+            except Exception:
+                pass
 
         if search_type == "channel":
             items, has_more = self.fetch_url_items_paged(
@@ -377,22 +620,54 @@ class YouTubeService:
         items, _more = self.fetch_url_items_paged(url, start=1, limit=limit)
         return items
 
+    @staticmethod
+    def _normalize_channel_tab_url(channel_url_or_id: str, tab: str) -> str:
+        url = channel_url_or_id.strip()
+        if url.startswith("UC") and "://" not in url:
+            return f"https://www.youtube.com/channel/{url}/{tab}"
+        if "youtube.com/" in url:
+            base = re.sub(r"/(videos|shorts|streams|playlists)/?$", "", url.rstrip("/"))
+            return f"{base}/{tab}"
+        return url
+
     def fetch_channel_videos_paged(
         self,
         channel_url_or_id: str,
         start: int = 1,
         limit: int | None = None,
     ) -> tuple[list[VideoItem], bool]:
-        url = channel_url_or_id.strip()
-        if url.startswith("UC") and "://" not in url:
-            url = f"https://www.youtube.com/channel/{url}/videos"
-        elif "youtube.com/" in url and not url.rstrip("/").endswith(("/videos", "/shorts", "/streams", "/playlists")):
-            url = url.rstrip("/") + "/videos"
+        url = self._normalize_channel_tab_url(channel_url_or_id, "videos")
         return self.fetch_url_items_paged(url, start=start, limit=limit)
 
     def fetch_channel_videos(self, channel_url_or_id: str, limit: int = 30) -> list[VideoItem]:
         items, _more = self.fetch_channel_videos_paged(channel_url_or_id, start=1, limit=limit)
         return items
+
+    def fetch_channel_streams_paged(
+        self,
+        channel_url_or_id: str,
+        start: int = 1,
+        limit: int | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        url = self._normalize_channel_tab_url(channel_url_or_id, "streams")
+        items, has_more = self.fetch_url_items_paged(url, start=start, limit=limit)
+        for it in items:
+            it.item_type = "video"
+            if not it.duration_str:
+                it.duration_str = "LIVE"
+        return items, has_more
+
+    def fetch_channel_shorts_paged(
+        self,
+        channel_url_or_id: str,
+        start: int = 1,
+        limit: int | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        url = self._normalize_channel_tab_url(channel_url_or_id, "shorts")
+        items, has_more = self.fetch_url_items_paged(url, start=start, limit=limit)
+        for it in items:
+            it.item_type = "video"
+        return items, has_more
 
     def fetch_channel_playlists_paged(
         self,
@@ -400,12 +675,7 @@ class YouTubeService:
         start: int = 1,
         limit: int | None = None,
     ) -> tuple[list[VideoItem], bool]:
-        url = channel_url_or_id.strip()
-        if url.startswith("UC") and "://" not in url:
-            url = f"https://www.youtube.com/channel/{url}/playlists"
-        elif "youtube.com/" in url:
-            base = re.sub(r"/(videos|shorts|streams|playlists)/?$", "", url.rstrip("/"))
-            url = base + "/playlists"
+        url = self._normalize_channel_tab_url(channel_url_or_id, "playlists")
         items, has_more = self.fetch_url_items_paged(url, start=start, limit=limit)
         for it in items:
             if "playlist?list=" in it.url or not it.duration_str:
@@ -741,6 +1011,10 @@ class YouTubeService:
         if audio_format_id:
             return f"{audio_format_id}/bestaudio"
         pref = str(self.config.get("playback", "audio_track_pref", default="original") or "original").lower()
+        if pref == "lang":
+            lang = re.sub(r"[^a-zA-Z0-9_-]", "", str(self.config.get("playback", "audio_track_lang", default="") or "").strip())
+            if lang:
+                return f"bestaudio[language^={lang}]/bestaudio[format_note*=original]/bestaudio"
         if pref == "original":
             return "bestaudio[format_note*=original]/bestaudio"
         return "bestaudio"
@@ -891,6 +1165,13 @@ class YouTubeService:
             else:
                 opts["format"] = f"bestvideo[height<={quality}]+{audio_sel}/best[height<={quality}]/best"
             opts["merge_output_format"] = video_fmt
+            if bool(dl_cfg.get("download_subtitles", False)):
+                raw_langs = str(dl_cfg.get("subtitle_langs") or "ru,en,tr,az")
+                langs = [x.strip() for x in raw_langs.split(",") if x.strip()] or ["en"]
+                opts["writesubtitles"] = True
+                opts["writeautomaticsub"] = True
+                opts["subtitlesformat"] = "srt/vtt/best"
+                opts["subtitleslangs"] = langs
 
         final_path = {"value": ""}
 

@@ -47,6 +47,7 @@ THEME_MODES = [
 AUDIO_TRACK_PREFS = [
     ("original", "settings.pb_audio_pref_orig"),
     ("auto", "settings.pb_audio_pref_auto"),
+    ("lang", "settings.pb_audio_pref_lang"),
 ]
 
 AUDIO_FORMATS = ["mp3", "m4a", "opus"]
@@ -96,7 +97,7 @@ class SettingsDialog(wx.Dialog):
         super().__init__(
             parent,
             title=_("settings.title"),
-            size=(760, 680),
+            size=(780, 720),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.config = config
@@ -327,6 +328,20 @@ class SettingsDialog(wx.Dialog):
         grid.Add(self.pl_numbering_choice, 0, wx.EXPAND)
 
         vbox.Add(grid, 0, wx.LEFT | wx.RIGHT | wx.EXPAND, 14)
+
+        self.dl_subtitles_cb = wx.CheckBox(page, label=_("settings.dl_subtitles"))
+        self.dl_subtitles_cb.SetValue(bool(self.config.get("download", "download_subtitles", default=False)))
+        vbox.Add(self.dl_subtitles_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 14)
+
+        sub_row = wx.BoxSizer(wx.HORIZONTAL)
+        sub_row.Add(wx.StaticText(page, label=_("settings.dl_sub_langs")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.dl_sub_langs_txt = wx.TextCtrl(
+            page,
+            value=str(self.config.get("download", "subtitle_langs", default="ru,en,tr,az") or "ru,en,tr,az"),
+        )
+        sub_row.Add(self.dl_sub_langs_txt, 1)
+        vbox.Add(sub_row, 0, wx.ALL | wx.EXPAND, 14)
+
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.downloads"))
 
@@ -440,7 +455,25 @@ class SettingsDialog(wx.Dialog):
 
         self.pb_remember_speed_cb = wx.CheckBox(page, label=_("settings.pb_remember_speed"))
         self.pb_remember_speed_cb.SetValue(bool(self.config.get("playback", "remember_speed", default=True)))
-        vbox.Add(self.pb_remember_speed_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
+        vbox.Add(self.pb_remember_speed_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        self.pb_remember_track_cb = wx.CheckBox(page, label=_("settings.pb_remember_track"))
+        self.pb_remember_track_cb.SetValue(bool(self.config.get("playback", "remember_audio_track", default=True)))
+        vbox.Add(self.pb_remember_track_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        self.audio_lang_panel = wx.Panel(page)
+        al_row = wx.BoxSizer(wx.HORIZONTAL)
+        al_row.Add(wx.StaticText(self.audio_lang_panel, label=_("settings.pb_audio_lang")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        self.audio_lang_txt = wx.TextCtrl(
+            self.audio_lang_panel,
+            value=str(self.config.get("playback", "audio_track_lang", default="") or ""),
+        )
+        al_row.Add(self.audio_lang_txt, 1)
+        self.audio_lang_panel.SetSizer(al_row)
+        vbox.Add(self.audio_lang_panel, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 8)
+        self._playback_page = page
+        self._sync_audio_lang_visibility(layout=False)
+        self.audio_pref_choice.Bind(wx.EVT_CHOICE, lambda _e: self._sync_audio_lang_visibility(layout=True))
 
         eq_row = wx.BoxSizer(wx.HORIZONTAL)
         eq_row.Add(wx.StaticText(page, label=_("eq.preset_label")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
@@ -470,6 +503,15 @@ class SettingsDialog(wx.Dialog):
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.playback"))
         js_browse_btn.Bind(wx.EVT_BUTTON, self._on_browse_js)
+
+    def _sync_audio_lang_visibility(self, layout: bool = True) -> None:
+        idx = self.audio_pref_choice.GetSelection()
+        code = AUDIO_TRACK_PREFS[idx][0] if 0 <= idx < len(AUDIO_TRACK_PREFS) else "original"
+        show = code == "lang"
+        self.audio_lang_panel.Enable(show)
+        self.audio_lang_panel.Show(show)
+        if layout and hasattr(self, "_playback_page"):
+            self._playback_page.Layout()
 
     def _on_eq_preset_choice(self, _event: wx.CommandEvent) -> None:
         idx = self.eq_preset_choice.GetSelection()
@@ -1071,6 +1113,8 @@ class SettingsDialog(wx.Dialog):
         dl["playlist_numbering"] = (
             PLAYLIST_NUMBERING_MODES[num_idx][0] if 0 <= num_idx < len(PLAYLIST_NUMBERING_MODES) else "none"
         )
+        dl["download_subtitles"] = self.dl_subtitles_cb.GetValue()
+        dl["subtitle_langs"] = self.dl_sub_langs_txt.GetValue().strip() or "ru,en,tr,az"
 
         pb = self.config.data.setdefault("playback", {})
         pb["audio_only_default"] = self.pb_audio_only_cb.GetValue()
@@ -1085,6 +1129,8 @@ class SettingsDialog(wx.Dialog):
         pb["hwdec"] = HWDEC_MODES[self.hwdec_choice.GetSelection()]
         pb["repeat_mode"] = REPEAT_MODES[self.repeat_choice.GetSelection()][0]
         pb["audio_track_pref"] = AUDIO_TRACK_PREFS[self.audio_pref_choice.GetSelection()][0]
+        pb["audio_track_lang"] = self.audio_lang_txt.GetValue().strip()
+        pb["remember_audio_track"] = self.pb_remember_track_cb.GetValue()
         dev_sel = self.audio_device_choice.GetSelection()
         pb["audio_device"] = (
             self._audio_devices[dev_sel][0]

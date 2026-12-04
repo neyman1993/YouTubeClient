@@ -30,6 +30,8 @@ FAVORITES_FILE = DATA_DIR / "favorites.json"
 WATCH_HISTORY_FILE = DATA_DIR / "watch_history.json"
 RESUME_POSITIONS_FILE = DATA_DIR / "resume_positions.json"
 VIDEO_SPEEDS_FILE = DATA_DIR / "video_speeds.json"
+VIDEO_TRACKS_FILE = DATA_DIR / "video_tracks.json"
+BOOKMARKS_FILE = DATA_DIR / "bookmarks.json"
 SEARCH_HISTORY_FILE = DATA_DIR / "search_history.json"
 SEEN_UPLOADS_FILE = DATA_DIR / "seen_uploads.json"
 
@@ -56,12 +58,16 @@ class AuthAndSubscriptionsService:
         self.watch_history: list[VideoItem] = []
         self.resume_positions: dict[str, float] = {}
         self.video_speeds: dict[str, float] = {}
+        self.video_tracks: dict[str, str] = {}
+        self.bookmarks: list[dict[str, Any]] = []
         self.search_history: list[str] = []
         self.load_subscriptions()
         self.load_favorites()
         self.load_watch_history()
         self.load_resume_positions()
         self.load_video_speeds()
+        self.load_video_tracks()
+        self.load_bookmarks()
         self.load_search_history()
 
     @staticmethod
@@ -237,6 +243,77 @@ class AuthAndSubscriptionsService:
             return
         self.video_speeds[video_id] = spd
         self.save_video_speeds()
+
+    def load_video_tracks(self) -> dict[str, str]:
+        self.video_tracks = {}
+        if VIDEO_TRACKS_FILE.is_file():
+            try:
+                raw = json.loads(VIDEO_TRACKS_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    self.video_tracks = {str(k): str(v) for k, v in raw.items() if k and v}
+            except Exception:
+                self.video_tracks = {}
+        return self.video_tracks
+
+    def save_video_tracks(self) -> None:
+        VIDEO_TRACKS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        items = list(self.video_tracks.items())[-500:]
+        VIDEO_TRACKS_FILE.write_text(json.dumps(dict(items), ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def get_video_audio_track(self, video_id: str) -> str | None:
+        return self.video_tracks.get(video_id) if video_id else None
+
+    def set_video_audio_track(self, video_id: str, format_id: str) -> None:
+        if not video_id or not format_id:
+            return
+        self.video_tracks[video_id] = str(format_id)
+        self.save_video_tracks()
+
+    def load_bookmarks(self) -> list[dict[str, Any]]:
+        self.bookmarks = []
+        if BOOKMARKS_FILE.is_file():
+            try:
+                raw = json.loads(BOOKMARKS_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, list):
+                    self.bookmarks = [x for x in raw if isinstance(x, dict) and x.get("url")]
+            except Exception:
+                self.bookmarks = []
+        return list(self.bookmarks)
+
+    def save_bookmarks(self) -> None:
+        BOOKMARKS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        BOOKMARKS_FILE.write_text(json.dumps(self.bookmarks[:500], ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def get_bookmarks(self, video_id: str | None = None) -> list[dict[str, Any]]:
+        if video_id:
+            return [b for b in self.bookmarks if b.get("video_id") == video_id]
+        return list(self.bookmarks)
+
+    def add_bookmark(self, item: VideoItem, time_sec: float, note: str = "") -> dict[str, Any]:
+        from app.youtube_service import format_duration
+
+        sec = max(0.0, float(time_sec))
+        ts = format_duration(sec) or "0:00"
+        entry: dict[str, Any] = {
+            "video_id": item.video_id,
+            "title": item.title,
+            "url": item.url,
+            "channel": item.channel,
+            "time_sec": round(sec, 1),
+            "time_str": ts,
+            "note": note.strip(),
+        }
+        self.bookmarks.insert(0, entry)
+        self.bookmarks = self.bookmarks[:500]
+        self.save_bookmarks()
+        return entry
+
+    def remove_bookmark(self, index: int) -> bool:
+        if 0 <= index < len(self.bookmarks):
+            self.bookmarks.pop(index)
+            self.save_bookmarks()
+            return True
+        return False
 
     def detect_new_subscription_uploads(self, max_per_channel: int = 3, manual: bool = False) -> tuple[list[VideoItem], bool]:
         """Fetch subscription uploads and compare against seen_uploads.json.

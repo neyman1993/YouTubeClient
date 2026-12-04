@@ -38,6 +38,7 @@ from app.ui.details_dialogs import (
     AppUpdateDialog,
     AudioTrackDialog,
     BatchSelectDownloadDialog,
+    BookmarksDialog,
     ChaptersDialog,
     ClipDownloadDialog,
     CommentsDialog,
@@ -46,6 +47,7 @@ from app.ui.details_dialogs import (
     DownloadsDialog,
     DownloadTask,
     EqualizerDialog,
+    GoToTimeDialog,
     OnlinePlaylistDialog,
     OpenUrlDialog,
     SearchHistoryDialog,
@@ -400,6 +402,9 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.chapters"), "chapters_list"), self._open_chapters_dialog)
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.next_chapter"), "next_chapter"), lambda: self._jump_relative_chapter(1))
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.prev_chapter"), "prev_chapter"), lambda: self._jump_relative_chapter(-1))
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.goto_time"), "goto_time"), self._open_goto_time_dialog)
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.bookmark_add"), "bookmark_add"), self._add_bookmark_here)
+        self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.bookmarks_list"), "bookmarks_list"), self._open_bookmarks_dialog)
         self._add_menu_item(m_pb, _("ctx.select_audio_track"), self._select_audio_track_for_selected)
         m_pb.AppendSeparator()
         self._add_menu_item(m_pb, self._lbl_with_hk(_("menu.playback.announce_time"), "announce_time"), self._action_announce_time)
@@ -732,6 +737,9 @@ class MainFrame(wx.Frame):
             "toggle_shuffle": self._toggle_shuffle,
             "equalizer": self._open_equalizer_dialog,
             "check_new_uploads": lambda: self._check_new_uploads(interactive=True),
+            "goto_time": self._open_goto_time_dialog,
+            "bookmark_add": self._add_bookmark_here,
+            "bookmarks_list": self._open_bookmarks_dialog,
         }
         fn = handlers.get(action)
         if fn:
@@ -1130,6 +1138,8 @@ class MainFrame(wx.Frame):
 
         if item.item_type == "channel":
             self._add_menu_item(menu, _("ctx.open_channel"), self._open_selected_channel)
+            self._add_menu_item(menu, _("ctx.open_channel_streams"), self._open_selected_channel_streams)
+            self._add_menu_item(menu, _("ctx.open_channel_shorts"), self._open_selected_channel_shorts)
             self._add_menu_item(menu, _("ctx.open_channel_playlists"), self._open_selected_channel_playlists)
             if item.channel_id:
                 self._add_menu_item(menu, sub_lbl, self._toggle_subscribe_selected)
@@ -1182,6 +1192,8 @@ class MainFrame(wx.Frame):
             if item.channel_url or item.channel_id:
                 ch_sub = wx.Menu()
                 self._add_menu_item(ch_sub, _("ctx.open_channel"), self._open_selected_channel)
+                self._add_menu_item(ch_sub, _("ctx.open_channel_streams"), self._open_selected_channel_streams)
+                self._add_menu_item(ch_sub, _("ctx.open_channel_shorts"), self._open_selected_channel_shorts)
                 self._add_menu_item(ch_sub, _("ctx.open_channel_playlists"), self._open_selected_channel_playlists)
                 if item.channel_id:
                     self._add_menu_item(ch_sub, sub_lbl, self._toggle_subscribe_selected)
@@ -1243,6 +1255,10 @@ class MainFrame(wx.Frame):
             return self.yt.search_paged(str(src["query"]), search_type=str(src.get("search_type") or "video"), start=start, limit=limit)
         if kind == "channel_videos":
             return self.yt.fetch_channel_videos_paged(str(src["target"]), start=start, limit=limit)
+        if kind == "channel_streams":
+            return self.yt.fetch_channel_streams_paged(str(src["target"]), start=start, limit=limit)
+        if kind == "channel_shorts":
+            return self.yt.fetch_channel_shorts_paged(str(src["target"]), start=start, limit=limit)
         if kind == "channel_playlists":
             return self.yt.fetch_channel_playlists_paged(str(src["target"]), start=start, limit=limit)
         if kind == "playlist":
@@ -1520,7 +1536,7 @@ class MainFrame(wx.Frame):
             return
         self._set_results(items, True, True, 0, has_more, src, len(items) + 1)
 
-    def _open_selected_channel(self) -> None:
+    def _open_selected_channel_tab(self, tab_kind: str) -> None:
         item = self._get_selected_item()
         if not item:
             speaker.say(_("msg.select_item"), category="actions")
@@ -1532,7 +1548,7 @@ class MainFrame(wx.Frame):
         self.SetStatusText(msg)
         speaker.say(msg, category="search")
         limit = self._get_page_limit()
-        src = {"kind": "channel_videos", "target": target}
+        src = {"kind": tab_kind, "target": target}
 
         def _worker() -> None:
             try:
@@ -1542,29 +1558,18 @@ class MainFrame(wx.Frame):
                 wx.CallAfter(self._report_error, str(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _open_selected_channel(self) -> None:
+        self._open_selected_channel_tab("channel_videos")
+
+    def _open_selected_channel_streams(self) -> None:
+        self._open_selected_channel_tab("channel_streams")
+
+    def _open_selected_channel_shorts(self) -> None:
+        self._open_selected_channel_tab("channel_shorts")
 
     def _open_selected_channel_playlists(self) -> None:
-        item = self._get_selected_item()
-        if not item:
-            speaker.say(_("msg.select_item"), category="actions")
-            return
-        target = item.channel_url or item.channel_id
-        if not target:
-            return
-        msg = _("main.status.loading_channel", channel=item.channel or target)
-        self.SetStatusText(msg)
-        speaker.say(msg, category="search")
-        limit = self._get_page_limit()
-        src = {"kind": "channel_playlists", "target": target}
-
-        def _worker() -> None:
-            try:
-                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
-                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
-            except Exception as exc:
-                wx.CallAfter(self._report_error, str(exc))
-
-        threading.Thread(target=_worker, daemon=True).start()
+        self._open_selected_channel_tab("channel_playlists")
 
     def _toggle_subscribe_selected(self) -> None:
         item = self._get_selected_item()
@@ -1655,6 +1660,64 @@ class MainFrame(wx.Frame):
                 self.player.seek_absolute(dlg.selected_start_sec)
                 ts = format_duration(dlg.selected_start_sec) or "0:00"
                 speaker.say(ts, category="player")
+
+    def _open_goto_time_dialog(self) -> None:
+        if not self.player.has_media():
+            speaker.say(_("msg.nothing_playing"), category="player")
+            return
+        pos = self.player.get_position()
+        dur = self.player.get_duration()
+        with GoToTimeDialog(self, current_sec=pos, duration_sec=dur) as dlg:
+            if dlg.ShowModal() == wx.ID_OK:
+                self.player.seek_absolute(dlg.target_sec)
+                ts = format_duration(dlg.target_sec) or "0:00"
+                speaker.say(_("goto.jumped", time=ts), category="player")
+
+    def _add_bookmark_here(self) -> None:
+        if not self.player.has_media() or not self._current_item:
+            speaker.say(_("msg.nothing_playing"), category="player")
+            return
+        pos = self.player.get_position()
+        ts = format_duration(pos) or "0:00"
+        with wx.TextEntryDialog(
+            self,
+            _("bookmarks.note_prompt", time=ts),
+            _("bookmarks.add_title"),
+            value="",
+        ) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            note = dlg.GetValue().strip()
+        entry = self.auth.add_bookmark(self._current_item, pos, note=note)
+        self._announce_status(
+            _("bookmarks.added", title=entry["title"], time=entry["time_str"]),
+            category="actions",
+        )
+
+    def _open_bookmarks_dialog(self) -> None:
+        with BookmarksDialog(self, self.auth) as dlg:
+            if dlg.ShowModal() == wx.ID_OK and dlg.selected_bookmark:
+                bm = dlg.selected_bookmark
+                sec = float(bm.get("time_sec") or 0.0)
+                if (
+                    self.player.has_media()
+                    and self._current_item
+                    and (
+                        self._current_item.url == bm.get("url")
+                        or (bm.get("video_id") and bm.get("video_id") == self._current_item.video_id)
+                    )
+                ):
+                    self.player.seek_absolute(sec)
+                    speaker.say(_("goto.jumped", time=bm.get("time_str") or "0:00"), category="player")
+                else:
+                    target_item = VideoItem(
+                        video_id=str(bm.get("video_id") or ""),
+                        title=str(bm.get("title") or bm.get("url") or ""),
+                        url=str(bm.get("url") or ""),
+                        channel=str(bm.get("channel") or ""),
+                        item_type="video",
+                    )
+                    self._play_video_item(target_item, audio_only=None, start_pos=sec)
 
     def _jump_relative_chapter(self, delta: int) -> None:
         if not self.player.has_media() or not self._current_chapters:
@@ -1821,6 +1884,8 @@ class MainFrame(wx.Frame):
             return
         with AudioTrackDialog(self, self.yt, item.url, item.title) as dlg:
             if dlg.ShowModal() == wx.ID_OK and dlg.selected_format_id:
+                if self.config.get("playback", "remember_audio_track", default=True) and item.video_id:
+                    self.auth.set_video_audio_track(item.video_id, dlg.selected_format_id)
                 speaker.say(_("audiotrack.switched", track=dlg.selected_label), category="player")
                 if self.player.has_media() and self._current_item and self._current_item.url == item.url:
                     pos = self.player.get_position()
@@ -1864,6 +1929,9 @@ class MainFrame(wx.Frame):
             saved_pos = self.auth.get_resume_position(item.video_id)
             if saved_pos >= 10.0:
                 start_pos = saved_pos
+
+        if audio_format_id is None and self.config.get("playback", "remember_audio_track", default=True) and item.video_id:
+            audio_format_id = self.auth.get_video_audio_track(item.video_id)
 
         self.auth.record_watch_history(item)
         if hasattr(self, "player"):

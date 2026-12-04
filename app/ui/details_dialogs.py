@@ -699,6 +699,25 @@ class DownloadManager:
 
         threading.Thread(target=_expand, daemon=True).start()
 
+    def retry_task(self, task: DownloadTask) -> bool:
+        with self._lock:
+            if task.status != "error":
+                return False
+            task.status = "queued"
+            task.error = ""
+            task.progress = 0.0
+            task.downloaded_bytes = 0
+            task.eta_sec = None
+            task.cancel_event.clear()
+        self._queue.put(task)
+        return True
+
+    def clear_finished(self) -> int:
+        with self._lock:
+            before = len(self.tasks)
+            self.tasks = [t for t in self.tasks if t.status not in ("done", "error")]
+            return before - len(self.tasks)
+
     def get_active_summary(self) -> str:
         with self._lock:
             downloading = [t for t in self.tasks if t.status in ("downloading", "converting")]
@@ -761,9 +780,13 @@ class DownloadsDialog(wx.Dialog):
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         open_btn = wx.Button(panel, label=_("downloads.open_folder"))
         cancel_dl_btn = wx.Button(panel, label=_("downloads.cancel_selected"))
+        retry_btn = wx.Button(panel, label=_("downloads.retry_selected"))
+        clear_btn = wx.Button(panel, label=_("downloads.clear_finished"))
         close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
-        btn_row.Add(open_btn, 0, wx.RIGHT, 8)
-        btn_row.Add(cancel_dl_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(open_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(cancel_dl_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(retry_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(clear_btn, 0, wx.RIGHT, 6)
         btn_row.AddStretchSpacer(1)
         btn_row.Add(close_btn, 0)
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
@@ -775,6 +798,8 @@ class DownloadsDialog(wx.Dialog):
 
         open_btn.Bind(wx.EVT_BUTTON, self._on_open_folder)
         cancel_dl_btn.Bind(wx.EVT_BUTTON, self._on_cancel_task)
+        retry_btn.Bind(wx.EVT_BUTTON, self._on_retry_task)
+        clear_btn.Bind(wx.EVT_BUTTON, self._on_clear_finished)
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
 
         self.timer = wx.Timer(self)
@@ -818,6 +843,19 @@ class DownloadsDialog(wx.Dialog):
         sel = self.list_ctrl.GetFirstSelected()
         if 0 <= sel < len(self.manager.tasks):
             self.manager.tasks[sel].cancel_event.set()
+
+    def _on_retry_task(self, _event: wx.CommandEvent) -> None:
+        sel = self.list_ctrl.GetFirstSelected()
+        if 0 <= sel < len(self.manager.tasks):
+            if self.manager.retry_task(self.manager.tasks[sel]):
+                speaker.say(_("downloads.retrying"), category="downloads")
+                self.refresh_list()
+
+    def _on_clear_finished(self, _event: wx.CommandEvent) -> None:
+        removed = self.manager.clear_finished()
+        if removed:
+            speaker.say(_("downloads.cleared_count", count=removed), category="downloads")
+        self.refresh_list()
 
 
 class BatchSelectDownloadDialog(wx.Dialog):
@@ -2126,3 +2164,120 @@ class EqualizerDialog(wx.Dialog):
     def _on_window_close(self, event: wx.CloseEvent) -> None:
         self._restore_original()
         event.Skip()
+
+
+class GoToTimeDialog(wx.Dialog):
+    """Accessible dialog allowing the user to jump directly to HH:MM:SS or minutes."""
+
+    def __init__(self, parent: wx.Window | None, current_sec: float = 0.0, duration_sec: float = 0.0) -> None:
+        super().__init__(parent, title=_("goto.title"), size=(400, 190))
+        self.target_sec: float = 0.0
+        self._duration_sec = max(0.0, float(duration_sec or 0.0))
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        total_s = format_duration(self._duration_sec) or "?"
+        cur_s = format_duration(current_sec) or "0:00"
+        vbox.Add(wx.StaticText(p, label=_("goto.prompt", total=total_s)), 0, wx.ALL, 10)
+        self.time_txt = wx.TextCtrl(p, value=cur_s, style=wx.TE_PROCESS_ENTER)
+        vbox.Add(self.time_txt, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        ok_btn = wx.Button(p, wx.ID_OK, label=_("goto.go_btn"))
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        btns.AddStretchSpacer(1)
+        btns.Add(ok_btn, 0, wx.RIGHT, 8)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        ok_btn.SetDefault()
+
+        ok_btn.Bind(wx.EVT_BUTTON, self._on_ok)
+        self.time_txt.Bind(wx.EVT_TEXT_ENTER, self._on_ok)
+        self.time_txt.SelectAll()
+        self.time_txt.SetFocus()
+
+    def _on_ok(self, _e: wx.CommandEvent) -> None:
+        try:
+            sec = parse_time_str(self.time_txt.GetValue())
+            if self._duration_sec > 0 and sec > self._duration_sec:
+                sec = self._duration_sec
+        except Exception as exc:
+            wx.MessageBox(str(exc), self.GetTitle(), wx.OK | wx.ICON_ERROR, self)
+            return
+        self.target_sec = max(0.0, sec)
+        self.EndModal(wx.ID_OK)
+
+
+class BookmarksDialog(wx.Dialog):
+    """Accessible list of saved video timestamp bookmarks."""
+
+    def __init__(self, parent: wx.Window | None, auth) -> None:
+        super().__init__(
+            parent,
+            title=_("bookmarks.title"),
+            size=(680, 420),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.auth = auth
+        self.selected_bookmark: dict[str, Any] | None = None
+        self._items: list[dict[str, Any]] = []
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        self.list_ctrl = wx.ListCtrl(p, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.list_ctrl.InsertColumn(0, _("main.col.title"), width=260)
+        self.list_ctrl.InsertColumn(1, _("chapters.col_time"), width=80)
+        self.list_ctrl.InsertColumn(2, _("bookmarks.col_note"), width=180)
+        self.list_ctrl.InsertColumn(3, _("main.col.channel"), width=120)
+        vbox.Add(self.list_ctrl, 1, wx.ALL | wx.EXPAND, 10)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        self.go_btn = wx.Button(p, wx.ID_OK, label=_("bookmarks.go_btn"))
+        self.del_btn = wx.Button(p, label=_("bookmarks.delete_btn"))
+        close_btn = wx.Button(p, wx.ID_CANCEL, label=_("details.close"))
+        btns.Add(self.go_btn, 0, wx.RIGHT, 8)
+        btns.Add(self.del_btn, 0, wx.RIGHT, 8)
+        btns.AddStretchSpacer(1)
+        btns.Add(close_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        self.go_btn.SetDefault()
+
+        self._refresh()
+        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._on_go())
+        self.go_btn.Bind(wx.EVT_BUTTON, lambda _e: self._on_go())
+        self.del_btn.Bind(wx.EVT_BUTTON, self._on_delete)
+        self.list_ctrl.SetFocus()
+
+    def _refresh(self, select_idx: int = 0) -> None:
+        self._items = self.auth.get_bookmarks()
+        self.list_ctrl.DeleteAllItems()
+        for idx, bm in enumerate(self._items):
+            r = self.list_ctrl.InsertItem(idx, str(bm.get("title") or ""))
+            self.list_ctrl.SetItem(r, 1, str(bm.get("time_str") or "0:00"))
+            self.list_ctrl.SetItem(r, 2, str(bm.get("note") or ""))
+            self.list_ctrl.SetItem(r, 3, str(bm.get("channel") or ""))
+        has = bool(self._items)
+        self.go_btn.Enable(has)
+        self.del_btn.Enable(has)
+        if has:
+            target = max(0, min(select_idx, len(self._items) - 1))
+            self.list_ctrl.Select(target)
+            self.list_ctrl.Focus(target)
+
+    def _on_go(self) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if 0 <= idx < len(self._items):
+            self.selected_bookmark = self._items[idx]
+            self.EndModal(wx.ID_OK)
+
+    def _on_delete(self, _e: wx.CommandEvent) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if 0 <= idx < len(self._items) and self.auth.remove_bookmark(idx):
+            speaker.say(_("bookmarks.deleted"), category="actions")
+            self._refresh(min(idx, max(0, len(self._items) - 2)))

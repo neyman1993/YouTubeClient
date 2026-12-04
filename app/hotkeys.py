@@ -64,6 +64,9 @@ ACTION_ORDER: tuple[str, ...] = (
     "toggle_shuffle",
     "equalizer",
     "check_new_uploads",
+    "goto_time",
+    "bookmark_add",
+    "bookmarks_list",
 )
 
 GLOBAL_HOTKEY_ORDER: tuple[str, ...] = (
