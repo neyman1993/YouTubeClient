@@ -95,10 +95,9 @@
       <ol>
         <li><strong>Easiest Method — Click "Sign in with Google":</strong> no API keys or <code>client_secret.json</code> required.
           <ul>
-            <li>Click <strong>Sign in with Google</strong>. The app opens an isolated <strong>Microsoft Edge</strong> (or Chrome) window dedicated to Google login. (Pressing <code>NVDA+Ctrl+V</code> inside that window reports Microsoft Edge version — this is expected even if your default browser is different.)</li>
-            <li><strong>About the browser dropdown below ("Firefox / Edge / Chrome / Brave / Opera"):</strong> that list does <strong>NOT</strong> affect the "Sign in with Google" button — you do not need to touch it to sign in.</li>
-            <li>Enter your Google email, password, and complete 2-factor authentication if prompted.</li>
-            <li>Wait a few seconds until the main YouTube page loads inside that window: it closes automatically, saves your session in <code>data/innertube_session.json</code> &amp; <code>data/cookies.txt</code>, and loads your subscriptions. Signed-in access unlocks: <strong>My Subscriptions</strong>, <strong>Subscriptions Feed</strong>, <strong>Playlists</strong>, <strong>Watch Later</strong>, <strong>Liked Videos</strong>, <strong>History</strong>, <strong>Like / Dislike</strong>, <strong>Posting Comments</strong>, <strong>Subscribe / Unsubscribe</strong>, and online playlist management.</li>
+            <li>Click <strong>Sign in with Google</strong>. A browser selection dialog lets you choose from installed popular browsers: <strong>Microsoft Edge</strong>, <strong>Google Chrome</strong>, <strong>Yandex Browser</strong>, <strong>Brave</strong>, <strong>Opera / Opera GX</strong>, <strong>Vivaldi</strong>, <strong>Chromium</strong> (plus a button to browse for any custom <code>.exe</code>).</li>
+            <li><strong>About the browser dropdown below ("Firefox / Chrome / Edge / Brave / Opera / Vivaldi / Chromium"):</strong> that list applies <strong>only</strong> to the separate "Connect from Browser" button.</li>
+            <li>Sign in inside the opened browser window, wait for YouTube to finish loading, and the app closes the window automatically, saving your session to <code>data/innertube_session.json</code> &amp; <code>data/cookies.txt</code> and loading your subscriptions.</li>
           </ul>
         </li>
         <li><strong>Alternative — "Connect from Browser" + Browser Dropdown:</strong> the <code>Firefox / Edge / Chrome / Brave / Opera</code> selector applies <em>only</em> to the <strong>Connect from Browser</strong> button next to it, which reads cookies from a browser where you are already logged in to YouTube. On modern Windows, Chrome/Edge encrypt cookies so external tools often cannot read them (Firefox works directly; otherwise use <strong>Sign in with Google</strong> above).</li>
@@ -162,6 +161,19 @@
   <ul>
     <li>Top table configures all in-app shortcuts (Edit, Enable/Disable, Clear, Reset selected, Reset all).</li>
     <li>Bottom <strong>Enable global hotkeys</strong> checkbox reveals 7 system-wide shortcuts (default <code>Ctrl+Shift+Alt+...</code>) for Play/Pause, Next/Previous track, Seek, and Audio/Video download even while minimized or in another app.</li>
+  </ul>
+
+  <h2>8. YouTube Music (Recommendations, Search, Albums, Charts &amp; Radio)</h2>
+  <ul>
+    <li>The dedicated <strong>YouTube Music</strong> top menu (via <code>Alt</code>) gives full access to music discovery without adding extra Tab stops in the main window:
+      <ul>
+        <li><strong>Search YouTube Music...:</strong> search specifically by <em>Songs / Tracks</em>, <em>Albums</em>, <em>Artists</em>, <em>Music Playlists</em>, or <em>Podcasts</em>.</li>
+        <li><strong>Recommendations (Home), New Releases &amp; Explore, Top Charts:</strong> personalized mixes when signed in to Google, or curated charts and new albums/singles.</li>
+        <li><strong>Liked Music &amp; My YTM Library:</strong> load your YouTube Music Liked Songs, saved albums, and playlists when signed in.</li>
+        <li><strong>Open Radio / Mix for Selected Track:</strong> available both in the <strong>YouTube Music</strong> menu and the track Context Menu (loads up to 50 similar tracks).</li>
+      </ul>
+    </li>
+    <li><strong>Playing, Marking &amp; Downloading:</strong> press <code>Enter</code> on any Album or Music Playlist to list its tracks; mark individual songs or albums with <code>Ctrl+Space</code>, download albums directly with <code>Ctrl+D</code>, or use <strong>Download → Select items (with checkboxes)...</strong>.</li>
   </ul>
 </body>
 </html>

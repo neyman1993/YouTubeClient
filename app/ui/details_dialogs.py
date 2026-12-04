@@ -2281,3 +2281,70 @@ class BookmarksDialog(wx.Dialog):
         if 0 <= idx < len(self._items) and self.auth.remove_bookmark(idx):
             speaker.say(_("bookmarks.deleted"), category="actions")
             self._refresh(min(idx, max(0, len(self._items) - 2)))
+
+
+YTM_SEARCH_MODES: list[tuple[str, str]] = [
+    ("songs", "ytm.mode.songs"),
+    ("albums", "ytm.mode.albums"),
+    ("artists", "ytm.mode.artists"),
+    ("playlists", "ytm.mode.playlists"),
+    ("podcast", "ytm.mode.podcasts"),
+]
+
+
+class YouTubeMusicSearchDialog(wx.Dialog):
+    """Accessible dialog for searching YouTube Music tracks, albums, artists, playlists, and podcasts."""
+
+    def __init__(self, parent: wx.Window, initial_query: str = "", initial_mode: str = "songs") -> None:
+        super().__init__(
+            parent,
+            title=_("ytm.search_title"),
+            size=(480, 210),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.query_value: str = initial_query
+        self.mode_value: str = initial_mode
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        grid = wx.FlexGridSizer(cols=2, vgap=10, hgap=10)
+        grid.AddGrowableCol(1, 1)
+
+        grid.Add(wx.StaticText(p, label=_("ytm.search_query_label")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.query_txt = wx.TextCtrl(p, value=initial_query, style=wx.TE_PROCESS_ENTER)
+        grid.Add(self.query_txt, 1, wx.EXPAND)
+
+        grid.Add(wx.StaticText(p, label=_("ytm.search_mode_label")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.mode_choice = wx.Choice(p, choices=[_(k) for _c, k in YTM_SEARCH_MODES])
+        sel = next((i for i, (c, _k) in enumerate(YTM_SEARCH_MODES) if c == initial_mode), 0)
+        self.mode_choice.SetSelection(sel)
+        grid.Add(self.mode_choice, 1, wx.EXPAND)
+
+        vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 14)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        btns.AddStretchSpacer(1)
+        search_btn = wx.Button(p, wx.ID_OK, label=_("main.search_btn"))
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        search_btn.SetDefault()
+        btns.Add(search_btn, 0, wx.RIGHT, 8)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
+
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+
+        self.query_txt.Bind(wx.EVT_TEXT_ENTER, self._on_ok)
+        search_btn.Bind(wx.EVT_BUTTON, self._on_ok)
+        self.query_txt.SetFocus()
+
+    def _on_ok(self, _e: wx.CommandEvent) -> None:
+        q = self.query_txt.GetValue().strip()
+        if not q:
+            return
+        idx = self.mode_choice.GetSelection()
+        self.query_value = q
+        self.mode_value = YTM_SEARCH_MODES[idx][0] if 0 <= idx < len(YTM_SEARCH_MODES) else "songs"
+        self.EndModal(wx.ID_OK)

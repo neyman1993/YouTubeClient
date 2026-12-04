@@ -8,6 +8,7 @@ from app.accessibility import copy_text_to_clipboard, speaker
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
 from app.i18n import _
+from app.innertube_client import find_all_chromium_browsers
 from app.theme import apply_theme
 
 
@@ -68,7 +69,74 @@ class UserGuideDialog(TextReadOnlyDialog):
         super().__init__(parent, _("help.user_guide_title"), _("help.user_guide_text"))
 
 
-BROWSER_CHOICES = ["firefox", "edge", "chrome", "brave", "opera"]
+BROWSER_CHOICES = ["firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium"]
+
+
+class BrowserPickerDialog(wx.Dialog):
+    """Accessible dialog allowing the user to pick Edge, Chrome, Yandex, Brave, Opera, Vivaldi, or custom .exe."""
+
+    def __init__(self, parent: wx.Window, browsers: list[tuple[str, str]]) -> None:
+        super().__init__(
+            parent,
+            title=_("account.pick_browser_title"),
+            size=(480, 340),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self._browsers = list(browsers)
+        self.selected_exe: str = self._browsers[0][1] if self._browsers else ""
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        lbl = wx.StaticText(p, label=_("account.pick_browser_prompt"))
+        lbl.Wrap(440)
+        vbox.Add(lbl, 0, wx.ALL, 10)
+
+        labels = [f"{name} ({exe})" for name, exe in self._browsers]
+        self.list_box = wx.ListBox(p, choices=labels, style=wx.LB_SINGLE)
+        if labels:
+            self.list_box.SetSelection(0)
+        vbox.Add(self.list_box, 1, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.browse_btn = wx.Button(p, label=_("account.pick_browser_exe"))
+        ok_btn = wx.Button(p, wx.ID_OK, label=_("account.google_signin"))
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        ok_btn.SetDefault()
+        btn_row.Add(self.browse_btn, 0, wx.RIGHT, 8)
+        btn_row.AddStretchSpacer(1)
+        btn_row.Add(ok_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(cancel_btn, 0)
+        vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+
+        self.list_box.Bind(wx.EVT_LISTBOX_DCLICK, lambda _e: self._accept_selected())
+        ok_btn.Bind(wx.EVT_BUTTON, lambda _e: self._accept_selected())
+        self.browse_btn.Bind(wx.EVT_BUTTON, self._on_browse_exe)
+        if not labels:
+            ok_btn.Enable(False)
+            self.browse_btn.SetFocus()
+        else:
+            self.list_box.SetFocus()
+
+    def _accept_selected(self) -> None:
+        idx = self.list_box.GetSelection()
+        if 0 <= idx < len(self._browsers):
+            self.selected_exe = self._browsers[idx][1]
+            self.EndModal(wx.ID_OK)
+
+    def _on_browse_exe(self, _e: wx.CommandEvent) -> None:
+        with wx.FileDialog(
+            self,
+            message=_("account.pick_browser_exe"),
+            wildcard="Executable (*.exe)|*.exe|All (*.*)|*.*",
+            style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST,
+        ) as fd:
+            if fd.ShowModal() == wx.ID_OK:
+                self.selected_exe = fd.GetPath()
+                self.EndModal(wx.ID_OK)
 
 
 class AccountDialog(wx.Dialog):
@@ -221,13 +289,19 @@ class AccountDialog(wx.Dialog):
         self._panel.Layout()
 
     def _on_browser_signin(self, _event: wx.CommandEvent) -> None:
+        browsers = find_all_chromium_browsers()
+        with BrowserPickerDialog(self, browsers) as picker:
+            if picker.ShowModal() != wx.ID_OK or not picker.selected_exe:
+                return
+            chosen_exe = picker.selected_exe
+
         self.signin_btn.Enable(False)
         self.grab_browser_btn.Enable(False)
         speaker.say(_("account.signin_opening"))
 
         def _worker() -> None:
             try:
-                self.auth.sign_in_via_browser()
+                self.auth.sign_in_via_browser(browser_exe=chosen_exe)
                 subs = self.auth.sync_google_subscriptions()
                 wx.CallAfter(self._on_signin_done, len(subs), None)
             except Exception as exc:

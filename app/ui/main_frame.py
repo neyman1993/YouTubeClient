@@ -53,6 +53,7 @@ from app.ui.details_dialogs import (
     SearchHistoryDialog,
     SleepTimerDialog,
     SubtitlesDialog,
+    YouTubeMusicSearchDialog,
     format_bytes,
 )
 from app.ui.settings_dialog import SettingsDialog
@@ -385,6 +386,19 @@ class MainFrame(wx.Frame):
         self.toggle_video_menu_item.Check(bool(self.config.get("playback", "show_video_panel", default=False)))
         self.Bind(wx.EVT_MENU, self._on_toggle_video_panel_menu, self.toggle_video_menu_item)
         mb.Append(m_view, _("menu.view"))
+
+        # YouTube Music
+        m_ytm = wx.Menu()
+        self._add_menu_item(m_ytm, _("menu.ytm.search"), self._open_ytm_search_dialog)
+        self._add_menu_item(m_ytm, _("menu.ytm.home"), lambda: self._show_ytm_browse("FEmusic_home"))
+        self._add_menu_item(m_ytm, _("menu.ytm.explore"), lambda: self._show_ytm_browse("FEmusic_explore"))
+        self._add_menu_item(m_ytm, _("menu.ytm.charts"), lambda: self._show_ytm_browse("FEmusic_charts"))
+        m_ytm.AppendSeparator()
+        self._add_menu_item(m_ytm, _("menu.ytm.liked"), self._show_ytm_liked_music)
+        self._add_menu_item(m_ytm, _("menu.ytm.library"), lambda: self._show_ytm_browse("FEmusic_library_landing", require_auth=True))
+        m_ytm.AppendSeparator()
+        self._add_menu_item(m_ytm, _("menu.ytm.radio"), self._open_ytm_radio_for_selected)
+        mb.Append(m_ytm, _("menu.ytmusic"))
 
         # Account
         m_acc = wx.Menu()
@@ -1148,6 +1162,10 @@ class MainFrame(wx.Frame):
                 self._add_menu_item(menu, sub_lbl, self._toggle_subscribe_selected)
 
             dl_sub = wx.Menu()
+            if self._marked_indices:
+                self._add_menu_item(dl_sub, _("ctx.download_marked_audio", count=len(self._marked_indices), fmt=audio_fmt, bitrate=bitrate), lambda: self._download_marked("audio"))
+                self._add_menu_item(dl_sub, _("ctx.download_marked_video", count=len(self._marked_indices), quality=vq_lbl), lambda: self._download_marked("video"))
+                dl_sub.AppendSeparator()
             self._add_menu_item(dl_sub, _("ctx.download_channel_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
             self._add_menu_item(dl_sub, _("ctx.download_channel_video", quality=vq_lbl), lambda: self._download_selected("video"))
             self._add_menu_item(dl_sub, _("ctx.select_for_download"), lambda: self._open_batch_select_for_item(item, is_channel_playlists=False))
@@ -1166,6 +1184,10 @@ class MainFrame(wx.Frame):
                 self._add_menu_item(menu, _("ctx.delete_playlist"), self._delete_selected_playlist)
 
             dl_sub = wx.Menu()
+            if self._marked_indices:
+                self._add_menu_item(dl_sub, _("ctx.download_marked_audio", count=len(self._marked_indices), fmt=audio_fmt, bitrate=bitrate), lambda: self._download_marked("audio"))
+                self._add_menu_item(dl_sub, _("ctx.download_marked_video", count=len(self._marked_indices), quality=vq_lbl), lambda: self._download_marked("video"))
+                dl_sub.AppendSeparator()
             self._add_menu_item(dl_sub, _("ctx.download_playlist_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
             self._add_menu_item(dl_sub, _("ctx.download_playlist_video", quality=vq_lbl), lambda: self._download_selected("video"))
             self._add_menu_item(dl_sub, _("ctx.select_for_download"), lambda: self._open_batch_select_for_item(item))
@@ -1191,6 +1213,7 @@ class MainFrame(wx.Frame):
             self._add_menu_item(menu, _("ctx.view_description"), self._view_description)
             self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
             self._add_menu_item(menu, _("ctx.view_subtitles"), self._view_subtitles)
+            self._add_menu_item(menu, _("ctx.ytm_radio"), self._open_ytm_radio_for_selected)
 
             if item.channel_url or item.channel_id:
                 ch_sub = wx.Menu()
@@ -1287,6 +1310,30 @@ class MainFrame(wx.Frame):
             return items, has_more
         if kind == "liked":
             return self.auth.fetch_playlist_videos_paged("LL", start=start, limit=limit)
+        if kind == "ytm_liked":
+            return self.auth.fetch_playlist_videos_paged("LM", start=start, limit=limit)
+        if kind == "ytm_search":
+            return self.yt.search_ytm_paged(
+                str(src["query"]),
+                mode=str(src.get("mode") or "songs"),
+                start=start,
+                limit=limit,
+                auth_client=self._get_ytm_auth_client(),
+            )
+        if kind == "ytm_browse":
+            return self.yt.fetch_ytm_browse_paged(
+                str(src["browse_id"]),
+                start=start,
+                limit=limit,
+                auth_client=self._get_ytm_auth_client(),
+            )
+        if kind == "ytm_radio":
+            return self.yt.fetch_ytm_radio_paged(
+                str(src["video_id"]),
+                start=start,
+                limit=limit,
+                auth_client=self._get_ytm_auth_client(),
+            )
         if kind == "watch_later":
             return self.auth.fetch_playlist_videos_paged("WL", start=start, limit=limit)
         if kind == "subs_feed":
@@ -1489,6 +1536,66 @@ class MainFrame(wx.Frame):
             if it.video_id:
                 self._video_ratings[it.video_id] = "like"
         self._set_results(items, True, True, 0, has_more, src, len(items) + 1)
+
+    def _get_ytm_auth_client(self) -> Any:
+        try:
+            if self.auth.is_google_signed_in():
+                return self.auth._get_innertube()
+        except Exception:
+            pass
+        return None
+
+    def _run_ytm_source(self, src: dict[str, Any], status_msg: str) -> None:
+        self.SetStatusText(status_msg)
+        speaker.say(status_msg, category="search")
+        limit = self._get_page_limit()
+
+        def _worker() -> None:
+            try:
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _open_ytm_search_dialog(self) -> None:
+        cur_q = self.search_ctrl.GetValue().strip()
+        with YouTubeMusicSearchDialog(self, initial_query=cur_q) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            q = dlg.query_value
+            mode = dlg.mode_value
+        self.auth.record_search_query(q)
+        src = {"kind": "ytm_search", "query": q, "mode": mode}
+        self._run_ytm_source(src, _("main.status.searching", query=q))
+
+    def _show_ytm_browse(self, browse_id: str, require_auth: bool = False) -> None:
+        if require_auth and not self.auth.is_google_signed_in():
+            self._prompt_google_signin()
+            return
+        msg_map = {
+            "FEmusic_home": _("msg.ytm_loading_home"),
+            "FEmusic_explore": _("msg.ytm_loading_explore"),
+            "FEmusic_charts": _("msg.ytm_loading_charts"),
+            "FEmusic_library_landing": _("msg.ytm_loading_library"),
+        }
+        src = {"kind": "ytm_browse", "browse_id": browse_id}
+        self._run_ytm_source(src, msg_map.get(browse_id, _("msg.ytm_loading_home")))
+
+    def _show_ytm_liked_music(self) -> None:
+        if not self.auth.is_google_signed_in():
+            self._prompt_google_signin()
+            return
+        self._run_ytm_source({"kind": "ytm_liked"}, _("msg.ytm_loading_library"))
+
+    def _open_ytm_radio_for_selected(self) -> None:
+        item = self._get_selected_item() or self._current_item
+        if not item or item.item_type != "video" or not item.video_id:
+            speaker.say(_("msg.select_item"), category="actions")
+            return
+        src = {"kind": "ytm_radio", "video_id": item.video_id}
+        self._run_ytm_source(src, _("msg.ytm_loading_radio", title=item.title))
 
     def _show_favorites(self) -> None:
         items = self.auth.get_favorites()

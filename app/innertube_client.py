@@ -29,27 +29,131 @@ DEFAULT_UA = (
 )
 
 
-def find_chromium_browser() -> str | None:
-    """Locate Microsoft Edge, Chrome, or Brave executable on Windows."""
-    candidates = [
-        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
-        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"),
-        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
-    ]
-    for c in candidates:
-        if c and os.path.isfile(c):
-            return c
+def _lookup_app_path_reg(exe_name: str) -> str | None:
+    if os.name != "nt":
+        return None
+    try:
+        import winreg
+
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(root, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}") as k:
+                    val, _t = winreg.QueryValueEx(k, None)
+                    if val and os.path.isfile(str(val).strip('"')):
+                        return str(val).strip('"')
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return None
+
+
+def find_all_chromium_browsers() -> list[tuple[str, str]]:
+    """Return list of (display_name, exe_path) for installed Chromium browsers on Windows."""
     import shutil
 
-    for exe in ("msedge.exe", "chrome.exe", "brave.exe"):
-        found = shutil.which(exe)
-        if found:
-            return found
-    return None
+    specs: list[tuple[str, list[str], list[str]]] = [
+        (
+            "Microsoft Edge",
+            [
+                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+                r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+                os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"),
+            ],
+            ["msedge.exe"],
+        ),
+        (
+            "Google Chrome",
+            [
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+            ],
+            ["chrome.exe"],
+        ),
+        (
+            "Yandex Browser",
+            [
+                os.path.expandvars(r"%LOCALAPPDATA%\Yandex\YandexBrowser\Application\browser.exe"),
+                r"C:\Program Files (x86)\Yandex\YandexBrowser\Application\browser.exe",
+                r"C:\Program Files\Yandex\YandexBrowser\Application\browser.exe",
+            ],
+            ["browser.exe"],
+        ),
+        (
+            "Brave",
+            [
+                r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+                r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
+                os.path.expandvars(r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"),
+            ],
+            ["brave.exe"],
+        ),
+        (
+            "Opera",
+            [
+                os.path.expandvars(r"%LOCALAPPDATA%\Programs\Opera\opera.exe"),
+                r"C:\Program Files\Opera\opera.exe",
+                r"C:\Program Files (x86)\Opera\opera.exe",
+            ],
+            ["opera.exe"],
+        ),
+        (
+            "Opera GX",
+            [
+                os.path.expandvars(r"%LOCALAPPDATA%\Programs\Opera GX\opera.exe"),
+                r"C:\Program Files\Opera GX\opera.exe",
+            ],
+            [],
+        ),
+        (
+            "Vivaldi",
+            [
+                os.path.expandvars(r"%LOCALAPPDATA%\Vivaldi\Application\vivaldi.exe"),
+                r"C:\Program Files\Vivaldi\Application\vivaldi.exe",
+            ],
+            ["vivaldi.exe"],
+        ),
+        (
+            "Chromium",
+            [
+                os.path.expandvars(r"%LOCALAPPDATA%\Chromium\Application\chrome.exe"),
+                r"C:\Program Files\Chromium\Application\chrome.exe",
+            ],
+            [],
+        ),
+    ]
+    found: list[tuple[str, str]] = []
+    seen_paths: set[str] = set()
+    for name, paths, exes in specs:
+        chosen = ""
+        for p in paths:
+            if p and os.path.isfile(p):
+                chosen = p
+                break
+        if not chosen:
+            for ex in exes:
+                reg_p = _lookup_app_path_reg(ex)
+                if reg_p and os.path.isfile(reg_p):
+                    if name != "Yandex Browser" or "yandex" in reg_p.lower():
+                        chosen = reg_p
+                        break
+                w = shutil.which(ex)
+                if w and os.path.isfile(w):
+                    chosen = w
+                    break
+        if chosen:
+            norm = os.path.normcase(os.path.abspath(chosen))
+            if norm not in seen_paths:
+                seen_paths.add(norm)
+                found.append((name, chosen))
+    return found
+
+
+def find_chromium_browser() -> str | None:
+    """Locate Microsoft Edge, Chrome, Yandex Browser, Brave, Opera, or Vivaldi executable."""
+    browsers = find_all_chromium_browsers()
+    return browsers[0][1] if browsers else None
 
 
 def _pick_free_port() -> int:
@@ -100,32 +204,41 @@ def _extract_yt_cookies_header(cookies: list[dict[str, Any]]) -> tuple[str, str]
     return header, sapisid
 
 
-def interactive_browser_login(timeout_sec: int = 240) -> tuple[list[dict[str, Any]], str]:
-    """Open real Edge/Chrome app window for Google/YouTube login without any API key.
+def interactive_browser_login(
+    timeout_sec: int = 240,
+    browser_exe: str | None = None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Open chosen Chromium browser (Edge, Chrome, Yandex, Brave, Opera, Vivaldi) for Google login.
 
     Captures session cookies automatically via local CDP once signed in.
     Returns (cookies_list, account_label).
     """
-    browser_exe = find_chromium_browser()
-    if not browser_exe:
-        raise RuntimeError("Microsoft Edge or Google Chrome was not found on this PC.")
+    exe = (browser_exe or "").strip() or find_chromium_browser()
+    if not exe or not os.path.isfile(exe):
+        raise RuntimeError(
+            "No supported Chromium browser (Edge, Chrome, Yandex Browser, Brave, Opera, Vivaldi) was found. "
+            "Choose a browser executable manually or use Firefox / cookies.txt."
+        )
 
     BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
     port = _pick_free_port()
     login_url = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F"
 
-    proc = subprocess.Popen(
-        [
-            browser_exe,
-            f"--user-data-dir={BROWSER_PROFILE_DIR}",
-            f"--remote-debugging-port={port}",
-            "--no-first-run",
-            "--no-default-browser-check",
-            f"--app={login_url}",
-        ],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    try:
+        proc = subprocess.Popen(
+            [
+                exe,
+                f"--user-data-dir={BROWSER_PROFILE_DIR}",
+                f"--remote-debugging-port={port}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                f"--app={login_url}",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception as exc:
+        raise RuntimeError(f"Failed to launch browser ({exe}): {exc}") from exc
 
     captured_cookies: list[dict[str, Any]] = []
     deadline = time.monotonic() + timeout_sec

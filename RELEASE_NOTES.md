@@ -1,19 +1,23 @@
 [lang:ru]
-### Что нового в версии 1.8.3:
-- **Подробный справочник по всем настройкам и входу в аккаунт Google (`F1`)**: описана каждая настройка на всех 6 вкладках («Общие», «Доступность», «Загрузки», «Плеер и движок», «Обновления и компоненты», «Горячие клавиши»), а раздел входа в аккаунт переписан с самого простого способа («Войти в Google») с пояснением окна Microsoft Edge (`NVDA+Ctrl+V`) и отдельного списка браузеров
-- **Обновлена встроенная инструкция и подписи в окне «Аккаунт и подписки»**: убрано устаревшее описание ручного `client_secret.json`
+### Что нового в версии 1.9.0:
+- **Новое отдельное меню YouTube Music**: Рекомендации (персональные при входе в Google), Новинки и Обзор, Топ-чарты, Понравившаяся музыка, Моя медиатека YTM, удобный диалог поиска (Треки, Альбомы, Исполнители, Плейлисты, Подкасты) и Радио / микс по треку (также в контекстном меню)
+- **Полноценное скачивание и отметка в YouTube Music**: альбомы и плейлисты открываются по `Enter`, отмечаются по `Ctrl+Пробел`, поддерживается выбор флажками и скачивание альбомов целиком
+- **Выбор всех популярных браузеров при входе в Google**: при нажатии «Войти в Google» можно выбрать **Microsoft Edge, Google Chrome, Яндекс Браузер, Brave, Opera / Opera GX, Vivaldi, Chromium** или указать `.exe` вручную
 
 [lang:tr]
-### Sürüm 1.8.3 yenilikleri:
-- **Ayrıntılı Tüm Ayarlar ve Google Giriş Rehberi (`F1`)**: tüm 6 sekmedeki her ayar ayrıntılı olarak açıklandı ve en kolay «Google ile Giriş Yap» adımları (Microsoft Edge penceresi ve tarayıcı listesi açıklamasıyla) eklendi
-- **Güncel Hesap Penceresi Açıklamaları**: «Hesap ve Abonelikler» içindeki eski OAuth adımları kaldırılıp ekran okuyucular için net metinler yazıldı
+### Sürüm 1.9.0 yenilikleri:
+- **YouTube Music Menüsü, Arama ve Öneriler**: Öneriler, Yeni Çıkanlar, Top Listeler, Beğenilen Müzikler, YTM Kitaplığım, ayrı müzik arama penceresi (Şarkılar, Albümler, Sanatçılar, Listeler, Podcastler) ve Parça Radyosu
+- **Albüm ve Liste İndirme / İşaretleme**: albümleri `Enter` ile açma, `Ctrl+Boşluk` ile işaretleme ve toplu MP3/M4A/Opus indirme desteği
+- **Google Girişi için Tarayıcı Seçici**: **Microsoft Edge, Google Chrome, Yandex Browser, Brave, Opera / Opera GX, Vivaldi, Chromium** arasından seçim veya elle `.exe` belirleme
 
 [lang:en]
-### What's new in v1.8.3:
-- **Comprehensive Settings & Google Sign-In Guide (`F1`)**: documented every setting across all 6 Settings tabs plus an updated step-by-step Google sign-in walkthrough starting with the easiest one-click **Sign in with Google** button (explaining the built-in Microsoft Edge window and separate browser list)
-- **Clearer Account Dialog Guidance**: replaced outdated OAuth/`client_secret.json` text with clearer screen-reader instructions
+### What's new in v1.9.0:
+- **Dedicated YouTube Music Menu**: Recommendations (personalized when signed in), New Releases & Explore, Top Charts, Liked Music, My YTM Library, Search Music dialog (Songs, Albums, Artists, Playlists, Podcasts), and Track Radio / Mix
+- **Albums, Playlists & Batch Marking**: open albums with `Enter`, mark tracks/albums with `Ctrl+Space`, or download entire albums cleanly
+- **Browser Selector for Google Sign-In**: pick from installed popular browsers (**Microsoft Edge, Google Chrome, Yandex Browser, Brave, Opera / Opera GX, Vivaldi, Chromium**, or browse custom `.exe`)
 
 [lang:az]
-### 1.8.3 versiyasındakı yeniliklər:
-- **Bütün Sazlamalar və Google Girişi üzrə Ətraflı Təlimat (`F1`)**: bütün 6 vərəqdəki hər bir sazlama və ən sadə «Google ilə daxil ol» addımları (Microsoft Edge pəncərəsi və brauzer siyahısı izahı ilə) sənədləşdirildi
-- **Yenilənmiş Hesab Pəncərəsi Mətnləri**: köhnə OAuth/`client_secret.json` təlimatı ekran oxuyucular üçün aydın bələdçi ilə əvəz edildi
+### 1.9.0 versiyasındakı yeniliklər:
+- **YouTube Music Menyusu**: Tövsiyələr, Yeniliklər, Top Çartlar, Bəyənilmiş musiqilər, YTM Kitabxanası, Musiqi axtarışı (Treklər, Albomlar, İfaçılar, Pleylistlər, Podkastlar) və Trek üzrə Radio
+- **Albom və Pleylist İşarələmə / Yükləmə**: `Enter` ilə albom treklərini açın, `Ctrl+Boşluq` ilə qeyd edin və bütöv albomları endirin
+- **Google Girişi üçün Brauzer Seçimi**: **Microsoft Edge, Google Chrome, Yandex Browser, Brave, Opera / Opera GX, Vivaldi, Chromium** və ya əl ilə `.exe` seçimi

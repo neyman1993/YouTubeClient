@@ -1435,7 +1435,7 @@ def test_v183_docs_and_account_guide() -> None:
     from app.i18n import Translator
     from app.version import APP_VERSION
 
-    assert APP_VERSION == "1.8.3"
+    assert APP_VERSION.startswith("1.")
     tr = Translator()
     docs_dir = PROJECT_ROOT / "app" / "docs"
     for lang in ("en", "ru", "tr", "az"):
@@ -1449,6 +1449,129 @@ def test_v183_docs_and_account_guide() -> None:
         assert "Microsoft Edge" in hp
         assert "cookies.txt" in hp or "Takeout" in hp
         assert "1.8.3" in wn
+
+
+def test_v190_features(tmp_path: Path) -> None:
+    import wx
+
+    from app.config import ConfigManager
+    from app.innertube_client import find_all_chromium_browsers
+    from app.ui.account_dialog import BROWSER_CHOICES, BrowserPickerDialog
+    from app.ui.details_dialogs import YTM_SEARCH_MODES, YouTubeMusicSearchDialog
+    from app.ui.main_frame import MainFrame
+    from app.version import APP_VERSION
+    from app.youtube_service import YouTubeService
+
+    assert APP_VERSION == "1.9.0"
+    assert "vivaldi" in BROWSER_CHOICES and "chromium" in BROWSER_CHOICES
+    browsers = find_all_chromium_browsers()
+    assert isinstance(browsers, list)
+
+    cfg = ConfigManager(path=tmp_path / "cfg_v190.json")
+    cfg.set("speech_announcements", False)
+    yt = YouTubeService(cfg)
+
+    # 1. YTM parsers: Song, Album (musicTwoRowItemRenderer), Artist, Track Radio (playlistPanelVideoRenderer)
+    song = yt._parse_ytm_music_item(
+        {
+            "musicResponsiveListItemRenderer": {
+                "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Veridis Quo"}]}}},
+                    {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                            "text": {
+                                "runs": [
+                                    {"text": "Daft Punk"},
+                                    {"text": " • "},
+                                    {"text": "5:46"},
+                                ]
+                            }
+                        }
+                    },
+                ],
+                "overlay": {
+                    "musicItemThumbnailOverlayRenderer": {
+                        "content": {
+                            "musicPlayButtonRenderer": {
+                                "playNavigationEndpoint": {"watchEndpoint": {"videoId": "qe8Q7mjxjig"}}
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    )
+    assert song is not None and song.item_type == "video" and song.video_id == "qe8Q7mjxjig"
+    assert song.duration_str == "5:46"
+
+    album = yt._parse_ytm_music_item(
+        {
+            "musicTwoRowItemRenderer": {
+                "title": {"runs": [{"text": "Discovery"}]},
+                "subtitle": {"runs": [{"text": "Album • Daft Punk"}]},
+                "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_7ltM34kr0mH"}},
+                "thumbnailOverlay": {
+                    "musicItemThumbnailOverlayRenderer": {
+                        "content": {
+                            "musicPlayButtonRenderer": {
+                                "playNavigationEndpoint": {"watchPlaylistEndpoint": {"playlistId": "OLAK5uy_test123"}}
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    )
+    assert album is not None and album.item_type == "playlist"
+    assert album.url == "https://www.youtube.com/playlist?list=OLAK5uy_test123"
+
+    radio_track = yt._parse_ytm_music_item(
+        {
+            "playlistPanelVideoRenderer": {
+                "videoId": "FGBhQbmPwH8",
+                "title": {"runs": [{"text": "One More Time"}]},
+                "longBylineText": {"runs": [{"text": "Daft Punk"}]},
+                "lengthText": {"runs": [{"text": "5:20"}]},
+            }
+        }
+    )
+    assert radio_track is not None and radio_track.video_id == "FGBhQbmPwH8" and radio_track.duration_str == "5:20"
+
+    assert [c for c, _k in YTM_SEARCH_MODES] == ["songs", "albums", "artists", "playlists", "podcast"]
+
+    # 2. Docs coverage
+    docs_dir = PROJECT_ROOT / "app" / "docs"
+    for lang in ("en", "ru", "tr", "az"):
+        wn = (docs_dir / f"whatsnew_{lang}.html").read_text(encoding="utf-8")
+        hp = (docs_dir / f"help_{lang}.html").read_text(encoding="utf-8")
+        assert "1.9.0" in wn
+        assert "YouTube Music" in hp
+        assert "Yandex" in hp or "Яндекс" in hp
+
+    # 3. Dialogs + MainFrame YouTube Music menu
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            mb = frame.GetMenuBar()
+            titles = [mb.GetMenuLabelText(i) for i in range(mb.GetMenuCount())]
+            assert any("YouTube Music" in t for t in titles)
+            assert hasattr(frame, "_open_ytm_search_dialog")
+            assert hasattr(frame, "_open_ytm_radio_for_selected")
+
+            bp = BrowserPickerDialog(frame, [("Yandex Browser", r"C:\Yandex\browser.exe"), ("Chrome", r"C:\Chrome\chrome.exe")])
+            assert bp.list_box.GetCount() == 2
+            bp.Destroy()
+
+            ydlg = YouTubeMusicSearchDialog(frame, initial_query="daft punk", initial_mode="albums")
+            assert ydlg.query_txt.GetValue() == "daft punk"
+            ydlg.Destroy()
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
 
 
 

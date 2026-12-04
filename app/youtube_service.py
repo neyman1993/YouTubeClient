@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -422,37 +424,254 @@ class YouTubeService:
         title = ""
         if flex and isinstance(flex[0], dict):
             title = self._text_of((flex[0].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text"))
+    def _post_ytm(
+        self,
+        endpoint: str,
+        body: dict[str, Any],
+        auth_client: Any | None = None,
+        params: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        payload = {
+            "context": {
+                "client": {
+                    "clientName": "WEB_REMIX",
+                    "clientVersion": "1.20241127.01.00",
+                    "hl": "en",
+                    "gl": "US",
+                }
+            },
+            **body,
+        }
+        headers: dict[str, str] = {}
+        if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+            origin = "https://music.youtube.com"
+            ts = int(time.time())
+            sapisid = str(getattr(auth_client, "sapisid", "") or "")
+            cookie_hdr = str(getattr(auth_client, "cookie_header", "") or "")
+            if sapisid and cookie_hdr:
+                digest = hashlib.sha1(f"{ts} {sapisid} {origin}".encode("utf-8")).hexdigest()
+                headers = {
+                    "Origin": origin,
+                    "X-Origin": origin,
+                    "X-Goog-AuthUser": "0",
+                    "Authorization": f"SAPISIDHASH {ts}_{digest}",
+                    "Cookie": cookie_hdr,
+                }
+        resp = self._http.post(
+            f"https://music.youtube.com/youtubei/v1/{endpoint}",
+            params=params,
+            headers=headers or None,
+            json=payload,
+            timeout=12,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    @staticmethod
+    def _extract_ytm_channel_from_runs(runs: Any) -> tuple[str, str]:
+        if isinstance(runs, list):
+            for run in runs:
+                if not isinstance(run, dict):
+                    continue
+                be = (run.get("navigationEndpoint") or {}).get("browseEndpoint") or {}
+                bid = str(be.get("browseId") or "")
+                if bid.startswith("UC"):
+                    return bid, f"https://www.youtube.com/channel/{bid}"
+        return "", ""
+
+    def _parse_ytm_music_item(self, wrapper: dict[str, Any]) -> VideoItem | None:
+        if not isinstance(wrapper, dict):
+            return None
+
+        # 1. Queue / Track Radio panel item (next endpoint)
+        ppvr = wrapper.get("playlistPanelVideoRenderer")
+        if isinstance(ppvr, dict):
+            vid = str(ppvr.get("videoId") or "")
+            if not vid:
+                return None
+            title = self._text_of(ppvr.get("title")) or vid
+            byline = ppvr.get("longBylineText") or ppvr.get("shortBylineText") or {}
+            channel = self._text_of(byline)
+            ch_id, ch_url = self._extract_ytm_channel_from_runs(byline.get("runs"))
+            dur_str = self._text_of(ppvr.get("lengthText"))
+            return VideoItem(
+                video_id=vid,
+                title=title,
+                url=f"https://www.youtube.com/watch?v={vid}",
+                channel=channel,
+                channel_id=ch_id,
+                channel_url=ch_url,
+                duration_str=dur_str,
+                duration_sec=parse_duration_seconds(dur_str),
+                item_type="video",
+            )
+
+        # 2. Carousel / Shelf Card (Home, Explore, Charts, Library)
+        two = wrapper.get("musicTwoRowItemRenderer")
+        if isinstance(two, dict):
+            title = self._text_of(two.get("title"))
+            sub = two.get("subtitle") or {}
+            subtitle = self._text_of(sub)
+            ch_id, ch_url = self._extract_ytm_channel_from_runs(sub.get("runs"))
+
+            nav = two.get("navigationEndpoint") or {}
+            be = nav.get("browseEndpoint") or {}
+            bid = str(be.get("browseId") or "")
+            page_type = str(
+                ((be.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get(
+                    "pageType"
+                )
+                or ""
+            )
+
+            play_nav = (
+                (((two.get("thumbnailOverlay") or {}).get("musicItemThumbnailOverlayRenderer") or {}).get("content") or {})
+                .get("musicPlayButtonRenderer", {})
+                .get("playNavigationEndpoint", {})
+            )
+            pl_id = str(
+                (play_nav.get("watchPlaylistEndpoint") or {}).get("playlistId")
+                or (nav.get("watchPlaylistEndpoint") or {}).get("playlistId")
+                or ""
+            )
+            if not pl_id:
+                if bid.startswith("VL"):
+                    pl_id = bid[2:]
+                elif bid.startswith("MPSP"):
+                    pl_id = bid.removeprefix("MPSP")
+
+            if page_type == "MUSIC_PAGE_TYPE_ARTIST" or (bid.startswith("UC") and not pl_id and not play_nav.get("watchEndpoint")):
+                cid = bid or ch_id
+                if cid:
+                    return VideoItem(
+                        video_id=cid,
+                        title=title or cid,
+                        url=f"https://www.youtube.com/channel/{cid}",
+                        channel=title or cid,
+                        channel_id=cid,
+                        channel_url=f"https://www.youtube.com/channel/{cid}",
+                        published=subtitle,
+                        item_type="channel",
+                    )
+
+            if pl_id:
+                return VideoItem(
+                    video_id=pl_id,
+                    title=title or pl_id,
+                    url=f"https://www.youtube.com/playlist?list={pl_id}",
+                    channel=subtitle,
+                    channel_id=ch_id,
+                    channel_url=ch_url,
+                    published=subtitle,
+                    item_type="playlist",
+                )
+
+            if bid.startswith("MPREb_"):
+                return VideoItem(
+                    video_id=bid,
+                    title=title or bid,
+                    url=f"https://music.youtube.com/browse/{bid}",
+                    channel=subtitle,
+                    channel_id=ch_id,
+                    channel_url=ch_url,
+                    published=subtitle,
+                    item_type="playlist",
+                )
+
+            vid = str(
+                (play_nav.get("watchEndpoint") or {}).get("videoId")
+                or (nav.get("watchEndpoint") or {}).get("videoId")
+                or ""
+            )
+            if vid:
+                return VideoItem(
+                    video_id=vid,
+                    title=title or vid,
+                    url=f"https://www.youtube.com/watch?v={vid}",
+                    channel=subtitle,
+                    channel_id=ch_id,
+                    channel_url=ch_url,
+                    item_type="video",
+                )
+            return None
+
+        # 3. Standard List Item (Search results, Charts list, Album tracks)
+        mr = wrapper.get("musicResponsiveListItemRenderer")
+        if not isinstance(mr, dict):
+            return None
+        flex = mr.get("flexColumns") or []
+        title = ""
+        if flex and isinstance(flex[0], dict):
+            title = self._text_of((flex[0].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text"))
         channel = ""
         ch_id = ""
         ch_url = ""
+        dur_str = ""
         if len(flex) > 1 and isinstance(flex[1], dict):
             col2_txt = (flex[1].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text") or {}
             channel = self._text_of(col2_txt)
+            ch_id, ch_url = self._extract_ytm_channel_from_runs(col2_txt.get("runs"))
             for run in col2_txt.get("runs") or []:
-                be = ((run.get("navigationEndpoint") or {}).get("browseEndpoint") or {})
-                bid = str(be.get("browseId") or "")
-                if bid.startswith("UC"):
-                    ch_id = bid
-                    ch_url = f"https://www.youtube.com/channel/{bid}"
-                    break
+                t_part = str((run or {}).get("text") or "").strip()
+                if re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", t_part):
+                    dur_str = t_part
+        if len(flex) > 2 and not dur_str and isinstance(flex[2], dict):
+            c3 = self._text_of((flex[2].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text")).strip()
+            if re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", c3):
+                dur_str = c3
 
         play_nav = (
             (((mr.get("overlay") or {}).get("musicItemThumbnailOverlayRenderer") or {}).get("content") or {})
             .get("musicPlayButtonRenderer", {})
             .get("playNavigationEndpoint", {})
         )
+        nav = mr.get("navigationEndpoint") or {}
+        be = nav.get("browseEndpoint") or {}
+        nav_bid = str(be.get("browseId") or "")
+        page_type = str(
+            ((be.get("browseEndpointContextSupportedConfigs") or {}).get("browseEndpointContextMusicConfig") or {}).get(
+                "pageType"
+            )
+            or ""
+        )
+
         pl_id = str((play_nav.get("watchPlaylistEndpoint") or {}).get("playlistId") or "")
         if not pl_id:
-            nav_bid = str(((mr.get("navigationEndpoint") or {}).get("browseEndpoint") or {}).get("browseId") or "")
             if nav_bid.startswith("MPSP"):
                 pl_id = nav_bid.removeprefix("MPSP")
             elif nav_bid.startswith("VL"):
                 pl_id = nav_bid[2:]
+
+        if page_type == "MUSIC_PAGE_TYPE_ARTIST" or (nav_bid.startswith("UC") and not pl_id and not play_nav.get("watchEndpoint")):
+            cid = nav_bid or ch_id
+            if cid:
+                return VideoItem(
+                    video_id=cid,
+                    title=title or cid,
+                    url=f"https://www.youtube.com/channel/{cid}",
+                    channel=title or cid,
+                    channel_id=cid,
+                    channel_url=f"https://www.youtube.com/channel/{cid}",
+                    published=channel,
+                    item_type="channel",
+                )
+
         if pl_id:
             return VideoItem(
                 video_id=pl_id,
                 title=title or pl_id,
                 url=f"https://www.youtube.com/playlist?list={pl_id}",
+                channel=channel,
+                channel_id=ch_id,
+                channel_url=ch_url,
+                item_type="playlist",
+            )
+
+        if nav_bid.startswith("MPREb_"):
+            return VideoItem(
+                video_id=nav_bid,
+                title=title or nav_bid,
+                url=f"https://music.youtube.com/browse/{nav_bid}",
                 channel=channel,
                 channel_id=ch_id,
                 channel_url=ch_url,
@@ -468,18 +687,31 @@ class YouTubeService:
                 channel=channel,
                 channel_id=ch_id,
                 channel_url=ch_url,
+                duration_str=dur_str,
+                duration_sec=parse_duration_seconds(dur_str),
                 item_type="video",
             )
         return None
 
-    def _search_ytm_podcasts_paged(
+    def _search_ytm_paged(
         self,
         query: str,
+        mode: str,
         start: int,
         page_size: int,
+        auth_client: Any | None = None,
     ) -> tuple[list[VideoItem], bool]:
+        ytm_params = {
+            "songs": "EgWKAQIIAWoSEAUQCRAOEAQQAxAKEBAQFRAR",
+            "albums": "EgWKAQIYAWoSEAUQCRAOEAQQAxAKEBAQFRAR",
+            "artists": "EgWKAQIgAWoSEAUQCRAOEAQQAxAKEBAQFRAR",
+            "playlists": "EgeKAQQoADgBahIQBRAJEA4QBBADEAoQEBAVEBE=",
+            "podcast": "EgWKAQJQAWoSEAUQCRAOEAQQAxAKEBAQFRAR",
+        }
+        sp = ytm_params.get(mode, ytm_params["songs"])
+        state_kind = f"ytm:{mode}"
         target_count = page_size if page_size > 0 else 100
-        key = (query, "podcast", start)
+        key = (query, state_kind, start)
         items: list[VideoItem] = []
         next_tok: str | None = None
         if start > 1 and key in self._search_state:
@@ -490,29 +722,11 @@ class YouTubeService:
 
         seen_ids = {(it.video_id or it.url) for it in items}
         first_call = (start == 1 and not items)
-        ctx = {
-            "client": {
-                "clientName": "WEB_REMIX",
-                "clientVersion": "1.20241127.01.00",
-                "hl": "en",
-                "gl": "US",
-            }
-        }
 
         while len(items) < target_count and (first_call or next_tok):
             if first_call:
-                resp = self._http.post(
-                    "https://music.youtube.com/youtubei/v1/search",
-                    json={
-                        "context": ctx,
-                        "query": query,
-                        "params": "EgWKAQJQAWoSEAUQCRAOEAQQAxAKEBAQFRAR",
-                    },
-                    timeout=10,
-                )
+                data = self._post_ytm("search", {"query": query, "params": sp}, auth_client=auth_client)
                 first_call = False
-                resp.raise_for_status()
-                data = resp.json()
                 shelves: list[dict[str, Any]] = []
                 tabs = ((data.get("contents") or {}).get("tabbedSearchResultsRenderer") or {}).get("tabs") or []
                 if tabs:
@@ -521,14 +735,12 @@ class YouTubeService:
                         if isinstance(sec, dict) and "musicShelfRenderer" in sec:
                             shelves.append(sec["musicShelfRenderer"])
             else:
-                resp = self._http.post(
-                    "https://music.youtube.com/youtubei/v1/search",
-                    params={"ctoken": next_tok, "continuation": next_tok},
-                    json={"context": ctx},
-                    timeout=10,
+                data = self._post_ytm(
+                    "search",
+                    {},
+                    auth_client=auth_client,
+                    params={"ctoken": str(next_tok), "continuation": str(next_tok)},
                 )
-                resp.raise_for_status()
-                data = resp.json()
                 cs = ((data.get("continuationContents") or {}).get("musicShelfContinuation") or {})
                 shelves = [cs] if cs else []
 
@@ -557,9 +769,126 @@ class YouTubeService:
             leftover = items[page_size:]
             has_more = bool(leftover or next_tok)
             if has_more:
-                self._search_state[(query, "podcast", start + len(out))] = (leftover, next_tok)
+                self._search_state[(query, state_kind, start + len(out))] = (leftover, next_tok)
             return out, has_more
         return items, False
+
+    def search_ytm_paged(
+        self,
+        query: str,
+        mode: str = "songs",
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        page_size = self._resolve_page_limit(limit)
+        q = query.strip()
+        if not q:
+            return [], False
+        return self._search_ytm_paged(q, mode=mode, start=start, page_size=page_size, auth_client=auth_client)
+
+    def fetch_ytm_browse_paged(
+        self,
+        browse_id: str,
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        page_size = self._resolve_page_limit(limit)
+        target_count = page_size if page_size > 0 else 200
+        key = (browse_id, "ytm_browse", start)
+        items: list[VideoItem] = []
+        next_tok: str | None = None
+        if start > 1 and key in self._search_state:
+            buffered, next_tok = self._search_state.pop(key)
+            items.extend(buffered)
+        elif start > 1:
+            return [], False
+
+        seen_ids = {(it.video_id or it.url) for it in items}
+        first_call = (start == 1 and not items)
+
+        while len(items) < target_count and (first_call or next_tok):
+            if first_call:
+                data = self._post_ytm("browse", {"browseId": browse_id}, auth_client=auth_client)
+                first_call = False
+            else:
+                data = self._post_ytm(
+                    "browse",
+                    {},
+                    auth_client=auth_client,
+                    params={"ctoken": str(next_tok), "continuation": str(next_tok)},
+                )
+
+            stack: list[Any] = [data]
+            added = 0
+            candidate_tok: str | None = None
+            while stack:
+                cur = stack.pop(0)
+                if isinstance(cur, dict):
+                    if "musicResponsiveListItemRenderer" in cur or "musicTwoRowItemRenderer" in cur:
+                        parsed = self._parse_ytm_music_item(cur)
+                        if parsed:
+                            k = parsed.video_id or parsed.url
+                            if k and k not in seen_ids:
+                                seen_ids.add(k)
+                                items.append(parsed)
+                                added += 1
+                    if not candidate_tok and "nextContinuationData" in cur:
+                        tok = (cur.get("nextContinuationData") or {}).get("continuation")
+                        if tok:
+                            candidate_tok = str(tok)
+                    for val in cur.values():
+                        if isinstance(val, (dict, list)):
+                            stack.append(val)
+                elif isinstance(cur, list):
+                    stack.extend(cur)
+
+            next_tok = candidate_tok if (candidate_tok and added > 0 and candidate_tok != next_tok) else None
+
+        if page_size > 0:
+            out = items[:page_size]
+            leftover = items[page_size:]
+            has_more = bool(leftover or next_tok)
+            if has_more:
+                self._search_state[(browse_id, "ytm_browse", start + len(out))] = (leftover, next_tok)
+            return out, has_more
+        return items, False
+
+    def fetch_ytm_radio_paged(
+        self,
+        video_id: str,
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        vid = extract_video_id(video_id)
+        if not vid:
+            return [], False
+        page_size = self._resolve_page_limit(limit)
+        data = self._post_ytm("next", {"playlistId": f"RDAMVM{vid}", "isAudioOnly": True}, auth_client=auth_client)
+        items: list[VideoItem] = []
+        seen_ids: set[str] = set()
+        stack: list[Any] = [data]
+        while stack:
+            cur = stack.pop(0)
+            if isinstance(cur, dict):
+                if "playlistPanelVideoRenderer" in cur:
+                    parsed = self._parse_ytm_music_item(cur)
+                    if parsed and parsed.video_id not in seen_ids:
+                        seen_ids.add(parsed.video_id)
+                        items.append(parsed)
+                for val in cur.values():
+                    if isinstance(val, (dict, list)):
+                        stack.append(val)
+            elif isinstance(cur, list):
+                stack.extend(cur)
+        start_idx = max(1, start)
+        window = items[start_idx - 1 :]
+        if page_size > 0:
+            has_more = len(window) > page_size
+            return window[:page_size], has_more
+        return window, False
 
     def _search_innertube_paged(
         self,
@@ -685,7 +1014,7 @@ class YouTubeService:
 
         if search_type == "podcast":
             try:
-                it_items, it_more = self._search_ytm_podcasts_paged(q, start=start, page_size=page_size)
+                it_items, it_more = self._search_ytm_paged(q, "podcast", start=start, page_size=page_size)
                 if it_items or start > 1:
                     return it_items, it_more
             except Exception:
@@ -799,6 +1128,10 @@ class YouTubeService:
         limit: int | None = None,
         unlimited_cap: int = 0,
     ) -> tuple[list[VideoItem], bool]:
+        m_ytm = re.match(r"^https?://music\.youtube\.com/browse/([A-Za-z0-9_-]+)", url.strip())
+        if m_ytm:
+            return self.fetch_ytm_browse_paged(m_ytm.group(1), start=start, limit=limit)
+
         page_size = self._resolve_page_limit(limit)
         opts = self._build_base_opts()
         opts["extract_flat"] = "in_playlist"

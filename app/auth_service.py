@@ -618,8 +618,8 @@ class AuthAndSubscriptionsService:
             pass
         return "Google Account"
 
-    def sign_in_via_browser(self) -> str:
-        """Sign in using system browser OAuth if bundled client_secret.json exists, else keyless browser window."""
+    def sign_in_via_browser(self, browser_exe: str | None = None) -> str:
+        """Sign in using system browser OAuth if bundled client_secret.json exists, else chosen browser window."""
         secret_path = CLIENT_SECRET_FILE if CLIENT_SECRET_FILE.is_file() else (APP_CLIENT_SECRET_FILE if APP_CLIENT_SECRET_FILE.is_file() else None)
         if secret_path is not None:
             from google_auth_oauthlib.flow import InstalledAppFlow
@@ -629,7 +629,7 @@ class AuthAndSubscriptionsService:
             GOOGLE_TOKEN_FILE.write_text(creds.to_json(), encoding="utf-8")
             return self.get_google_account_label() or "Google Account"
 
-        _cookies, label = interactive_browser_login()
+        _cookies, label = interactive_browser_login(browser_exe=browser_exe)
         self.config.set("account", "use_cookies", True)
         self.config.set("account", "cookies_file", "data/cookies.txt")
         return label
