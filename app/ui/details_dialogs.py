@@ -1246,6 +1246,8 @@ class AboutDialog(wx.Dialog):
             _("about.email", email=self.DEVELOPER_EMAIL),
             f"yt-dlp: {ver}",
             _("about.components"),
+            _("about.libraries"),
+            _("about.disclaimer"),
         ]
 
         panel = wx.Panel(self)
@@ -2347,4 +2349,91 @@ class YouTubeMusicSearchDialog(wx.Dialog):
         idx = self.mode_choice.GetSelection()
         self.query_value = q
         self.mode_value = YTM_SEARCH_MODES[idx][0] if 0 <= idx < len(YTM_SEARCH_MODES) else "songs"
+        self.EndModal(wx.ID_OK)
+
+
+YTM_COUNTRY_CHOICES: list[tuple[str, str]] = [
+    ("AUTO", "settings.ytm_country.auto"),
+    ("RU", "settings.ytm_country.ru"),
+    ("TR", "settings.ytm_country.tr"),
+    ("AZ", "settings.ytm_country.az"),
+    ("US", "settings.ytm_country.us"),
+    ("GB", "settings.ytm_country.gb"),
+    ("DE", "settings.ytm_country.de"),
+    ("UA", "settings.ytm_country.ua"),
+    ("KZ", "settings.ytm_country.kz"),
+    ("BY", "settings.ytm_country.by"),
+    ("UZ", "settings.ytm_country.uz"),
+    ("FR", "settings.ytm_country.fr"),
+    ("JP", "settings.ytm_country.jp"),
+    ("KR", "settings.ytm_country.kr"),
+    ("BR", "settings.ytm_country.br"),
+]
+
+
+class YtmCountriesDialog(wx.Dialog):
+    """Accessible checkbox dialog to select one or multiple countries for YouTube Music recommendations."""
+
+    def __init__(self, parent: wx.Window, selected_codes: list[str] | None = None) -> None:
+        super().__init__(
+            parent,
+            title=_("settings.ytm_countries_title"),
+            size=(440, 460),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        codes = [str(c).upper() for c in (selected_codes or ["AUTO"]) if c]
+        if not codes:
+            codes = ["AUTO"]
+        self.selected_codes: list[str] = codes
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        hint = wx.StaticText(p, label=_("settings.ytm_countries_hint"))
+        hint.Wrap(400)
+        vbox.Add(hint, 0, wx.ALL, 10)
+
+        self.list_ctrl = wx.ListCtrl(p, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
+        self.list_ctrl.EnableCheckBoxes(True)
+        self.list_ctrl.InsertColumn(0, _("settings.ytm_countries_col"), width=370)
+        for idx, (code, lbl_key) in enumerate(YTM_COUNTRY_CHOICES):
+            row = self.list_ctrl.InsertItem(idx, _(lbl_key))
+            if code in codes:
+                self.list_ctrl.CheckItem(row, True)
+        if self.list_ctrl.GetItemCount() > 0:
+            self.list_ctrl.Select(0)
+            self.list_ctrl.Focus(0)
+        vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        btns.AddStretchSpacer(1)
+        ok_btn = wx.Button(p, wx.ID_OK, label=_("common.ok"))
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        ok_btn.SetDefault()
+        btns.Add(ok_btn, 0, wx.RIGHT, 8)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+
+        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_CHECKED, self._on_check_changed)
+        ok_btn.Bind(wx.EVT_BUTTON, self._on_ok)
+        self.list_ctrl.SetFocus()
+
+    def _on_check_changed(self, evt: wx.ListEvent) -> None:
+        idx = evt.GetIndex()
+        if idx == 0:
+            for i in range(1, len(YTM_COUNTRY_CHOICES)):
+                if self.list_ctrl.IsItemChecked(i):
+                    self.list_ctrl.CheckItem(i, False)
+        elif idx > 0 and self.list_ctrl.IsItemChecked(0):
+            self.list_ctrl.CheckItem(0, False)
+
+    def _on_ok(self, _e: wx.CommandEvent) -> None:
+        picked: list[str] = []
+        for idx, (code, _lbl) in enumerate(YTM_COUNTRY_CHOICES):
+            if self.list_ctrl.IsItemChecked(idx) and code != "AUTO":
+                picked.append(code)
+        self.selected_codes = picked if picked else ["AUTO"]
         self.EndModal(wx.ID_OK)

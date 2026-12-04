@@ -14,12 +14,13 @@
 </head>
 <body>
   <h1>İstifadə təlimatı — YouTube Klienti</h1>
-  <p>Ekran oxuyucular (NVDA, JAWS, Ekran diktoru) üçün hazırlanmış portativ YouTube klienti.</p>
+  <p>Ekran oxuyucular (NVDA, JAWS, Ekran diktoru) üçün hazırlanmış portativ YouTube və YouTube Music klienti.</p>
+  <p><strong>İstifadə olunan kitabxana və komponentlər:</strong> <code>Python</code>, <code>wxPython</code> (interfeys), <code>libmpv</code> / <code>python-mpv</code>, <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code>, <code>FFmpeg</code>, <code>accessible_output2</code>, <code>requests</code>, <code>aiohttp</code>, <code>pynput</code>.</p>
 
   <h2>1. Əsas pəncərə və naviqasiya</h2>
   <ul>
-    <li><code>Tab</code> düyməsi yalnız əsas elementlər arasında keçid edir: <strong>Axtarış sətri</strong> → <strong>Axtarış növü</strong> (Videolar / Kanallar / Pleylistlər) → <strong>Axtar düyməsi</strong> → <strong>Nəticələr siyahısı</strong>.</li>
-    <li><code>Alt</code> yuxarı menyunu açır (Fayl, Görünüş, Hesab, Oxutma, Kömək).</li>
+    <li><code>Tab</code> düyməsi yalnız əsas elementlər arasında keçid edir: <strong>Axtarış sətri</strong> → <strong>Axtarış növü</strong> → <strong>Axtar düyməsi</strong> → <strong>Nəticələr siyahısı</strong>.</li>
+    <li><code>Alt</code> yuxarı menyunu açır (Fayl, Görünüş, YouTube Music, Hesablar, Oxutma, Kömək).</li>
     <li>Siyahı elementində <code>Applications</code> və ya <code>Shift+F10</code> qruplaşdırılmış kontekst menyusunu açır.</li>
     <li><code>Backspace</code> nəticələr siyahısında əvvəlki siyahıya geri qayıdır.</li>
   </ul>
@@ -89,8 +90,9 @@
 
   <h2>6. Google hesabına giriş və Abunəlik idxal bələdçisi</h2>
   <ul>
-    <li><code>Ctrl+S</code> (və ya <strong>Görünüş → Abunəliklərim</strong>) abunə olduğunuz kanalları açır.</li>
-    <li><strong>Hesab → Hesab və abunəliklərin idxalı...</strong> pəncərəsində:
+    <li><code>Ctrl+S</code> (və ya <strong>Görünüş → Abunəliklərim</strong>) abunə olduğunuz kanalları açır. Google girişi edilmədikdə yalnız hesab tələb edən menyu elementləri (Bəyən/Bəyənmə, Pleylistlərim, Sonra İzlə, YTM Kitabxanam və s.) gizlədilir.</li>
+    <li><strong>Hesab məsuliyyəti:</strong> Google hesabına giriş könüllüdür və hesabın istifadəsinə görə heç kim məsuliyyət daşımır; istəsəniz ehtiyat hesabdan və ya girişsiz fayl idxalından istifadə edə bilərsiniz.</li>
+    <li><strong>Hesablar → Hesab və abunəliklər...</strong> pəncərəsində:
       <ol>
         <li><strong>Ən sadə üsul — «Google ilə daxil ol» düyməsi:</strong> API açarı və ya <code>client_secret.json</code> lazım deyil.
           <ul>
@@ -112,6 +114,7 @@
     <li><strong>Səhifədəki nəticə sayı və Şərh limiti:</strong> Bir səhifədə yüklənən nəticələr (<code>25–500</code> və ya Limitsiz) və şərhlərin sayı (<code>5–200</code>).</li>
     <li><strong>Bağladıqda sistem treyinə yığ:</strong> Pəncərəni treydə gizlədir (həmçinin <code>Ctrl+M</code> və <strong>Fayl → Sistem treyinə yığ</strong>).</li>
     <li><strong>Başlanğıcda abunəlik bildirişləri:</strong> Birinci qutu susmaya görə <strong>bağlıdır</strong> və hesab/abunəlik yoxdursa yoxlamır. Aktiv etdikdə ikinci qutu (<strong>Yeni videolar tapıldıqda pəncərə göstər</strong>, susmaya görə aktiv) görünür.</li>
+    <li><strong>YouTube Music ölkələri (Ölkə seç...):</strong> Tövsiyələr, Yeniliklər və Top Çartlar üçün qutucuqlarla bir və ya bir neçə ölkə (Azərbaycan, Türkiyə, Rusiya, ABŞ və s.) seçməyə imkan verir.</li>
     <li><strong>Texniki xəta jurnalı (<code>data/error.log</code>):</strong> Susmaya görə bağlıdır; yalnız texniki xətaları yazır, yanındakı düymə qovluğu açır.</li>
   </ul>
 

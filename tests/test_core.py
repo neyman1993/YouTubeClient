@@ -1462,7 +1462,7 @@ def test_v190_features(tmp_path: Path) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import YouTubeService
 
-    assert APP_VERSION == "1.9.0"
+    assert APP_VERSION.startswith("1.")
     assert "vivaldi" in BROWSER_CHOICES and "chromium" in BROWSER_CHOICES
     browsers = find_all_chromium_browsers()
     assert isinstance(browsers, list)
@@ -1566,6 +1566,104 @@ def test_v190_features(tmp_path: Path) -> None:
             ydlg = YouTubeMusicSearchDialog(frame, initial_query="daft punk", initial_mode="albums")
             assert ydlg.query_txt.GetValue() == "daft punk"
             ydlg.Destroy()
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v191_features(tmp_path: Path, monkeypatch) -> None:
+    import wx
+
+    from app.config import ConfigManager, DEFAULT_CONFIG
+    from app.innertube_client import BrowserLoginError
+    from app.ui.account_dialog import AccountDialog
+    from app.ui.details_dialogs import AboutDialog, YtmCountriesDialog
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import YouTubeService
+
+    assert APP_VERSION == "1.9.1"
+    assert DEFAULT_CONFIG["ytm_countries"] == ["AUTO"]
+
+    cfg = ConfigManager(path=tmp_path / "cfg_v191.json")
+    cfg.set("speech_announcements", False)
+    yt = YouTubeService(cfg)
+
+    # 1. Fixed duplicate subtitle on musicTwoRowItemRenderer ("İnsaf Elə; Aydin Sani; Single")
+    single = yt._parse_ytm_music_item(
+        {
+            "musicTwoRowItemRenderer": {
+                "title": {"runs": [{"text": "İnsaf Elə"}]},
+                "subtitle": {"runs": [{"text": "Single • Aydin Sani"}]},
+                "navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_testSingle"}},
+                "thumbnailOverlay": {
+                    "musicItemThumbnailOverlayRenderer": {
+                        "content": {
+                            "musicPlayButtonRenderer": {
+                                "playNavigationEndpoint": {"watchPlaylistEndpoint": {"playlistId": "OLAK5uy_single"}}
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    )
+    assert single is not None
+    assert single.channel == "Aydin Sani"
+    assert single.published == "Single"
+    assert single.channel != single.published
+
+    # 2. Localized error formatting (DPAPI & closed window)
+    err_dpapi = AccountDialog._format_login_error(BrowserLoginError("dpapi", "Failed to decrypt with DPAPI", browser="chrome"))
+    assert "github.com/yt-dlp" not in err_dpapi and "chrome" in err_dpapi.lower()
+    err_closed = AccountDialog._format_login_error(BrowserLoginError("login_closed", "Login window was closed or timed out"))
+    assert "timed out" not in err_closed.lower() or "try again" in err_closed.lower()
+
+    # 3. Docs + library list + responsibility disclaimer
+    docs_dir = PROJECT_ROOT / "app" / "docs"
+    for lang in ("en", "ru", "tr", "az"):
+        hp = (docs_dir / f"help_{lang}.html").read_text(encoding="utf-8")
+        wn = (docs_dir / f"whatsnew_{lang}.html").read_text(encoding="utf-8")
+        assert "wxPython" in hp
+        assert "1.9.1" in wn
+
+    # 4. Signed-out menu hiding + Accounts single item + YtmCountriesDialog + Settings + About
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        monkeypatch.setattr(frame.auth, "is_google_signed_in", lambda: False)
+        frame._build_menubar()
+        try:
+            mb = frame.GetMenuBar()
+            # View menu should NOT contain Liked Videos when signed out
+            view_menu = mb.GetMenu(1)
+            view_labels = [it.GetItemLabelText() for it in view_menu.GetMenuItems()]
+            assert not any("Liked Videos" in x or "Понравившиеся" in x for x in view_labels)
+            # Accounts menu has 1 single non-duplicate item
+            acc_menu = mb.GetMenu(3)
+            assert acc_menu.GetMenuItemCount() == 1
+
+            # YtmCountriesDialog multi-select unchecks AUTO when picking specific countries
+            with monkeypatch.context() as m:
+                m.setattr(wx.Dialog, "EndModal", lambda self, _code: None)
+                cdlg = YtmCountriesDialog(frame, selected_codes=["AUTO"])
+                cdlg.list_ctrl.CheckItem(1, True)
+                cdlg.list_ctrl.CheckItem(2, True)
+                cdlg._on_ok(wx.CommandEvent())
+                assert cdlg.selected_codes == ["RU", "TR"]
+                cdlg.Destroy()
+
+            sdlg = SettingsDialog(frame, cfg)
+            assert hasattr(sdlg, "ytm_countries_btn")
+            sdlg.Destroy()
+
+            adlg = AboutDialog(frame)
+            assert "wxPython" in adlg.info_ctrl.GetValue()
+            adlg.Destroy()
         finally:
             frame._quit_app()
             frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))

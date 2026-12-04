@@ -430,16 +430,18 @@ class YouTubeService:
         body: dict[str, Any],
         auth_client: Any | None = None,
         params: dict[str, str] | None = None,
+        gl: str | None = None,
     ) -> dict[str, Any]:
+        client_ctx: dict[str, str] = {
+            "clientName": "WEB_REMIX",
+            "clientVersion": "1.20241127.01.00",
+            "hl": "en",
+        }
+        gl_clean = (gl or "").strip().upper()
+        if gl_clean and gl_clean != "AUTO":
+            client_ctx["gl"] = gl_clean
         payload = {
-            "context": {
-                "client": {
-                    "clientName": "WEB_REMIX",
-                    "clientVersion": "1.20241127.01.00",
-                    "hl": "en",
-                    "gl": "US",
-                }
-            },
+            "context": {"client": client_ctx},
             **body,
         }
         headers: dict[str, str] = {}
@@ -478,6 +480,41 @@ class YouTubeService:
                 if bid.startswith("UC"):
                     return bid, f"https://www.youtube.com/channel/{bid}"
         return "", ""
+
+    @staticmethod
+    def _split_ytm_subtitle(subtitle: str) -> tuple[str, str]:
+        """Split a two-row YTM card subtitle into (channel_or_artist, type_or_year) without duplicating text."""
+        clean = subtitle.strip()
+        if not clean:
+            return "", ""
+        parts = [p.strip() for p in clean.split("•") if p.strip()]
+        if len(parts) <= 1:
+            return clean, ""
+        kind_words = {
+            "single",
+            "album",
+            "ep",
+            "playlist",
+            "chart",
+            "podcast",
+            "video",
+            "song",
+            "сингл",
+            "альбом",
+            "плейлист",
+            "трек",
+            "tekli",
+            "albüm",
+            "liste",
+            "sinql",
+            "albom",
+            "pleylist",
+        }
+        if parts[0].lower() in kind_words:
+            channel = parts[1]
+            rest = [parts[0], *parts[2:]]
+            return channel, " • ".join(rest)
+        return parts[0], " • ".join(parts[1:])
 
     def _parse_ytm_music_item(self, wrapper: dict[str, Any]) -> VideoItem | None:
         if not isinstance(wrapper, dict):
@@ -555,26 +592,28 @@ class YouTubeService:
                     )
 
             if pl_id:
+                ch_txt, pub_txt = self._split_ytm_subtitle(subtitle)
                 return VideoItem(
                     video_id=pl_id,
                     title=title or pl_id,
                     url=f"https://www.youtube.com/playlist?list={pl_id}",
-                    channel=subtitle,
+                    channel=ch_txt,
                     channel_id=ch_id,
                     channel_url=ch_url,
-                    published=subtitle,
+                    published=pub_txt,
                     item_type="playlist",
                 )
 
             if bid.startswith("MPREb_"):
+                ch_txt, pub_txt = self._split_ytm_subtitle(subtitle)
                 return VideoItem(
                     video_id=bid,
                     title=title or bid,
                     url=f"https://music.youtube.com/browse/{bid}",
-                    channel=subtitle,
+                    channel=ch_txt,
                     channel_id=ch_id,
                     channel_url=ch_url,
-                    published=subtitle,
+                    published=pub_txt,
                     item_type="playlist",
                 )
 
@@ -584,13 +623,15 @@ class YouTubeService:
                 or ""
             )
             if vid:
+                ch_txt, pub_txt = self._split_ytm_subtitle(subtitle)
                 return VideoItem(
                     video_id=vid,
                     title=title or vid,
                     url=f"https://www.youtube.com/watch?v={vid}",
-                    channel=subtitle,
+                    channel=ch_txt,
                     channel_id=ch_id,
                     channel_url=ch_url,
+                    published=pub_txt,
                     item_type="video",
                 )
             return None
@@ -787,16 +828,16 @@ class YouTubeService:
             return [], False
         return self._search_ytm_paged(q, mode=mode, start=start, page_size=page_size, auth_client=auth_client)
 
-    def fetch_ytm_browse_paged(
+    def _fetch_ytm_browse_single(
         self,
         browse_id: str,
-        start: int = 1,
-        limit: int | None = None,
+        start: int,
+        page_size: int,
         auth_client: Any | None = None,
+        gl: str | None = None,
     ) -> tuple[list[VideoItem], bool]:
-        page_size = self._resolve_page_limit(limit)
         target_count = page_size if page_size > 0 else 200
-        key = (browse_id, "ytm_browse", start)
+        key = (f"{browse_id}:{gl or 'AUTO'}", "ytm_browse", start)
         items: list[VideoItem] = []
         next_tok: str | None = None
         if start > 1 and key in self._search_state:
@@ -810,7 +851,7 @@ class YouTubeService:
 
         while len(items) < target_count and (first_call or next_tok):
             if first_call:
-                data = self._post_ytm("browse", {"browseId": browse_id}, auth_client=auth_client)
+                data = self._post_ytm("browse", {"browseId": browse_id}, auth_client=auth_client, gl=gl)
                 first_call = False
             else:
                 data = self._post_ytm(
@@ -818,6 +859,7 @@ class YouTubeService:
                     {},
                     auth_client=auth_client,
                     params={"ctoken": str(next_tok), "continuation": str(next_tok)},
+                    gl=gl,
                 )
 
             stack: list[Any] = [data]
@@ -851,9 +893,79 @@ class YouTubeService:
             leftover = items[page_size:]
             has_more = bool(leftover or next_tok)
             if has_more:
-                self._search_state[(browse_id, "ytm_browse", start + len(out))] = (leftover, next_tok)
+                self._search_state[(f"{browse_id}:{gl or 'AUTO'}", "ytm_browse", start + len(out))] = (leftover, next_tok)
             return out, has_more
         return items, False
+
+    def fetch_ytm_browse_paged(
+        self,
+        browse_id: str,
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        page_size = self._resolve_page_limit(limit)
+        raw_countries = self.config.get("ytm_countries", default=["AUTO"]) or ["AUTO"]
+        countries = [str(c).strip().upper() for c in raw_countries if str(c).strip()] or ["AUTO"]
+        if browse_id not in ("FEmusic_home", "FEmusic_explore", "FEmusic_charts") or len(countries) <= 1:
+            gl = None if countries[0] == "AUTO" else countries[0]
+            return self._fetch_ytm_browse_single(
+                browse_id,
+                start=start,
+                page_size=page_size,
+                auth_client=auth_client,
+                gl=gl,
+            )
+
+        key = (f"{browse_id}:{'+'.join(countries)}", "ytm_browse_multi", start)
+        if start > 1:
+            if key in self._search_state:
+                buffered, _tok = self._search_state.pop(key)
+                if page_size > 0:
+                    out = buffered[:page_size]
+                    rest = buffered[page_size:]
+                    if rest:
+                        self._search_state[(key[0], "ytm_browse_multi", start + len(out))] = (rest, None)
+                    return out, bool(rest)
+                return buffered, False
+            return [], False
+
+        from concurrent.futures import ThreadPoolExecutor
+
+        per_country: list[list[VideoItem]] = [[] for _ in countries]
+        with ThreadPoolExecutor(max_workers=min(4, len(countries))) as ex:
+            futs = {
+                idx: ex.submit(self._fetch_ytm_browse_single, browse_id, 1, 0, auth_client, gl)
+                for idx, gl in enumerate(countries)
+            }
+            for idx, fut in futs.items():
+                try:
+                    c_items, _m = fut.result()
+                    per_country[idx] = c_items
+                except Exception:
+                    per_country[idx] = []
+
+        merged: list[VideoItem] = []
+        seen: set[str] = set()
+        max_len = max((len(lst) for lst in per_country), default=0)
+        for row_idx in range(max_len):
+            for c_list in per_country:
+                if row_idx < len(c_list):
+                    it = c_list[row_idx]
+                    k = it.video_id or it.url
+                    if k and k in seen:
+                        continue
+                    if k:
+                        seen.add(k)
+                    merged.append(it)
+
+        if page_size > 0:
+            out = merged[:page_size]
+            rest = merged[page_size:]
+            if rest:
+                self._search_state[(key[0], "ytm_browse_multi", start + len(out))] = (rest, None)
+            return out, bool(rest)
+        return merged, False
 
     def fetch_ytm_radio_paged(
         self,

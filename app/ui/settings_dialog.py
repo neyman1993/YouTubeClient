@@ -22,7 +22,13 @@ from app.hotkeys import ACTION_ORDER, GLOBAL_HOTKEY_ORDER, format_shortcut_displ
 from app.i18n import _
 from app.paths import DATA_DIR, resolve_download_folder
 from app.theme import apply_theme, set_active_theme_mode
-from app.ui.details_dialogs import EQ_PRESET_CODES, AppUpdateDialog, EqualizerDialog
+from app.ui.details_dialogs import (
+    EQ_PRESET_CODES,
+    YTM_COUNTRY_CHOICES,
+    AppUpdateDialog,
+    EqualizerDialog,
+    YtmCountriesDialog,
+)
 from app.ui.hotkey_dialog import HotkeyCaptureDialog
 from app.version import APP_VERSION
 from app.ytdlp_updater import (
@@ -210,6 +216,16 @@ class SettingsDialog(wx.Dialog):
         self._general_page = page
         self._sync_notif_visibility(layout=False)
 
+        raw_ctry = self.config.get("ytm_countries", default=["AUTO"]) or ["AUTO"]
+        self._ytm_countries_draft: list[str] = [str(c).upper() for c in raw_ctry if c] or ["AUTO"]
+        ytm_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.ytm_countries_lbl = wx.StaticText(page, label="")
+        self.ytm_countries_btn = wx.Button(page, label=_("settings.ytm_countries_btn"))
+        ytm_row.Add(self.ytm_countries_lbl, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        ytm_row.Add(self.ytm_countries_btn, 0)
+        vbox.Add(ytm_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+        self._refresh_ytm_countries_label()
+
         log_row = wx.BoxSizer(wx.HORIZONTAL)
         self.error_log_cb = wx.CheckBox(page, label=_("settings.error_log_enable"))
         self.error_log_cb.SetValue(bool(self.config.get("logging", "error_log_enabled", default=False)))
@@ -219,11 +235,25 @@ class SettingsDialog(wx.Dialog):
         vbox.Add(log_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
 
         self.notif_startup_cb.Bind(wx.EVT_CHECKBOX, lambda _e: self._sync_notif_visibility(layout=True))
+        self.ytm_countries_btn.Bind(wx.EVT_BUTTON, self._on_pick_ytm_countries)
         self.error_log_cb.Bind(wx.EVT_CHECKBOX, self._on_toggle_error_log)
         self.error_log_open_btn.Bind(wx.EVT_BUTTON, lambda _e: os.startfile(str(DATA_DIR)) if DATA_DIR.exists() else None)
 
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.general"))
+
+    def _refresh_ytm_countries_label(self) -> None:
+        code_map = {code: _(key) for code, key in YTM_COUNTRY_CHOICES}
+        names = [code_map.get(c, c) for c in self._ytm_countries_draft]
+        self.ytm_countries_lbl.SetLabel(_("settings.ytm_countries_summary", countries=", ".join(names)))
+
+    def _on_pick_ytm_countries(self, _e: wx.CommandEvent) -> None:
+        with YtmCountriesDialog(self, selected_codes=self._ytm_countries_draft) as dlg:
+            if dlg.ShowModal() == wx.ID_OK:
+                self._ytm_countries_draft = list(dlg.selected_codes)
+                self._refresh_ytm_countries_label()
+                if hasattr(self, "_general_page"):
+                    self._general_page.Layout()
 
     def _sync_notif_visibility(self, layout: bool = True) -> None:
         show = bool(self.notif_startup_cb.GetValue())
@@ -1110,6 +1140,7 @@ class SettingsDialog(wx.Dialog):
         self.config.data["search_limit"] = SEARCH_LIMIT_CHOICES[self.search_limit_choice.GetSelection()][0]
         self.config.data["comments_limit"] = self.comments_limit_spin.GetValue()
         self.config.data["minimize_to_tray"] = self.minimize_tray_cb.GetValue()
+        self.config.data["ytm_countries"] = list(self._ytm_countries_draft)
         notif_cfg = self.config.data.setdefault("notifications", {})
         notif_cfg["check_on_start"] = self.notif_startup_cb.GetValue()
         notif_cfg["show_popup"] = self.notif_popup_cb.GetValue()

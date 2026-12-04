@@ -14,12 +14,13 @@
 </head>
 <body>
   <h1>User Guide — YouTube Client</h1>
-  <p>Accessible portable YouTube client built for screen readers (NVDA, JAWS, Narrator).</p>
+  <p>Accessible portable YouTube &amp; YouTube Music client built for screen readers (NVDA, JAWS, Narrator).</p>
+  <p><strong>Built With Libraries &amp; Engines:</strong> <code>Python</code>, <code>wxPython</code> (accessible native UI), <code>libmpv</code> / <code>python-mpv</code> (playback &amp; 10-band equalizer), <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code> (extraction &amp; streams), <code>FFmpeg</code> (conversion &amp; clips), <code>accessible_output2</code> (NVDA/JAWS speech), <code>requests</code>, <code>aiohttp</code>, <code>pynput</code> (global hotkeys).</p>
 
   <h2>1. Main Window & Navigation</h2>
   <ul>
-    <li>Press <code>Tab</code> to cycle cleanly between: <strong>Search input</strong> → <strong>Search type</strong> (Videos / Channels / Playlists) → <strong>Search button</strong> → <strong>Results list</strong>.</li>
-    <li>Press <code>Alt</code> to open the top menu bar (File, View, Account, Playback, Help).</li>
+    <li>Press <code>Tab</code> to cycle cleanly between: <strong>Search input</strong> → <strong>Search type</strong> → <strong>Search button</strong> → <strong>Results list</strong>.</li>
+    <li>Press <code>Alt</code> to open the top menu bar (File, View, YouTube Music, Accounts, Playback, Help).</li>
     <li>Press <code>Applications</code> or <code>Shift+F10</code> on any item to open the grouped Context Menu.</li>
     <li>Press <code>Backspace</code> on the results list to go back to the previous list (e.g., from playlist videos back to channel playlists or subscriptions).</li>
   </ul>
@@ -90,8 +91,9 @@
 
   <h2>6. How to Sign In to Google &amp; Import Subscriptions</h2>
   <ul>
-    <li><code>Ctrl+S</code> (or <strong>View → My Subscriptions</strong>) opens your subscribed channels list.</li>
-    <li>Open <strong>Account → Account and Subscriptions Import...</strong>:
+    <li><code>Ctrl+S</code> (or <strong>View → My Subscriptions</strong>) opens your subscribed channels list. While signed out, Google-account-only menu options (Like/Dislike, My Playlists, Watch Later, Liked Videos, Add to Online Playlist, YTM Library) stay hidden automatically.</li>
+    <li><strong>Account Responsibility Notice:</strong> signing in to a Google account is optional and done strictly at your own risk; no one is responsible for any account restrictions. Feel free to use a secondary account or Google Takeout file import without signing in.</li>
+    <li>Open <strong>Accounts → Account &amp; Subscriptions...</strong>:
       <ol>
         <li><strong>Easiest Method — Click "Sign in with Google":</strong> no API keys or <code>client_secret.json</code> required.
           <ul>
@@ -116,6 +118,7 @@
     <li><strong>Comments per page:</strong> how many top-level comments load at once (<code>5</code>–<code>200</code>).</li>
     <li><strong>Minimize to system tray on Close:</strong> pressing the window Close button minimizes to tray instead of exiting (also bound to <code>Ctrl+M</code> and <strong>File → Minimize to System Tray</strong>).</li>
     <li><strong>Check subscribed channels for new uploads on startup:</strong> defaults to <strong>Off</strong>, and skips automatically when no account or subscriptions exist. Enabling it reveals the secondary checkbox <strong>Show result window when new uploads are found</strong> (On by default; uncheck to announce only).</li>
+    <li><strong>YouTube Music Regions (Choose Countries...):</strong> opens a checkbox list (defaults to <em>Automatic</em>). Check one or several countries with <code>Space</code> (Russia, Turkey, Azerbaijan, USA, etc.) to receive tailored Recommendations, New Releases, and Charts.</li>
     <li><strong>Log technical failures to <code>data/error.log</code>:</strong> defaults to <strong>Off</strong>; prompts confirmation and records only technical failures (e.g., <code>yt-dlp</code> or network errors), with an <strong>Open Data Folder</strong> button right beside it.</li>
   </ul>
 

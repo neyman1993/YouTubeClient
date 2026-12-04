@@ -108,6 +108,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "search_limit": 50,
     "comments_limit": 40,
+    "ytm_countries": ["AUTO"],
     "playback": {
         "audio_only_default": True,
         "show_video_panel": False,

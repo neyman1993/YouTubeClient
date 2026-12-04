@@ -338,6 +338,7 @@ class MainFrame(wx.Frame):
         return f"{text} [{format_shortcut_display(sc)}]"
 
     def _build_menubar(self) -> None:
+        signed_in = self.auth.is_google_signed_in()
         mb = wx.MenuBar()
 
         # File
@@ -356,9 +357,10 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.channels"), "load_subscriptions"), self._show_subscribed_channels)
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.subs_feed"), "subs_feed"), self._show_subscriptions_feed)
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.new_uploads"), "check_new_uploads"), lambda: self._check_new_uploads(interactive=True))
-        self._add_menu_item(m_view, _("menu.view.playlists"), self._show_google_playlists)
-        self._add_menu_item(m_view, _("menu.view.watch_later"), self._show_google_watch_later)
-        self._add_menu_item(m_view, _("menu.view.liked"), self._show_google_liked)
+        if signed_in:
+            self._add_menu_item(m_view, _("menu.view.playlists"), self._show_google_playlists)
+            self._add_menu_item(m_view, _("menu.view.watch_later"), self._show_google_watch_later)
+            self._add_menu_item(m_view, _("menu.view.liked"), self._show_google_liked)
         self._add_menu_item(m_view, _("menu.view.favorites"), self._show_favorites)
         self._add_menu_item(m_view, _("menu.view.history"), self._show_watch_history)
         m_view.AppendSeparator()
@@ -393,17 +395,17 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_ytm, _("menu.ytm.home"), lambda: self._show_ytm_browse("FEmusic_home"))
         self._add_menu_item(m_ytm, _("menu.ytm.explore"), lambda: self._show_ytm_browse("FEmusic_explore"))
         self._add_menu_item(m_ytm, _("menu.ytm.charts"), lambda: self._show_ytm_browse("FEmusic_charts"))
-        m_ytm.AppendSeparator()
-        self._add_menu_item(m_ytm, _("menu.ytm.liked"), self._show_ytm_liked_music)
-        self._add_menu_item(m_ytm, _("menu.ytm.library"), lambda: self._show_ytm_browse("FEmusic_library_landing", require_auth=True))
+        if signed_in:
+            m_ytm.AppendSeparator()
+            self._add_menu_item(m_ytm, _("menu.ytm.liked"), self._show_ytm_liked_music)
+            self._add_menu_item(m_ytm, _("menu.ytm.library"), lambda: self._show_ytm_browse("FEmusic_library_landing", require_auth=True))
         m_ytm.AppendSeparator()
         self._add_menu_item(m_ytm, _("menu.ytm.radio"), self._open_ytm_radio_for_selected)
         mb.Append(m_ytm, _("menu.ytmusic"))
 
-        # Account
+        # Accounts
         m_acc = wx.Menu()
         self._add_menu_item(m_acc, _("menu.account.manage"), self._open_account_dialog)
-        self._add_menu_item(m_acc, _("menu.account.import_subs"), self._open_account_dialog)
         mb.Append(m_acc, _("menu.account"))
 
         # Playback
@@ -467,7 +469,10 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_help, _("menu.help.about"), self._show_about)
         mb.Append(m_help, _("menu.help"))
 
+        old_mb = self.GetMenuBar()
         self.SetMenuBar(mb)
+        if old_mb:
+            old_mb.Destroy()
 
     def _add_menu_item(self, menu: wx.Menu, label: str, handler: Callable[[], None]) -> wx.MenuItem:
         item = menu.Append(wx.ID_ANY, label)
@@ -1226,21 +1231,23 @@ class MainFrame(wx.Frame):
                     self._add_menu_item(ch_sub, sub_lbl, self._toggle_subscribe_selected)
                 menu.AppendSubMenu(ch_sub, _("ctx.group_channel"))
 
-            cur_rating = self._video_ratings.get(item.video_id, "")
-            rate_sub = wx.Menu()
-            if cur_rating == "like":
-                self._add_menu_item(rate_sub, _("ctx.unlike"), lambda: self._rate_selected("none"))
-            else:
-                self._add_menu_item(rate_sub, _("ctx.like"), lambda: self._rate_selected("like"))
-            if cur_rating == "dislike":
-                self._add_menu_item(rate_sub, _("ctx.undislike"), lambda: self._rate_selected("none"))
-            else:
-                self._add_menu_item(rate_sub, _("ctx.dislike"), lambda: self._rate_selected("dislike"))
-            menu.AppendSubMenu(rate_sub, _("ctx.group_rating"))
+            if signed_in:
+                cur_rating = self._video_ratings.get(item.video_id, "")
+                rate_sub = wx.Menu()
+                if cur_rating == "like":
+                    self._add_menu_item(rate_sub, _("ctx.unlike"), lambda: self._rate_selected("none"))
+                else:
+                    self._add_menu_item(rate_sub, _("ctx.like"), lambda: self._rate_selected("like"))
+                if cur_rating == "dislike":
+                    self._add_menu_item(rate_sub, _("ctx.undislike"), lambda: self._rate_selected("none"))
+                else:
+                    self._add_menu_item(rate_sub, _("ctx.dislike"), lambda: self._rate_selected("dislike"))
+                menu.AppendSubMenu(rate_sub, _("ctx.group_rating"))
 
             fav_lbl = _("ctx.remove_favorite") if self.auth.is_favorite(item.video_id or item.url) else _("ctx.add_favorite")
             self._add_menu_item(menu, self._lbl_with_hk(fav_lbl, "favorite_toggle"), self._toggle_favorite_selected)
-            self._add_menu_item(menu, _("ctx.add_to_playlist"), self._open_online_playlist_dialog)
+            if signed_in:
+                self._add_menu_item(menu, _("ctx.add_to_playlist"), self._open_online_playlist_dialog)
             if signed_in and self._paging_source and self._paging_source.get("kind") == "playlist" and self._paging_source.get("url"):
                 self._add_menu_item(menu, _("ctx.remove_from_playlist"), self._remove_selected_from_current_playlist)
             if self._paging_source and self._paging_source.get("kind") == "history":
@@ -1501,7 +1508,7 @@ class MainFrame(wx.Frame):
 
     def _show_google_playlists(self) -> None:
         if not self.auth.is_google_signed_in():
-            self._prompt_google_signin()
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
         self.SetStatusText(_("main.status.loading_subs"))
 
@@ -1516,7 +1523,7 @@ class MainFrame(wx.Frame):
 
     def _show_google_liked(self) -> None:
         if not self.auth.is_google_signed_in():
-            self._prompt_google_signin()
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
         self.SetStatusText(_("main.status.loading_subs"))
         limit = self._get_page_limit()
@@ -1585,7 +1592,7 @@ class MainFrame(wx.Frame):
 
     def _show_ytm_liked_music(self) -> None:
         if not self.auth.is_google_signed_in():
-            self._prompt_google_signin()
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
         self._run_ytm_source({"kind": "ytm_liked"}, _("msg.ytm_loading_library"))
 
@@ -1606,7 +1613,7 @@ class MainFrame(wx.Frame):
 
     def _load_auth_paged_feed(self, kind: str) -> None:
         if not self.auth.is_google_signed_in():
-            self._prompt_google_signin()
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
         self.SetStatusText(_("main.status.loading_subs"))
         limit = self._get_page_limit()
@@ -2470,7 +2477,7 @@ class MainFrame(wx.Frame):
         if not item or item.item_type != "playlist" or not item.video_id:
             return
         if not self.auth.is_google_signed_in():
-            self._prompt_google_signin()
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
         with wx.TextEntryDialog(self, _("playlist.rename_prompt"), _("ctx.rename_playlist"), value=item.title) as dlg:
             if dlg.ShowModal() != wx.ID_OK:
@@ -2498,7 +2505,7 @@ class MainFrame(wx.Frame):
         if not item or item.item_type != "playlist" or not item.video_id:
             return
         if not self.auth.is_google_signed_in():
-            self._prompt_google_signin()
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
         confirm = wx.MessageBox(
             _("playlist.delete_confirm", title=item.title),
@@ -2528,7 +2535,7 @@ class MainFrame(wx.Frame):
         if not item or not item.video_id or not self._paging_source or self._paging_source.get("kind") != "playlist":
             return
         if not self.auth.is_google_signed_in():
-            self._prompt_google_signin()
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
         pl_url = str(self._paging_source.get("url") or "")
         m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", pl_url)
@@ -2596,7 +2603,7 @@ class MainFrame(wx.Frame):
             self._announce_status(_("msg.video_only_action"), category="actions")
             return
         if not self.auth.is_google_signed_in():
-            self._prompt_google_signin()
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
 
         def _worker() -> None:
@@ -2638,7 +2645,7 @@ class MainFrame(wx.Frame):
             self._announce_status(_("msg.video_only_action"), category="actions")
             return
         if not self.auth.is_google_signed_in():
-            self._prompt_google_signin()
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
             return
         with OnlinePlaylistDialog(self, self.auth, item.video_id, item.title) as dlg:
             dlg.ShowModal()
@@ -2826,6 +2833,7 @@ class MainFrame(wx.Frame):
     def _open_account_dialog(self) -> None:
         with AccountDialog(self, self.config, self.auth) as dlg:
             dlg.ShowModal()
+        self._build_menubar()
 
     def _open_guide_dialog(self) -> None:
         with GuideDialog(self) as dlg:

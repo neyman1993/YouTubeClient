@@ -8,7 +8,7 @@ from app.accessibility import copy_text_to_clipboard, speaker
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
 from app.i18n import _
-from app.innertube_client import find_all_chromium_browsers
+from app.innertube_client import BrowserLoginError, find_all_chromium_browsers
 from app.theme import apply_theme
 
 
@@ -194,6 +194,10 @@ class AccountDialog(wx.Dialog):
         self.grab_row.Add(self.grab_browser_btn, 0)
         google_sizer.Add(self.grab_row, 0, wx.ALL, 6)
 
+        self.disclaimer_lbl = wx.StaticText(panel, label=_("account.disclaimer_short"))
+        self.disclaimer_lbl.Wrap(600)
+        google_sizer.Add(self.disclaimer_lbl, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
         main_vbox.Add(google_sizer, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
         # 2. Import Subscriptions Box
@@ -305,7 +309,7 @@ class AccountDialog(wx.Dialog):
                 subs = self.auth.sync_google_subscriptions()
                 wx.CallAfter(self._on_signin_done, len(subs), None)
             except Exception as exc:
-                wx.CallAfter(self._on_signin_done, 0, str(exc))
+                wx.CallAfter(self._on_signin_done, 0, self._format_login_error(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -320,15 +324,34 @@ class AccountDialog(wx.Dialog):
                 subs = self.auth.sync_google_subscriptions()
                 wx.CallAfter(self._on_signin_done, len(subs), None)
             except Exception as exc:
-                wx.CallAfter(self._on_signin_done, 0, str(exc))
+                wx.CallAfter(self._on_signin_done, 0, self._format_login_error(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    @staticmethod
+    def _format_login_error(exc: Exception) -> str:
+        raw = str(exc)
+        low = raw.lower()
+        code = exc.code if isinstance(exc, BrowserLoginError) else getattr(exc, "code", "")
+        browser = exc.browser if isinstance(exc, BrowserLoginError) else getattr(exc, "browser", "")
+        if code == "dpapi" or "dpapi" in low or "decrypt" in low:
+            return _("account.err_dpapi", browser=browser or "browser")
+        if code == "login_closed" or "closed or timed out" in low:
+            return _("account.err_login_closed")
+        if code == "no_browser" or "browser was not found" in low:
+            return _("account.err_no_browser")
+        if code == "no_session" or "no active youtube sign-in session" in low:
+            return _("account.err_no_session", browser=browser or "browser")
+        if code == "browser_not_found" or "could not find" in low:
+            return _("account.err_browser_not_found", browser=browser or "browser")
+        return raw
 
     def _on_signin_done(self, count: int, err: str | None) -> None:
         if not self:
             return
         self._refresh_state()
         if err:
+            speaker.say(err)
             wx.MessageBox(err, _("account.title"), wx.OK | wx.ICON_ERROR, self)
         else:
             msg = _("account.oauth_success", count=count)

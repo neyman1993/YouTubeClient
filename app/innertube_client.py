@@ -204,6 +204,16 @@ def _extract_yt_cookies_header(cookies: list[dict[str, Any]]) -> tuple[str, str]
     return header, sapisid
 
 
+class BrowserLoginError(RuntimeError):
+    """Structured error from browser login / cookie extraction for clean localization."""
+
+    def __init__(self, code: str, detail: str = "", browser: str = "") -> None:
+        self.code = code
+        self.detail = detail
+        self.browser = browser
+        super().__init__(detail or code)
+
+
 def interactive_browser_login(
     timeout_sec: int = 240,
     browser_exe: str | None = None,
@@ -215,9 +225,9 @@ def interactive_browser_login(
     """
     exe = (browser_exe or "").strip() or find_chromium_browser()
     if not exe or not os.path.isfile(exe):
-        raise RuntimeError(
-            "No supported Chromium browser (Edge, Chrome, Yandex Browser, Brave, Opera, Vivaldi) was found. "
-            "Choose a browser executable manually or use Firefox / cookies.txt."
+        raise BrowserLoginError(
+            "no_browser",
+            "No supported Chromium browser was found on this PC.",
         )
 
     BROWSER_PROFILE_DIR.mkdir(parents=True, exist_ok=True)
@@ -232,13 +242,14 @@ def interactive_browser_login(
                 f"--remote-debugging-port={port}",
                 "--no-first-run",
                 "--no-default-browser-check",
+                "--new-window",
                 f"--app={login_url}",
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
     except Exception as exc:
-        raise RuntimeError(f"Failed to launch browser ({exe}): {exc}") from exc
+        raise BrowserLoginError("launch_failed", str(exc), browser=exe) from exc
 
     captured_cookies: list[dict[str, Any]] = []
     deadline = time.monotonic() + timeout_sec
@@ -253,7 +264,7 @@ def interactive_browser_login(
                 targets = json.loads(raw)
                 page_target = next((t for t in targets if t.get("webSocketDebuggerUrl") and t.get("type") == "page"), None)
                 if page_target:
-                    cur_url = str(page_target.get("url") or "")
+                    cur_url = str(page_target.get("url") or "").lower()
                     ws_url = page_target["webSocketDebuggerUrl"]
                     async with aiohttp.ClientSession() as session:
                         async with session.ws_connect(ws_url, timeout=5) as ws:
@@ -271,7 +282,11 @@ def interactive_browser_login(
                                 for c in yt_cookies
                                 if "youtube.com" in str(c.get("domain", "")).lower()
                             }
-                            on_youtube = "youtube.com" in cur_url.lower() and "accounts.google" not in cur_url.lower()
+                            on_youtube = (
+                                ("youtube.com" in cur_url or "music.youtube.com" in cur_url)
+                                and "accounts.google" not in cur_url
+                                and "consent.youtube" not in cur_url
+                            )
                             has_auth = bool({"SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"} & names_yt) and bool(
                                 {"SID", "__Secure-3PSID", "__Secure-1PSID"} & names_yt
                             )
@@ -279,7 +294,7 @@ def interactive_browser_login(
                                 return yt_cookies
             except Exception:
                 pass
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(0.35)
         return []
 
     try:
@@ -293,7 +308,11 @@ def interactive_browser_login(
                 proc.kill()
 
     if not captured_cookies:
-        raise RuntimeError("Login window was closed or timed out before sign-in completed.")
+        raise BrowserLoginError(
+            "login_closed",
+            "Login window was closed or timed out before sign-in completed.",
+            browser=exe,
+        )
 
     client = InnerTubeAuthClient.from_cookies_list(captured_cookies)
     label = client.fetch_account_name() or "Google / YouTube"
@@ -305,7 +324,17 @@ def import_cookies_from_installed_browser(browser_name: str) -> str:
     """Extract YouTube cookies from an installed browser via yt-dlp's cookie extractor."""
     import yt_dlp.cookies
 
-    jar = yt_dlp.cookies.extract_cookies_from_browser(browser_name)
+    try:
+        jar = yt_dlp.cookies.extract_cookies_from_browser(browser_name)
+    except Exception as exc:
+        msg = str(exc)
+        low = msg.lower()
+        if "dpapi" in low or "decrypt" in low:
+            raise BrowserLoginError("dpapi", msg, browser=browser_name) from exc
+        if "could not find" in low or "not exist" in low:
+            raise BrowserLoginError("browser_not_found", msg, browser=browser_name) from exc
+        raise BrowserLoginError("cookie_import_failed", msg, browser=browser_name) from exc
+
     cookies_list: list[dict[str, Any]] = []
     for c in jar:
         dom = str(c.domain or "").lower()
@@ -323,7 +352,7 @@ def import_cookies_from_installed_browser(browser_name: str) -> str:
 
     _hdr, sapisid = _extract_yt_cookies_header(cookies_list)
     if not sapisid:
-        raise RuntimeError(f"No active YouTube sign-in session found in {browser_name}.")
+        raise BrowserLoginError("no_session", f"No active YouTube sign-in session found in {browser_name}.", browser=browser_name)
 
     client = InnerTubeAuthClient.from_cookies_list(cookies_list)
     label = client.fetch_account_name() or f"Google ({browser_name})"

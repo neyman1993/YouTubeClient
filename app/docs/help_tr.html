@@ -14,12 +14,13 @@
 </head>
 <body>
   <h1>Kullanım Kılavuzu — YouTube İstemcisi</h1>
-  <p>Ekran okuyucular (NVDA, JAWS, Ekran Okuyucusu) için tasarlanmış taşınabilir YouTube istemcisi.</p>
+  <p>Ekran okuyucular (NVDA, JAWS, Ekran Okuyucusu) için tasarlanmış taşınabilir YouTube ve YouTube Music istemcisi.</p>
+  <p><strong>Kullanılan Kütüphane ve Bileşenler:</strong> <code>Python</code>, <code>wxPython</code> (arayüz), <code>libmpv</code> / <code>python-mpv</code> (oynatıcı ve ekolayzır), <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code>, <code>FFmpeg</code>, <code>accessible_output2</code>, <code>requests</code>, <code>aiohttp</code>, <code>pynput</code>.</p>
 
   <h2>1. Ana Pencere ve Gezinti</h2>
   <ul>
-    <li><code>Tab</code> tuşu yalnızca temel öğeler arasında geçiş yapar: <strong>Arama kutusu</strong> → <strong>Arama türü</strong> (Videolar / Kanallar / Oynatma Listeleri) → <strong>Ara düğmesi</strong> → <strong>Sonuçlar listesi</strong>.</li>
-    <li><code>Alt</code> tuşu üst menüyü açar (Dosya, Görünüm, Hesap, Oynatma, Yardım).</li>
+    <li><code>Tab</code> tuşu yalnızca temel öğeler arasında geçiş yapar: <strong>Arama kutusu</strong> → <strong>Arama türü</strong> → <strong>Ara düğmesi</strong> → <strong>Sonuçlar listesi</strong>.</li>
+    <li><code>Alt</code> tuşu üst menüyü açar (Dosya, Görünüm, YouTube Music, Hesaplar, Oynatma, Yardım).</li>
     <li>Liste öğesinde <code>Applications</code> veya <code>Shift+F10</code> tuşu gruplandırılmış bağlam menüsünü açar.</li>
     <li><code>Backspace</code> tuşu sonuç listesinde bir önceki listeye geri döner.</li>
   </ul>
@@ -89,8 +90,9 @@
 
   <h2>6. Google Hesabına Giriş ve Abonelik İçe Aktarma Rehberi</h2>
   <ul>
-    <li><code>Ctrl+S</code> (veya <strong>Görünüm → Aboneliklerim</strong>) abone olduğunuz kanalları listeler.</li>
-    <li><strong>Hesap → Hesap ve Abonelik İçe Aktarma...</strong> penceresinde:
+    <li><code>Ctrl+S</code> (veya <strong>Görünüm → Aboneliklerim</strong>) abone olduğunuz kanalları listeler. Google girişi yapılmadığında yalnızca hesap gerektiren menü öğeleri (Beğen/Beğenme, Listelerim, Daha Sonra İzle, YTM Kitaplığım vb.) gizlenir.</li>
+    <li><strong>Sorumluluk Uyarısı:</strong> Google girişi isteğe bağlıdır ve hesap kullanımından kimse sorumlu değildir; dilerseniz yedek hesap veya girişsiz dosya içe aktarma kullanabilirsiniz.</li>
+    <li><strong>Hesaplar → Hesap ve Abonelikler...</strong> penceresinde:
       <ol>
         <li><strong>En Kolay Yöntem — «Google ile Giriş Yap» düğmesi:</strong> API anahtarı veya <code>client_secret.json</code> gerekmez.
           <ul>
@@ -112,6 +114,7 @@
     <li><strong>Sayfa başına sonuç ve Yorum sınırı:</strong> Arama/listelemede sayfa boyutu (<code>25–500</code> veya Sınırsız) ve yüklenen yorum sayısı (<code>5–200</code>).</li>
     <li><strong>Kapatıldığında sistem tepsisine küçült:</strong> Kapatma düğmesiyle uygulamayı tepsiye gizler (<code>Ctrl+M</code> veya <strong>Dosya → Sistem Tepsisine Küçült</strong> ile de çalışır).</li>
     <li><strong>Açılışta abonelik bildirimleri:</strong> İlk kutu varsayılan olarak <strong>kapalıdır</strong> ve hesap/abonelik yoksa deneme yapmaz. İşaretlendiğinde, ikinci kutu (<strong>Yeni videolar bulunduğunda pencere göster</strong>, varsayılan olarak işaretli) görünür.</li>
+    <li><strong>YouTube Music Öneri Ülkeleri (Ülke Seç...):</strong> Öneriler, Yeni Çıkanlar ve Listeler için onay kutularıyla bir veya birden fazla ülke (Rusya, Türkiye, Azerbaycan, ABD vb.) seçmenizi sağlar.</li>
     <li><strong>Teknik hata günlüğü (<code>data/error.log</code>):</strong> Varsayılan olarak kapalıdır; yalnızca teknik hataları kaydeder. Yanındaki düğme veri/günlük klasörünü açar.</li>
   </ul>
 
