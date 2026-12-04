@@ -59,6 +59,17 @@ ACTION_ORDER: tuple[str, ...] = (
     "sort_date",
     "open_settings",
     "open_user_guide",
+    "minimize_tray",
+)
+
+GLOBAL_HOTKEY_ORDER: tuple[str, ...] = (
+    "toggle_pause",
+    "next_track",
+    "prev_track",
+    "seek_backward",
+    "seek_forward",
+    "download_audio",
+    "download_video",
 )
 
 # Actions that should NOT hijack keystrokes when typing inside a TextCtrl / ComboBox
@@ -253,3 +264,46 @@ class HotkeyManager:
         if not entry.get("enabled"):
             return ""
         return str(entry.get("shortcut", ""))
+
+
+_NAME_TO_VK: dict[str, int] = {
+    **{v: k for k, v in _VK_TO_NAME.items()},
+    "Back": 0x08,
+    "Tab": 0x09,
+    "Return": 0x0D,
+    "Escape": 0x1B,
+    "Space": 0x20,
+    "PgUp": 0x21,
+    "PgDn": 0x22,
+    "End": 0x23,
+    "Home": 0x24,
+    "Left": 0x25,
+    "Up": 0x26,
+    "Right": 0x27,
+    "Down": 0x28,
+    "Insert": 0x2D,
+    "Delete": 0x2E,
+    **{f"F{i}": 0x6F + i for i in range(1, 13)},
+}
+
+
+def shortcut_to_win32(shortcut: str) -> tuple[int, int] | None:
+    """Convert canonical shortcut string into (wx_modifiers, win32_vk) for RegisterHotKey."""
+    norm = normalize_shortcut(shortcut)
+    if not norm:
+        return None
+    parts = [p.strip() for p in norm.split("+") if p.strip()]
+    if not parts:
+        return None
+    mods = 0
+    for mod in parts[:-1]:
+        if mod == "Ctrl":
+            mods |= wx.MOD_CONTROL
+        elif mod == "Alt":
+            mods |= wx.MOD_ALT
+        elif mod == "Shift":
+            mods |= wx.MOD_SHIFT
+    vk = _NAME_TO_VK.get(parts[-1])
+    if vk is None:
+        return None
+    return mods, vk

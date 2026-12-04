@@ -10,7 +10,7 @@ import wx
 
 from app.accessibility import SPEECH_CATEGORIES, speaker
 from app.app_updater import AppUpdateResult, check_app_updates
-from app.config import DEFAULT_HOTKEYS, ConfigManager
+from app.config import DEFAULT_GLOBAL_HOTKEYS, DEFAULT_HOTKEYS, ConfigManager
 from app.engine_updater import (
     EngineComponentUpdate,
     check_all_engine_updates,
@@ -18,7 +18,7 @@ from app.engine_updater import (
     install_engine_update,
 )
 from app.error_logger import ERROR_LOG_FILE
-from app.hotkeys import ACTION_ORDER, format_shortcut_display
+from app.hotkeys import ACTION_ORDER, GLOBAL_HOTKEY_ORDER, format_shortcut_display
 from app.i18n import _
 from app.paths import DATA_DIR, resolve_download_folder
 from app.theme import apply_theme, set_active_theme_mode
@@ -103,6 +103,9 @@ class SettingsDialog(wx.Dialog):
         self.language_changed = False
         self._hotkeys_draft: dict[str, dict[str, Any]] = copy.deepcopy(
             self.config.get("hotkeys", default=DEFAULT_HOTKEYS) or DEFAULT_HOTKEYS
+        )
+        self._global_hotkeys_draft: dict[str, dict[str, Any]] = copy.deepcopy(
+            self.config.get("global_hotkeys", default=DEFAULT_GLOBAL_HOTKEYS) or DEFAULT_GLOBAL_HOTKEYS
         )
         self._last_update_check: UpdateCheckResult | None = None
         self._last_app_update: AppUpdateResult | None = None
@@ -810,10 +813,36 @@ class SettingsDialog(wx.Dialog):
         btn_row.Add(reset_all_btn, 0)
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
 
+        self.global_hk_cb = wx.CheckBox(page, label=_("settings.global_hk_enable"))
+        self.global_hk_cb.SetValue(bool(self.config.get("global_hotkeys_enabled", default=False)))
+        vbox.Add(self.global_hk_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+
+        self.global_hk_panel = wx.Panel(page)
+        g_vbox = wx.BoxSizer(wx.VERTICAL)
+        self.global_hk_list = wx.ListCtrl(self.global_hk_panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL, size=(-1, 145))
+        self.global_hk_list.InsertColumn(0, _("settings.hk_col_action"), width=320)
+        self.global_hk_list.InsertColumn(1, _("settings.global_hk_col_shortcut"), width=200)
+        self.global_hk_list.InsertColumn(2, _("settings.hk_col_enabled"), width=100)
+        g_vbox.Add(self.global_hk_list, 1, wx.BOTTOM | wx.EXPAND, 6)
+
+        g_btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        g_edit_btn = wx.Button(self.global_hk_panel, label=_("settings.hk_edit"))
+        g_toggle_btn = wx.Button(self.global_hk_panel, label=_("settings.hk_toggle"))
+        g_reset_btn = wx.Button(self.global_hk_panel, label=_("settings.hk_reset_all"))
+        g_btn_row.Add(g_edit_btn, 0, wx.RIGHT, 6)
+        g_btn_row.Add(g_toggle_btn, 0, wx.RIGHT, 6)
+        g_btn_row.Add(g_reset_btn, 0)
+        g_vbox.Add(g_btn_row, 0, wx.EXPAND)
+        self.global_hk_panel.SetSizer(g_vbox)
+        vbox.Add(self.global_hk_panel, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
+        self._hotkeys_page = page
+
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.hotkeys"))
 
         self._refresh_hotkeys_list(0)
+        self._refresh_global_hotkeys_list(0)
+        self._sync_global_hk_visibility(layout=False)
 
         self.hk_list.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._edit_selected_hotkey())
         edit_btn.Bind(wx.EVT_BUTTON, lambda _e: self._edit_selected_hotkey())
@@ -821,20 +850,72 @@ class SettingsDialog(wx.Dialog):
         clear_btn.Bind(wx.EVT_BUTTON, lambda _e: self._clear_selected_hotkey())
         reset_one_btn.Bind(wx.EVT_BUTTON, lambda _e: self._reset_one_hotkey())
         reset_all_btn.Bind(wx.EVT_BUTTON, lambda _e: self._reset_all_hotkeys())
+        self.global_hk_cb.Bind(wx.EVT_CHECKBOX, lambda _e: self._sync_global_hk_visibility(layout=True))
+        self.global_hk_list.Bind(wx.EVT_LIST_ITEM_ACTIVATED, lambda _e: self._edit_selected_global_hotkey())
+        g_edit_btn.Bind(wx.EVT_BUTTON, lambda _e: self._edit_selected_global_hotkey())
+        g_toggle_btn.Bind(wx.EVT_BUTTON, lambda _e: self._toggle_selected_global_hotkey())
+        g_reset_btn.Bind(wx.EVT_BUTTON, lambda _e: self._reset_all_global_hotkeys())
 
-    def _refresh_hotkeys_list(self, select_idx: int = -1) -> None:
-        self.hk_list.DeleteAllItems()
-        for idx, action in enumerate(ACTION_ORDER):
-            entry = self._hotkeys_draft.get(action, DEFAULT_HOTKEYS[action])
+    def _sync_global_hk_visibility(self, layout: bool = True) -> None:
+        show = bool(self.global_hk_cb.GetValue())
+        self.global_hk_panel.Enable(show)
+        self.global_hk_panel.Show(show)
+        if layout:
+            self._hotkeys_page.Layout()
+
+    def _refresh_hk_table(
+        self,
+        list_ctrl: wx.ListCtrl,
+        order: tuple[str, ...],
+        draft: dict[str, dict[str, Any]],
+        defaults: dict[str, dict[str, Any]],
+        select_idx: int = -1,
+    ) -> None:
+        list_ctrl.DeleteAllItems()
+        for idx, action in enumerate(order):
+            entry = draft.get(action, defaults[action])
             shortcut = str(entry.get("shortcut") or "")
             enabled = bool(entry.get("enabled", True)) and bool(shortcut)
-            row = self.hk_list.InsertItem(idx, _(f"action.{action}"))
+            row = list_ctrl.InsertItem(idx, _(f"action.{action}"))
             disp_sc = format_shortcut_display(shortcut) if shortcut else _("settings.hk_empty_text")
-            self.hk_list.SetItem(row, 1, disp_sc)
-            self.hk_list.SetItem(row, 2, _("common.enabled") if enabled else _("common.disabled"))
-        if 0 <= select_idx < len(ACTION_ORDER):
-            self.hk_list.Select(select_idx)
-            self.hk_list.Focus(select_idx)
+            list_ctrl.SetItem(row, 1, disp_sc)
+            list_ctrl.SetItem(row, 2, _("common.enabled") if enabled else _("common.disabled"))
+        if 0 <= select_idx < len(order):
+            list_ctrl.Select(select_idx)
+            list_ctrl.Focus(select_idx)
+
+    def _refresh_hotkeys_list(self, select_idx: int = -1) -> None:
+        self._refresh_hk_table(self.hk_list, ACTION_ORDER, self._hotkeys_draft, DEFAULT_HOTKEYS, select_idx)
+
+    def _refresh_global_hotkeys_list(self, select_idx: int = -1) -> None:
+        self._refresh_hk_table(self.global_hk_list, GLOBAL_HOTKEY_ORDER, self._global_hotkeys_draft, DEFAULT_GLOBAL_HOTKEYS, select_idx)
+
+    def _edit_selected_global_hotkey(self) -> None:
+        idx = self.global_hk_list.GetFirstSelected()
+        if not (0 <= idx < len(GLOBAL_HOTKEY_ORDER)):
+            return
+        action = GLOBAL_HOTKEY_ORDER[idx]
+        cur = str(self._global_hotkeys_draft.get(action, {}).get("shortcut", ""))
+        with HotkeyCaptureDialog(self, _(f"action.{action}"), cur) as dlg:
+            if dlg.ShowModal() == wx.ID_OK:
+                new_sc = dlg.shortcut
+                self._global_hotkeys_draft[action] = {"shortcut": new_sc, "enabled": bool(new_sc)}
+                self._refresh_global_hotkeys_list(idx)
+
+    def _toggle_selected_global_hotkey(self) -> None:
+        idx = self.global_hk_list.GetFirstSelected()
+        if not (0 <= idx < len(GLOBAL_HOTKEY_ORDER)):
+            return
+        action = GLOBAL_HOTKEY_ORDER[idx]
+        entry = self._global_hotkeys_draft.setdefault(action, copy.deepcopy(DEFAULT_GLOBAL_HOTKEYS[action]))
+        if not entry.get("shortcut"):
+            return
+        entry["enabled"] = not bool(entry.get("enabled", True))
+        self._refresh_global_hotkeys_list(idx)
+
+    def _reset_all_global_hotkeys(self) -> None:
+        self._global_hotkeys_draft = copy.deepcopy(DEFAULT_GLOBAL_HOTKEYS)
+        self._refresh_global_hotkeys_list(0)
 
     def _selected_hk_action(self) -> tuple[int, str] | None:
         idx = self.hk_list.GetFirstSelected()
@@ -959,5 +1040,7 @@ class SettingsDialog(wx.Dialog):
         eng["check_app_updates_on_start"] = self.app_upd_startup_cb.GetValue()
 
         self.config.data["hotkeys"] = copy.deepcopy(self._hotkeys_draft)
+        self.config.data["global_hotkeys_enabled"] = self.global_hk_cb.GetValue()
+        self.config.data["global_hotkeys"] = copy.deepcopy(self._global_hotkeys_draft)
         self.config.save()
         self.EndModal(wx.ID_OK)

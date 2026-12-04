@@ -677,7 +677,7 @@ def test_v160_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import CommentItem, VideoItem
 
-    assert APP_VERSION == "1.6.0"
+    assert APP_VERSION.startswith("1.6.")
 
     # 1. Watch history, resume positions, search history persistence
     monkeypatch.setattr("app.auth_service.WATCH_HISTORY_FILE", tmp_path / "watch_history.json")
@@ -902,6 +902,86 @@ def test_v160_features(tmp_path: Path, monkeypatch) -> None:
         frame.Destroy()
     finally:
         app.Destroy()
+
+
+def test_v161_features(tmp_path: Path, monkeypatch) -> None:
+    from app.config import DEFAULT_GLOBAL_HOTKEYS
+    from app.hotkeys import GLOBAL_HOTKEY_ORDER, shortcut_to_win32
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem
+
+    assert APP_VERSION == "1.6.1"
+
+    # 1. Minimize to Tray hotkey + Win32 conversion + Global Hotkeys defaults
+    assert DEFAULT_HOTKEYS["minimize_tray"]["shortcut"] == "Ctrl+M"
+    hm = HotkeyManager(DEFAULT_HOTKEYS)
+    assert hm.match("Ctrl+M") == "minimize_tray"
+
+    for act in GLOBAL_HOTKEY_ORDER:
+        assert act in DEFAULT_GLOBAL_HOTKEYS
+    assert shortcut_to_win32("Ctrl+Shift+Alt+Space") == (wx.MOD_CONTROL | wx.MOD_ALT | wx.MOD_SHIFT, 0x20)
+    assert shortcut_to_win32("Ctrl+Shift+Alt+Left") == (wx.MOD_CONTROL | wx.MOD_ALT | wx.MOD_SHIFT, 0x25)
+    assert shortcut_to_win32("F6") == (0, 0x75)
+
+    # 2. Check no redundant ctx.remove_rating menu entry remains in MainFrame
+    mf_src = (PROJECT_ROOT / "app" / "ui" / "main_frame.py").read_text(encoding="utf-8")
+    assert 'ctx.remove_rating' not in mf_src
+
+    docs_dir = PROJECT_ROOT / "app" / "docs"
+    for lang in ("en", "ru", "tr", "az"):
+        assert "1.6.1" in (docs_dir / f"whatsnew_{lang}.html").read_text(encoding="utf-8")
+
+    # 3. SettingsDialog global hotkeys toggle + MainFrame global registration + _global_download clipboard
+    cfg = ConfigManager(path=tmp_path / "cfg_v161.json")
+    cfg.set("speech_announcements", False)
+
+    app = wx.App(False)
+    try:
+        sdlg = SettingsDialog(None, cfg)
+        assert sdlg.global_hk_cb.GetValue() is False
+        assert sdlg.global_hk_panel.IsShown() is False
+        sdlg.global_hk_cb.SetValue(True)
+        sdlg._sync_global_hk_visibility(layout=True)
+        assert sdlg.global_hk_panel.IsShown() is True
+        assert sdlg.global_hk_list.GetItemCount() == len(GLOBAL_HOTKEY_ORDER)
+        sdlg.Destroy()
+
+        cfg.set("global_hotkeys_enabled", True)
+        frame = MainFrame(cfg)
+        try:
+            assert bool(frame._global_hotkey_actions)
+            frame._dispatch_action("minimize_tray")
+            assert frame.IsShown() is False
+
+            # _global_download picks clipboard YouTube URL when inactive
+            pasted: list[tuple[str, str]] = []
+            monkeypatch.setattr(frame, "IsActive", lambda: False)
+            monkeypatch.setattr(frame, "_read_clipboard_url", lambda: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+            monkeypatch.setattr(frame, "_download_pasted_url", lambda u, m: pasted.append((u, m)))
+            frame._global_download("audio")
+            assert pasted == [("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "audio")]
+
+            # _global_download falls back to current playing item if no URL in clipboard
+            started: list[tuple[str, str, str]] = []
+            monkeypatch.setattr(frame, "_read_clipboard_url", lambda: "")
+            frame._current_item = VideoItem(video_id="v1", title="Current", url="https://www.youtube.com/watch?v=v1")
+            monkeypatch.setattr(
+                frame.download_manager,
+                "start_download",
+                lambda t, u, m, **kw: started.append((t, u, m)),
+            )
+            frame._global_download("video")
+            assert started == [("Current", "https://www.youtube.com/watch?v=v1", "video")]
+        finally:
+            frame._quit_app()
+            real_close = wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW)
+            frame._on_close(real_close)
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
 
 
 

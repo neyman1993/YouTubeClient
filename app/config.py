@@ -61,12 +61,25 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "sort_date": {"shortcut": "Ctrl+5", "enabled": True},
     "open_settings": {"shortcut": "Ctrl+,", "enabled": True},
     "open_user_guide": {"shortcut": "F1", "enabled": True},
+    "minimize_tray": {"shortcut": "Ctrl+M", "enabled": True},
+}
+
+DEFAULT_GLOBAL_HOTKEYS: dict[str, dict[str, Any]] = {
+    "toggle_pause": {"shortcut": "Ctrl+Shift+Alt+Space", "enabled": True},
+    "next_track": {"shortcut": "Ctrl+Shift+Alt+N", "enabled": True},
+    "prev_track": {"shortcut": "Ctrl+Shift+Alt+P", "enabled": True},
+    "seek_backward": {"shortcut": "Ctrl+Shift+Alt+Left", "enabled": True},
+    "seek_forward": {"shortcut": "Ctrl+Shift+Alt+Right", "enabled": True},
+    "download_audio": {"shortcut": "Ctrl+Shift+Alt+A", "enabled": True},
+    "download_video": {"shortcut": "Ctrl+Shift+Alt+V", "enabled": True},
 }
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "language": "system",
     "theme": "system",
     "minimize_to_tray": False,
+    "global_hotkeys_enabled": False,
+    "global_hotkeys": copy.deepcopy(DEFAULT_GLOBAL_HOTKEYS),
     "speech_announcements": True,
     "speech_categories": {
         "search": True,

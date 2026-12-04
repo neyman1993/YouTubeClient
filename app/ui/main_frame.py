@@ -17,14 +17,16 @@ import wx.adv
 from app.accessibility import copy_text_to_clipboard, speaker
 from app.app_updater import check_app_updates
 from app.auth_service import AuthAndSubscriptionsService
-from app.config import ConfigManager
+from app.config import DEFAULT_GLOBAL_HOTKEYS, ConfigManager
 from app.engine_updater import check_all_engine_updates, install_engine_update
 from app.error_logger import error_logger
 from app.hotkeys import (
+    GLOBAL_HOTKEY_ORDER,
     HotkeyManager,
     TEXT_SAFE_PASS_KEYS,
     format_shortcut_display,
     key_event_to_shortcut,
+    shortcut_to_win32,
 )
 from app.i18n import _, i18n
 from app.paths import APP_DIR, DOCS_DIR
@@ -163,6 +165,7 @@ class MainFrame(wx.Frame):
         self._has_more: bool = False
         self._paging_seq: int = 0
         self._media_hotkey_ids: list[int] = []
+        self._global_hotkey_actions: dict[int, str] = {}
         self._current_chapters: list[dict] = []
         self._filter_query: str = ""
         self._sleep_seconds_left: int = 0
@@ -183,6 +186,7 @@ class MainFrame(wx.Frame):
 
         self._apply_video_panel_visibility()
         self.Bind(wx.EVT_HOTKEY, self._on_global_media_hotkey)
+        self._sync_global_hotkeys()
 
         self.ui_timer = wx.Timer(self)
         self.Bind(wx.EVT_TIMER, self._on_ui_timer, self.ui_timer)
@@ -332,7 +336,7 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_file, self._lbl_with_hk(_("menu.file.downloads"), "open_downloads"), self._open_downloads_dialog)
         m_file.AppendSeparator()
         self._add_menu_item(m_file, self._lbl_with_hk(_("menu.file.settings"), "open_settings"), self._open_settings)
-        self._add_menu_item(m_file, _("menu.file.minimize_tray"), self._minimize_to_tray)
+        self._add_menu_item(m_file, self._lbl_with_hk(_("menu.file.minimize_tray"), "minimize_tray"), self._minimize_to_tray)
         m_file.AppendSeparator()
         self._add_menu_item(m_file, _("menu.file.exit"), self._quit_app)
         mb.Append(m_file, _("menu.file"))
@@ -535,7 +539,9 @@ class MainFrame(wx.Frame):
             except Exception:
                 pass
 
-    def _unregister_media_hotkeys(self) -> None:
+    def _unregister_media_hotkeys(self, force: bool = False) -> None:
+        if not force and bool(self.config.get("global_hotkeys_enabled", default=False)):
+            return
         if sys.platform != "win32" or not self._media_hotkey_ids:
             return
         for hk_id in list(self._media_hotkey_ids):
@@ -545,15 +551,89 @@ class MainFrame(wx.Frame):
                 pass
         self._media_hotkey_ids.clear()
 
+    def _unregister_custom_global_hotkeys(self) -> None:
+        if sys.platform != "win32" or not self._global_hotkey_actions:
+            return
+        for hk_id in list(self._global_hotkey_actions):
+            try:
+                self.UnregisterHotKey(hk_id)
+            except Exception:
+                pass
+        self._global_hotkey_actions.clear()
+
+    def _sync_global_hotkeys(self) -> None:
+        self._unregister_custom_global_hotkeys()
+        if sys.platform != "win32":
+            return
+        if not bool(self.config.get("global_hotkeys_enabled", default=False)):
+            if not (hasattr(self, "player") and self.player.has_media()):
+                self._unregister_media_hotkeys(force=True)
+            return
+        self._register_media_hotkeys()
+        cfg_map = self.config.get("global_hotkeys", default=DEFAULT_GLOBAL_HOTKEYS) or DEFAULT_GLOBAL_HOTKEYS
+        for idx, action in enumerate(GLOBAL_HOTKEY_ORDER):
+            entry = cfg_map.get(action, DEFAULT_GLOBAL_HOTKEYS.get(action, {}))
+            if not entry.get("enabled", True):
+                continue
+            sc = str(entry.get("shortcut") or "")
+            parsed = shortcut_to_win32(sc)
+            if not parsed:
+                continue
+            mods, vk = parsed
+            hk_id = 9201 + idx
+            try:
+                if self.RegisterHotKey(hk_id, mods, vk):
+                    self._global_hotkey_actions[hk_id] = action
+            except Exception:
+                pass
+
+    def _read_clipboard_url(self) -> str:
+        text = ""
+        try:
+            if wx.TheClipboard.Open():
+                try:
+                    data = wx.TextDataObject()
+                    if wx.TheClipboard.GetData(data):
+                        text = data.GetText().strip()
+                finally:
+                    wx.TheClipboard.Close()
+        except Exception:
+            pass
+        if text and ("youtube.com/" in text.lower() or "youtu.be/" in text.lower()):
+            return text.splitlines()[0].strip()
+        return ""
+
+    def _global_download(self, mode: str) -> None:
+        if not self.IsActive():
+            clip_url = self._read_clipboard_url()
+            if clip_url:
+                self._download_pasted_url(clip_url, mode)
+                return
+            if self._current_item and self._current_item.url:
+                self.download_manager.start_download(
+                    self._current_item.title,
+                    self._current_item.url,
+                    mode,
+                    allow_playlist=False,
+                )
+                return
+        self._download_selected(mode)
+
     def _on_global_media_hotkey(self, event: wx.KeyEvent) -> None:
-        entry = self._MEDIA_HOTKEY_MAP.get(event.GetId())
-        if not entry:
+        hk_id = event.GetId()
+        if hk_id in self._MEDIA_HOTKEY_MAP:
+            action = self._MEDIA_HOTKEY_MAP[hk_id][0]
+        elif hk_id in self._global_hotkey_actions:
+            action = self._global_hotkey_actions[hk_id]
+        else:
             event.Skip()
             return
-        action = entry[0]
+
         if action == "toggle_pause":
             if self.player.has_media():
                 self._action_toggle_pause()
+            else:
+                self._play_selected(audio_only=None)
         elif action == "stop_playback":
             if self.player.has_media():
                 self._action_stop()
@@ -561,6 +641,14 @@ class MainFrame(wx.Frame):
             self._play_relative_track(1)
         elif action == "prev_track":
             self._play_relative_track(-1)
+        elif action == "seek_backward":
+            self._action_seek(big=False, forward=False)
+        elif action == "seek_forward":
+            self._action_seek(big=False, forward=True)
+        elif action == "download_audio":
+            self._global_download("audio")
+        elif action == "download_video":
+            self._global_download("video")
 
     def _dispatch_action(self, action: str) -> None:
         handlers: dict[str, Callable[[], None]] = {
@@ -615,6 +703,7 @@ class MainFrame(wx.Frame):
             "sort_date": lambda: self._set_sort_mode("date"),
             "open_settings": self._open_settings,
             "open_user_guide": self._open_user_guide_dialog,
+            "minimize_tray": self._minimize_to_tray,
         }
         fn = handlers.get(action)
         if fn:
@@ -1080,8 +1169,6 @@ class MainFrame(wx.Frame):
                 self._add_menu_item(rate_sub, _("ctx.undislike"), lambda: self._rate_selected("none"))
             else:
                 self._add_menu_item(rate_sub, _("ctx.dislike"), lambda: self._rate_selected("dislike"))
-            if not cur_rating:
-                self._add_menu_item(rate_sub, _("ctx.remove_rating"), lambda: self._rate_selected("none"))
             menu.AppendSubMenu(rate_sub, _("ctx.group_rating"))
 
             fav_lbl = _("ctx.remove_favorite") if self.auth.is_favorite(item.video_id or item.url) else _("ctx.add_favorite")
@@ -2433,6 +2520,7 @@ class MainFrame(wx.Frame):
                 speaker.apply_config(self.config)
                 error_logger.apply_config(self.config)
                 self.hotkeys.load_from_config(self.config.get("hotkeys", default={}))
+                self._sync_global_hotkeys()
                 self.player.apply_settings()
                 self.vol_lbl.SetLabel(f"Vol: {self.player.get_volume()}% | {self.player.get_speed():.2f}x")
                 self._apply_video_panel_visibility()
@@ -2637,6 +2725,7 @@ class MainFrame(wx.Frame):
         speaker.say(msg, category="actions")
 
     def _minimize_to_tray(self) -> None:
+        self._exit_fullscreen_if_active()
         self.Hide()
 
     def _restore_from_tray(self) -> None:
@@ -2665,7 +2754,8 @@ class MainFrame(wx.Frame):
             self._minimize_to_tray()
             return
         self._save_current_resume_pos()
-        self._unregister_media_hotkeys()
+        self._unregister_custom_global_hotkeys()
+        self._unregister_media_hotkeys(force=True)
         self.sleep_timer.Stop()
         self.ui_timer.Stop()
         if getattr(self, "_tray_icon", None):

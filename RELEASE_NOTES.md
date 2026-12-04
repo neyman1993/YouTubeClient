@@ -1,31 +1,23 @@
 [lang:ru]
-### Что нового в версии 1.6.0:
-- **Лента подписок (`Ctrl+Shift+S`), «Смотреть позже» и история просмотра**: с автоматическим запоминанием позиции и продолжением с места остановки
-- **Навигация по главам (`G`, `Ctrl+Alt+Стрелки`) и озвучивание времени (`Ctrl+Shift+T`)**: прошедшее, оставшееся и общая длительность
-- **Полноэкранный режим видео (`F11` / `Alt+Enter`), таймер сна и сворачивание в трей**
-- **Ответы на комментарии и публикация комментария** при входе через Google, а также **переименование/удаление плейлистов** и удаление видео из плейлиста
-- **Просмотр/сохранение субтитров**, **история поиска (`Ctrl+Shift+H`)**, **локальный фильтр списка (`Ctrl+Shift+F`)** и **скачивание фрагмента (от/до)**
+### Что нового в версии 1.6.1:
+- **Горячая клавиша сворачивания в трей (`Ctrl+M`)**: настраивается в разделе «Настройки → Горячие клавиши» и отображается в меню «Файл»
+- **Флажок «Глобальные горячие клавиши»**: в разделе «Настройки → Горячие клавиши» можно включить работу клавиш в фоне (Плей/Пауза, След./Пред. трек, Перемотка назад/вперёд, Скачать аудио/видео из текущей/скопированной ссылки и мультимедийные кнопки)
+- **Упрощённое меню оценки видео**: оставлены только 2 пункта — Лайк/Снять лайк и Дизлайк/Снять дизлайк без лишней кнопки «Убрать оценку»
 
 [lang:tr]
-### Sürüm 1.6.0 yenilikleri:
-- **Abonelik Akışı (`Ctrl+Shift+S`), «Daha Sonra İzle» ve İzleme Geçmişi**: oynatma konumunu otomatik kaydetme ve kaldığı yerden devam etme ile
-- **Video bölümleri (`G`, `Ctrl+Alt+Ok`) ve süre seslendirme (`Ctrl+Shift+T`)**: geçen, kalan ve toplam süre
-- **Tam ekran video (`F11` / `Alt+Enter`), uyku zamanlayıcısı ve sistem tepsisine gizleme**
-- **Yorum yanıtları ve yeni yorum gönderme** (Google hesabı ile), ayrıca **oynatma listesi yeniden adlandırma/silme** ve listeden video kaldırma
-- **Altyazı görüntüleme/kaydetme**, **arama geçmişi (`Ctrl+Shift+H`)**, **liste içi filtre (`Ctrl+Shift+F`)** ve **belirli aralık (klip) indirme**
+### Sürüm 1.6.1 yenilikleri:
+- **Sistem tepsisine gizleme kısayolu (`Ctrl+M`)**: «Ayarlar → Kısayol Tuşları» bölümünde özelleştirilebilir ve Dosya menüsünde gösterilir
+- **«Genel (arka plan) kısayol tuşlarını etkinleştir» onay kutusu**: Ayarlar → Kısayollar altında Oynat/Duraklat, Sonraki/Önceki parça, İleri/Geri sarma, Ses/Video indirme ve medya tuşlarının arka planda çalışmasını sağlar
+- **Sadeleştirilmiş değerlendirme menüsü**: Gereksiz «Puanı Kaldır» öğesi kaldırıldı; yalnızca Beğen/Beğeniyi Kaldır ve Beğenme/Beğenmemeyi Kaldır yer alır
 
 [lang:en]
-### What's new in v1.6.0:
-- **Subscriptions Feed (`Ctrl+Shift+S`), Watch Later, and Watch History**: with automatic playback position saving and resume
-- **Chapters Navigation (`G`, `Ctrl+Alt+Left/Right`) and Elapsed/Remaining Time (`Ctrl+Shift+T`)**
-- **Fullscreen Video (`F11` / `Alt+Enter`), Sleep Timer, and Minimize to System Tray**
-- **Comment Replies Viewer & Posting Top-Level Comments** when signed in with Google, plus **Online Playlist Rename/Delete** & **Remove Video from Playlist**
-- **Subtitles / Transcript Viewer & Saver**, **Search History (`Ctrl+Shift+H`)**, **Local List Filter (`Ctrl+Shift+F`)**, and **Clip Range Download**
+### What's new in v1.6.1:
+- **Minimize to Tray hotkey (`Ctrl+M`)**: customizable in Settings → Hotkeys and shown in File menu
+- **Global Hotkeys toggle & bindings**: checkbox in Settings → Hotkeys enables background shortcuts (Play/Pause, Next/Previous track, Seek backward/forward, Download Audio/Video, plus continuous hardware media keys)
+- **Cleaner video rating submenu**: removed redundant "Remove Rating" item, leaving only the two adaptive Like/Unlike and Dislike/Undislike options
 
 [lang:az]
-### 1.6.0 versiyasındakı yeniliklər:
-- **Abunəlik Lenti (`Ctrl+Shift+S`), «Sonra İzlə» və İzləmə Tarixçəsi**: oxutma mövqeyini avtomatik yadda saxlamaqla
-- **Video bölmələri (`G`, `Ctrl+Alt+Ox`) və vaxtın səsləndirilməsi (`Ctrl+Shift+T`)**: keçən, qalan və ümumi vaxt
-- **Tam ekran video (`F11` / `Alt+Enter`), yuxu taymeri və sistem panelinə yığma**
-- **Şərh cavabları və yeni şərh yazmaq** (Google hesabı ilə), həmçinin **pleylisti adlandırma/silmə** və videonu siyahıdan çıxarma
-- **Altyazılara baxış/saxlama**, **axtarış tarixçəsi (`Ctrl+Shift+H`)**, **siyahı daxili filtr (`Ctrl+Shift+F`)** və **hissə (klip) yükləmə**
+### 1.6.1 versiyasındakı yeniliklər:
+- **Sistem panelinə yığmaq üçün qısayol (`Ctrl+M`)**: Sazlamalar → Qaynar düymələr bölməsində dəyişdirilə bilər və Fayl menyusunda görünür
+- **«Qlobal (arxa fon) qaynar düymələri aktivləşdir» qutusu**: Oynat/Fasilə, Növbəti/Əvvəlki trek, İrəli/Geri çək, Audio/Video yükləmə və media düymələrinin proqram arxa fonda olarkən işləməsini təmin edir
+- **Sadələşdirilmiş qiymətləndirmə menyusu**: artıq «Qiyməti sil» bəndi çıxarıldı; yalnız Bəyən/Sil və Bəyənmə/Sil seçimləri qaldı
