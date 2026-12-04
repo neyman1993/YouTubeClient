@@ -201,12 +201,14 @@ class SettingsDialog(wx.Dialog):
         vbox.Add(self.minimize_tray_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
         self.notif_startup_cb = wx.CheckBox(page, label=_("settings.notif_check_on_start"))
-        self.notif_startup_cb.SetValue(bool(self.config.get("notifications", "check_on_start", default=True)))
+        self.notif_startup_cb.SetValue(bool(self.config.get("notifications", "check_on_start", default=False)))
         vbox.Add(self.notif_startup_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
         self.notif_popup_cb = wx.CheckBox(page, label=_("settings.notif_show_popup"))
-        self.notif_popup_cb.SetValue(bool(self.config.get("notifications", "show_popup", default=False)))
+        self.notif_popup_cb.SetValue(bool(self.config.get("notifications", "show_popup", default=True)))
         vbox.Add(self.notif_popup_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12)
+        self._general_page = page
+        self._sync_notif_visibility(layout=False)
 
         log_row = wx.BoxSizer(wx.HORIZONTAL)
         self.error_log_cb = wx.CheckBox(page, label=_("settings.error_log_enable"))
@@ -216,11 +218,19 @@ class SettingsDialog(wx.Dialog):
         log_row.Add(self.error_log_open_btn, 0)
         vbox.Add(log_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
 
+        self.notif_startup_cb.Bind(wx.EVT_CHECKBOX, lambda _e: self._sync_notif_visibility(layout=True))
         self.error_log_cb.Bind(wx.EVT_CHECKBOX, self._on_toggle_error_log)
         self.error_log_open_btn.Bind(wx.EVT_BUTTON, lambda _e: os.startfile(str(DATA_DIR)) if DATA_DIR.exists() else None)
 
         page.SetSizer(vbox)
         self.notebook.AddPage(page, _("settings.tab.general"))
+
+    def _sync_notif_visibility(self, layout: bool = True) -> None:
+        show = bool(self.notif_startup_cb.GetValue())
+        self.notif_popup_cb.Enable(show)
+        self.notif_popup_cb.Show(show)
+        if layout and hasattr(self, "_general_page"):
+            self._general_page.Layout()
 
     def _on_toggle_error_log(self, _event: wx.CommandEvent) -> None:
         if self.error_log_cb.GetValue():
@@ -479,9 +489,7 @@ class SettingsDialog(wx.Dialog):
         eq_row.Add(wx.StaticText(page, label=_("eq.preset_label")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         self.eq_preset_choice = wx.Choice(page, choices=[_(f"eq.preset.{c}") for c in EQ_PRESET_CODES])
         self.eq_preset_choice.SetSelection(EQ_PRESET_CODES.index(self._eq_preset_draft))
-        self.eq_customize_btn = wx.Button(page, label=_("settings.eq_configure_btn"))
-        eq_row.Add(self.eq_preset_choice, 1, wx.RIGHT, 8)
-        eq_row.Add(self.eq_customize_btn, 0)
+        eq_row.Add(self.eq_preset_choice, 1)
         vbox.Add(eq_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 8)
 
         self.pb_norm_audio_cb = wx.CheckBox(page, label=_("eq.normalize"))
@@ -489,7 +497,6 @@ class SettingsDialog(wx.Dialog):
         vbox.Add(self.pb_norm_audio_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
         self.eq_preset_choice.Bind(wx.EVT_CHOICE, self._on_eq_preset_choice)
-        self.eq_customize_btn.Bind(wx.EVT_BUTTON, lambda _e: self._open_eq_dialog())
         self.pb_norm_audio_cb.Bind(wx.EVT_CHECKBOX, self._on_eq_norm_cb)
 
         path_row = wx.BoxSizer(wx.HORIZONTAL)

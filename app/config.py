@@ -135,8 +135,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "error_log_enabled": False,
     },
     "notifications": {
-        "check_on_start": True,
-        "show_popup": False,
+        "check_on_start": False,
+        "show_popup": True,
     },
     "engine": {
         "js_runtime": "auto",  # auto | quickjs | deno | node | none

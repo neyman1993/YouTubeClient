@@ -1,27 +1,19 @@
 [lang:ru]
-### Что нового в версии 1.8.0:
-- **Ускоренный поиск и постраничная дозагрузка**: быстрый поиск напрямую через YouTube InnerTube с сохранением позиции и подгрузкой следующих страниц без повторного скачивания начала списка
-- **Разделы канала — Трансляции и Shorts**: в контекстном меню канала и видео добавлены «Трансляции канала» (`/streams`) и «Shorts канала» (`/shorts`)
-- **Переход к точному времени (`Ctrl+G`) и закладки с заметками (`Ctrl+Shift+B` / `Ctrl+Alt+B`)**: быстрый прыжок к нужной минуте/секунде и список личных закладок
-- **Полезные доработки**: скачивание субтитров (`.srt`) вместе с видео в Настройки → Загрузки, кнопки «Повторить» и «Очистить завершённые» в Менеджере загрузок (`Ctrl+J`), выбор предпочитаемого языка аудиодорожки и запоминание выбранной дорожки для каждого видео
+### Что нового в версии 1.8.1:
+- **Настройки → Плеер**: убрана лишняя кнопка «Настроить эквалайзер...» рядом со списком пресетов (для настройки вручную выберите «Пользовательский...» в выпадающем списке или нажмите `Ctrl+Shift+E`)
+- **Настройки → Общие (Уведомления о подписках)**: проверка новинок при запуске теперь по умолчанию выключена и не выполняется без подключённого аккаунта/подписок; второй флажок (показывать найденные новинки сразу окном, по умолчанию включён) теперь появляется только при включении первого флажка
 
 [lang:tr]
-### Sürüm 1.8.0 yenilikleri:
-- **Daha hızlı arama ve sayfalı devam yükleme**: YouTube InnerTube üzerinden hızlı doğrudan arama (ve başa dönmeden anında devam yükleme)
-- **Kanal Canlı Yayın Arşivi ve Shorts**: kanal/video bağlam menüsüne «Kanal Canlı Yayınları» (`/streams`) ve «Kanal Shorts» (`/shorts`) eklendi
-- **Belirli zamana git (`Ctrl+G`) ve zaman yer imleri (`Ctrl+Shift+B` / `Ctrl+Alt+B`)**: istediğiniz dakika/saniyeye atlayın veya notlu yer imleri kaydedin
-- **Faydalı geliştirmeler**: videoyla birlikte `.srt` altyazı indirme, İndirme Yöneticisinde (`Ctrl+J`) «Yeniden Dene» / «Tamamlananları Temizle», tercih edilen dublaj dili ve video başına ses parçası hatırlama
+### Sürüm 1.8.1 yenilikleri:
+- **Ayarlar → Oynatıcı**: ön ayar açılır listesinin yanındaki gereksiz «Özel Ekolayzır...» düğmesi kaldırıldı (`Özel...` seçildiğinde veya `Ctrl+Shift+E` ile doğrudan açılır)
+- **Ayarlar → Genel (Abonelik Bildirimleri)**: açılışta denetleme varsayılan olarak kapalıdır ve hesap/abonelik yoksa deneme yapmaz; ikinci onay kutusu (yeni videolar bulunduğunda pencere göster, varsayılan olarak işaretli) artık yalnızca ilk kutu işaretlendiğinde görünür
 
 [lang:en]
-### What's new in v1.8.0:
-- **Faster Search & Continuation Paging**: direct YouTube InnerTube search (~2x+ faster) with instant next-page continuation loading and search publish dates
-- **Channel Streams & Shorts Tabs**: added "Open Channel Streams / Live Archive" (`/streams`) and "Open Channel Shorts" (`/shorts`) to channel & video context menus
-- **Go to Time (`Ctrl+G`) & Personal Video Bookmarks (`Ctrl+Shift+B` / `Ctrl+Alt+B`)**: jump directly to any timestamp or save/reopen noted bookmarks
-- **Helpful Refinements**: optional `.srt` subtitle download with videos (Settings → Downloads), "Retry Failed" & "Clear Finished" buttons in Download Manager (`Ctrl+J`), preferred audio dub language setting, and per-video manual audio track memory
+### What's new in v1.8.1:
+- **Settings → Playback**: removed the redundant "Custom Equalizer..." button next to the presets dropdown (selecting "Custom..." or pressing `Ctrl+Shift+E` opens it directly)
+- **Settings → General (Notifications)**: startup subscription check defaults to Off and skips cleanly when no account/subscriptions exist; the secondary "Show result prompt" checkbox defaults to On and appears dynamically only when startup checking is enabled
 
 [lang:az]
-### 1.8.0 versiyasındakı yeniliklər:
-- **Daha sürətli axtarış və səhifəli yükləmə**: YouTube InnerTube üzərindən birbaşa sürətli axtarış və siyahını yenidən yükləmədən növbəti səhifələri açmaq
-- **Kanalın Yayımları və Shorts bölmələri**: kanal/video kontekst menyusuna «Kanal yayımları» (`/streams`) və «Kanal Shorts» (`/shorts`) əlavə edildi
-- **Dəqiq vaxta keçid (`Ctrl+G`) və şəxsi əlfəcinlər (`Ctrl+Shift+B` / `Ctrl+Alt+B`)**: istənilən dəqiqəyə keçin və ya qeydli əlfəcinlər saxlayın
-- **Faydalı təkmilləşdirmələr**: video ilə birlikdə `.srt` altyazı yükləmə, Yükləmə menecerində (`Ctrl+J`) «Təkrar yoxla» və «Tamamlanmışları təmizlə» düymələri, üstünlük verilən dublyaj dili və video üçün səs yolunun yadda saxlanması
+### 1.8.1 versiyasındakı yeniliklər:
+- **Sazlamalar → Pleyer**: preset siyahısının yanındakı artıq «Fərdi ekvalayzer...» düyməsi çıxarıldı (`Fərdi...` seçdikdə və ya `Ctrl+Shift+E` ilə birbaşa açılır)
+- **Sazlamalar → Ümumi (Abunəlik Bildirişləri)**: başlanğıcda yoxlama susmaya görə bağlıdır və hesab/abunəlik yoxdursa cəhd etmir; ikinci qutu (nəticə pəncərəsini göstər, susmaya görə aktiv) yalnız birinci qutu seçildikdə görünür

@@ -214,7 +214,7 @@ class MainFrame(wx.Frame):
             or self.config.get("engine", "auto_update_ytdlp_on_start", default=False)
             or self.config.get("engine", "auto_update_engines_on_start", default=True)
             or self.config.get("engine", "check_app_updates_on_start", default=True)
-            or self.config.get("notifications", "check_on_start", default=True)
+            or self.config.get("notifications", "check_on_start", default=False)
         ):
             self._silent_startup_update_check()
 
@@ -2198,7 +2198,7 @@ class MainFrame(wx.Frame):
                     self._tray_icon.ShowBalloon(_("app.title"), msg, 5000, wx.ICON_INFORMATION)
                 except Exception:
                     pass
-            if self.config.get("notifications", "show_popup", default=False) and self.IsShownOnScreen():
+            if self.config.get("notifications", "show_popup", default=True) and self.IsShownOnScreen():
                 ans = wx.MessageBox(
                     _("notif.popup_prompt", count=len(new_items)),
                     _("app.title"),
@@ -2871,7 +2871,7 @@ class MainFrame(wx.Frame):
         auto_yt = bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False))
         auto_engines = bool(self.config.get("engine", "auto_update_engines_on_start", default=True))
         yt_ch = str(self.config.get("engine", "ytdlp_channel", default="stable") or "stable")
-        check_notifs = bool(self.config.get("notifications", "check_on_start", default=True))
+        check_notifs = bool(self.config.get("notifications", "check_on_start", default=False))
 
         def _worker() -> None:
             if check_notifs and (self.auth.get_subscriptions() or self.auth.is_google_signed_in()):

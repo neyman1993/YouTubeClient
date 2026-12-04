@@ -1108,7 +1108,7 @@ def test_v180_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem, parse_duration_seconds
 
-    assert APP_VERSION == "1.8.0"
+    assert APP_VERSION.startswith("1.")
 
     # 1. Fast InnerTube search parser & duration helper & channel tabs (/streams, /shorts)
     assert parse_duration_seconds("12:34") == 754.0
@@ -1277,6 +1277,46 @@ def test_v180_features(tmp_path: Path, monkeypatch) -> None:
         finally:
             frame._quit_app()
             frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v181_features(tmp_path: Path) -> None:
+    import wx
+
+    from app.config import ConfigManager, DEFAULT_CONFIG
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+
+    assert APP_VERSION == "1.8.1"
+    assert DEFAULT_CONFIG["notifications"] == {"check_on_start": False, "show_popup": True}
+
+    cfg = ConfigManager(path=tmp_path / "cfg_v181.json")
+    assert cfg.get("notifications", "check_on_start") is False
+    assert cfg.get("notifications", "show_popup") is True
+
+    app = wx.App(False)
+    try:
+        frame = wx.Frame(None)
+        try:
+            sdlg = SettingsDialog(frame, cfg)
+            try:
+                assert not hasattr(sdlg, "eq_customize_btn")
+                assert sdlg.notif_startup_cb.GetValue() is False
+                assert sdlg.notif_popup_cb.IsShown() is False
+                assert sdlg.notif_popup_cb.GetValue() is True
+
+                sdlg.notif_startup_cb.SetValue(True)
+                sdlg._sync_notif_visibility(layout=True)
+                assert sdlg.notif_popup_cb.IsShown() is True
+
+                sdlg.notif_startup_cb.SetValue(False)
+                sdlg._sync_notif_visibility(layout=True)
+                assert sdlg.notif_popup_cb.IsShown() is False
+            finally:
+                sdlg.Destroy()
+        finally:
             frame.Destroy()
     finally:
         app.Destroy()
