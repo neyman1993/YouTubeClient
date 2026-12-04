@@ -1289,7 +1289,7 @@ def test_v181_features(tmp_path: Path) -> None:
     from app.ui.settings_dialog import SettingsDialog
     from app.version import APP_VERSION
 
-    assert APP_VERSION == "1.8.1"
+    assert APP_VERSION.startswith("1.")
     assert DEFAULT_CONFIG["notifications"] == {"check_on_start": False, "show_popup": True}
 
     cfg = ConfigManager(path=tmp_path / "cfg_v181.json")
@@ -1302,7 +1302,7 @@ def test_v181_features(tmp_path: Path) -> None:
         try:
             sdlg = SettingsDialog(frame, cfg)
             try:
-                assert not hasattr(sdlg, "eq_customize_btn")
+                assert sdlg.eq_customize_btn.IsShown() is False
                 assert sdlg.notif_startup_cb.GetValue() is False
                 assert sdlg.notif_popup_cb.IsShown() is False
                 assert sdlg.notif_popup_cb.GetValue() is True
@@ -1317,6 +1317,115 @@ def test_v181_features(tmp_path: Path) -> None:
             finally:
                 sdlg.Destroy()
         finally:
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v182_features(tmp_path: Path) -> None:
+    import wx
+
+    from app.config import ConfigManager, DEFAULT_CONFIG
+    from app.ui.details_dialogs import EQ_PRESET_CODES
+    from app.ui.main_frame import MainFrame, SEARCH_TYPE_CHOICES
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import YouTubeService
+
+    assert APP_VERSION == "1.8.2"
+    assert DEFAULT_CONFIG["playback"]["remember_position"] is False
+    assert DEFAULT_CONFIG["playback"]["remember_speed"] is False
+    assert DEFAULT_CONFIG["playback"]["remember_audio_track"] is False
+
+    cfg = ConfigManager(path=tmp_path / "cfg_v182.json")
+    cfg.set("speech_announcements", False)
+    yt = YouTubeService(cfg)
+
+    # 1. Channel /podcasts normalization
+    pod_url = yt._normalize_channel_tab_url("UC1234567890123456789012", "podcasts")
+    assert pod_url == "https://www.youtube.com/channel/UC1234567890123456789012/podcasts"
+    assert yt._normalize_channel_tab_url(pod_url, "videos") == "https://www.youtube.com/channel/UC1234567890123456789012/videos"
+
+    # 2. Shorts search renderer parser & Podcasts YTM item parser
+    short_item = yt._parse_innertube_search_item(
+        {
+            "shortsLockupViewModel": {
+                "entityId": "shorts-shelf-item-abc123XYZ",
+                "onTap": {"innertubeCommand": {"reelWatchEndpoint": {"videoId": "abc123XYZ"}}},
+                "overlayMetadata": {
+                    "primaryText": {"content": "Quick Test Short"},
+                    "secondaryText": {"content": "12K views"},
+                },
+            }
+        },
+        "shorts",
+    )
+    assert short_item is not None
+    assert short_item.video_id == "abc123XYZ"
+    assert short_item.url == "https://www.youtube.com/shorts/abc123XYZ"
+    assert short_item.title == "Quick Test Short"
+
+    pod_show = yt._parse_ytm_music_item(
+        {
+            "musicResponsiveListItemRenderer": {
+                "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Deep Tech Pod"}]}}},
+                    {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                            "text": {
+                                "runs": [
+                                    {
+                                        "text": "Tech Host",
+                                        "navigationEndpoint": {"browseEndpoint": {"browseId": "UC1234567890123456789012"}},
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                ],
+                "navigationEndpoint": {"browseEndpoint": {"browseId": "MPSPPL_POD_123"}},
+            }
+        }
+    )
+    assert pod_show is not None
+    assert pod_show.item_type == "playlist"
+    assert pod_show.video_id == "PL_POD_123"
+    assert pod_show.url == "https://www.youtube.com/playlist?list=PL_POD_123"
+    assert pod_show.channel == "Tech Host"
+
+    # 3. Search choices & docs coverage
+    codes = [c for c, _lbl in SEARCH_TYPE_CHOICES]
+    assert "shorts" in codes and "podcast" in codes
+    docs_dir = PROJECT_ROOT / "app" / "docs"
+    for lang in ("en", "ru", "tr", "az"):
+        assert "1.8.2" in (docs_dir / f"whatsnew_{lang}.html").read_text(encoding="utf-8")
+
+    # 4. SettingsDialog conditional EQ Configure button + defaults + MainFrame handler
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            assert hasattr(frame, "_open_selected_channel_podcasts")
+            sdlg = SettingsDialog(frame, cfg)
+            try:
+                assert sdlg.pb_remember_pos_cb.GetValue() is False
+                assert sdlg.pb_remember_speed_cb.GetValue() is False
+                assert sdlg.pb_remember_track_cb.GetValue() is False
+                assert sdlg.eq_customize_btn.IsShown() is False
+            finally:
+                sdlg.Destroy()
+
+            cfg.set("playback", "eq_preset", "custom")
+            sdlg2 = SettingsDialog(frame, cfg)
+            try:
+                assert sdlg2.eq_preset_choice.GetSelection() == EQ_PRESET_CODES.index("custom")
+                assert sdlg2.eq_customize_btn.IsShown() is True
+                assert sdlg2.eq_customize_btn.IsEnabled() is True
+            finally:
+                sdlg2.Destroy()
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
             frame.Destroy()
     finally:
         app.Destroy()

@@ -1,19 +1,27 @@
 [lang:ru]
-### Что нового в версии 1.8.1:
-- **Настройки → Плеер**: убрана лишняя кнопка «Настроить эквалайзер...» рядом со списком пресетов (для настройки вручную выберите «Пользовательский...» в выпадающем списке или нажмите `Ctrl+Shift+E`)
-- **Настройки → Общие (Уведомления о подписках)**: проверка новинок при запуске теперь по умолчанию выключена и не выполняется без подключённого аккаунта/подписок; второй флажок (показывать найденные новинки сразу окном, по умолчанию включён) теперь появляется только при включении первого флажка
+### Что нового в версии 1.8.2:
+- **Настройки → Плеер (кнопка «Настроить...» для эквалайзера)**: кнопка «Настроить...» появляется рядом со списком пресетов только тогда, когда выбран «Пользовательский...» (чтобы при повторном открытии настроек можно было сразу подправить полосы, не плодя лишних элементов Tab для других пресетов)
+- **Настройки → Плеер (опции памяти по умолчанию выключены)**: «Запоминать позицию воспроизведения», «Запоминать скорость для каждого видео/подкаста» и «Запоминать выбранную вручную аудиодорожку (озвучку)» теперь по умолчанию выключены
+- **Подкасты каналов**: в контекстном меню канала и видео добавлен пункт «Открыть подкасты канала» (`/podcasts`)
+- **Поиск Shorts и Подкастов**: в выпадающий список типа поиска добавлены режимы «Shorts» и «Подкасты»
 
 [lang:tr]
-### Sürüm 1.8.1 yenilikleri:
-- **Ayarlar → Oynatıcı**: ön ayar açılır listesinin yanındaki gereksiz «Özel Ekolayzır...» düğmesi kaldırıldı (`Özel...` seçildiğinde veya `Ctrl+Shift+E` ile doğrudan açılır)
-- **Ayarlar → Genel (Abonelik Bildirimleri)**: açılışta denetleme varsayılan olarak kapalıdır ve hesap/abonelik yoksa deneme yapmaz; ikinci onay kutusu (yeni videolar bulunduğunda pencere göster, varsayılan olarak işaretli) artık yalnızca ilk kutu işaretlendiğinde görünür
+### Sürüm 1.8.2 yenilikleri:
+- **Ayarlar → Oynatıcı (Ekolayzır «Ayarla...» düğmesi)**: ön ayar açılır listesinin yanındaki «Ayarla...» düğmesi yalnızca <em>Özel...</em> seçili olduğunda gösterilir (diğer ön ayarlarda ekstra Tab duraklaması olmaz, Özel seçiliyse ayarları tekrar açtığınızda doğrudan düzenlenebilir)
+- **Ayarlar → Oynatıcı (varsayılan kapalı seçenekler)**: «Oynatma konumunu hatırla», «Her video/podcast için hızı hatırla» ve «Elle seçilen ses parçasını (dublaj/dil) hatırla» varsayılan olarak kapalıdır
+- **Kanal Podcastleri**: kanal ve video bağlam menüsüne «Kanal Podcastlerini Aç» (`/podcasts`) eklendi
+- **Shorts ve Podcast Arama**: arama türü açılır listesine «Shorts» ve «Podcastler» filtreleri eklendi
 
 [lang:en]
-### What's new in v1.8.1:
-- **Settings → Playback**: removed the redundant "Custom Equalizer..." button next to the presets dropdown (selecting "Custom..." or pressing `Ctrl+Shift+E` opens it directly)
-- **Settings → General (Notifications)**: startup subscription check defaults to Off and skips cleanly when no account/subscriptions exist; the secondary "Show result prompt" checkbox defaults to On and appears dynamically only when startup checking is enabled
+### What's new in v1.8.2:
+- **Settings → Playback (Conditional "Configure..." EQ button)**: shows the "Configure..." button next to presets only when <em>Custom...</em> is active (reopening Settings keeps quick access to fine-tune bands without adding a Tab stop for other presets)
+- **Settings → Playback Defaults**: "Remember playback position", "Remember speed per video/podcast", and "Remember manually selected audio track (dub/language)" now default to Off
+- **Channel Podcasts**: added "Open Channel Podcasts" (`/podcasts`) to channel and video context menus
+- **Search Filters (Shorts & Podcasts)**: added "Shorts" and "Podcasts" search modes in the main search type selector
 
 [lang:az]
-### 1.8.1 versiyasındakı yeniliklər:
-- **Sazlamalar → Pleyer**: preset siyahısının yanındakı artıq «Fərdi ekvalayzer...» düyməsi çıxarıldı (`Fərdi...` seçdikdə və ya `Ctrl+Shift+E` ilə birbaşa açılır)
-- **Sazlamalar → Ümumi (Abunəlik Bildirişləri)**: başlanğıcda yoxlama susmaya görə bağlıdır və hesab/abunəlik yoxdursa cəhd etmir; ikinci qutu (nəticə pəncərəsini göstər, susmaya görə aktiv) yalnız birinci qutu seçildikdə görünür
+### 1.8.2 versiyasındakı yeniliklər:
+- **Sazlamalar → Pleyer (Ekvalayzer «Tənzimlə...» düyməsi)**: preset siyahısının yanındakı «Tənzimlə...» düyməsi yalnız <em>Fərdi...</em> seçili olduqda göstərilir (digər presetlərdə əlavə Tab dayanacağı yaratmır, Fərdi seçilibsə sazlamaları yenidən açanda rahat tənzimlənir)
+- **Sazlamalar → Pleyer susmaya görə bağlı seçimlər**: «Oxutma mövqeyini yadda saxla», «Hər video/podkast üçün sürəti yadda saxla» və «Əl ilə seçilmiş səs yolunu (dublyaj/dil) yadda saxla» susmaya görə bağlıdır
+- **Kanal Podkastları**: kanal və video kontekst menyusuna «Kanalın podkastlarını aç» (`/podcasts`) əlavə edildi
+- **Shorts və Podkast Axtarışı**: axtarış növü siyahısına «Shorts» və «Podkastlar» filtrləri əlavə olundu

@@ -62,8 +62,10 @@ from app.ytdlp_updater import check_for_updates, install_update
 
 SEARCH_TYPE_CHOICES = [
     ("video", "main.search_type.video"),
+    ("shorts", "main.search_type.shorts"),
     ("channel", "main.search_type.channel"),
     ("playlist", "main.search_type.playlist"),
+    ("podcast", "main.search_type.podcast"),
     ("live", "main.search_type.live"),
 ]
 
@@ -1140,6 +1142,7 @@ class MainFrame(wx.Frame):
             self._add_menu_item(menu, _("ctx.open_channel"), self._open_selected_channel)
             self._add_menu_item(menu, _("ctx.open_channel_streams"), self._open_selected_channel_streams)
             self._add_menu_item(menu, _("ctx.open_channel_shorts"), self._open_selected_channel_shorts)
+            self._add_menu_item(menu, _("ctx.open_channel_podcasts"), self._open_selected_channel_podcasts)
             self._add_menu_item(menu, _("ctx.open_channel_playlists"), self._open_selected_channel_playlists)
             if item.channel_id:
                 self._add_menu_item(menu, sub_lbl, self._toggle_subscribe_selected)
@@ -1177,7 +1180,7 @@ class MainFrame(wx.Frame):
             self._add_menu_item(menu, _("ctx.play_audio"), lambda: self._play_selected(audio_only=True))
             self._add_menu_item(menu, _("ctx.play_video"), lambda: self._play_selected(audio_only=False))
             if (
-                self.config.get("playback", "remember_position", default=True)
+                self.config.get("playback", "remember_position", default=False)
                 and item.video_id
                 and self.auth.get_resume_position(item.video_id) >= 10.0
             ):
@@ -1194,6 +1197,7 @@ class MainFrame(wx.Frame):
                 self._add_menu_item(ch_sub, _("ctx.open_channel"), self._open_selected_channel)
                 self._add_menu_item(ch_sub, _("ctx.open_channel_streams"), self._open_selected_channel_streams)
                 self._add_menu_item(ch_sub, _("ctx.open_channel_shorts"), self._open_selected_channel_shorts)
+                self._add_menu_item(ch_sub, _("ctx.open_channel_podcasts"), self._open_selected_channel_podcasts)
                 self._add_menu_item(ch_sub, _("ctx.open_channel_playlists"), self._open_selected_channel_playlists)
                 if item.channel_id:
                     self._add_menu_item(ch_sub, sub_lbl, self._toggle_subscribe_selected)
@@ -1259,6 +1263,8 @@ class MainFrame(wx.Frame):
             return self.yt.fetch_channel_streams_paged(str(src["target"]), start=start, limit=limit)
         if kind == "channel_shorts":
             return self.yt.fetch_channel_shorts_paged(str(src["target"]), start=start, limit=limit)
+        if kind == "channel_podcasts":
+            return self.yt.fetch_channel_podcasts_paged(str(src["target"]), start=start, limit=limit)
         if kind == "channel_playlists":
             return self.yt.fetch_channel_playlists_paged(str(src["target"]), start=start, limit=limit)
         if kind == "playlist":
@@ -1389,7 +1395,7 @@ class MainFrame(wx.Frame):
         is_channel = any(seg in low for seg in ("/@", "/channel/", "/c/", "/user/"))
         if is_channel:
             base = url.rstrip("/")
-            target = base if base.endswith(("/videos", "/shorts", "/streams")) else base + "/videos"
+            target = base if base.endswith(("/videos", "/shorts", "/streams", "/podcasts")) else base + "/videos"
             self.download_manager.start_collection_download(
                 url,
                 target,
@@ -1568,6 +1574,9 @@ class MainFrame(wx.Frame):
     def _open_selected_channel_shorts(self) -> None:
         self._open_selected_channel_tab("channel_shorts")
 
+    def _open_selected_channel_podcasts(self) -> None:
+        self._open_selected_channel_tab("channel_podcasts")
+
     def _open_selected_channel_playlists(self) -> None:
         self._open_selected_channel_tab("channel_playlists")
 
@@ -1624,7 +1633,7 @@ class MainFrame(wx.Frame):
         self._play_video_item(item, audio_only=None, start_pos=0.0)
 
     def _save_current_resume_pos(self) -> None:
-        if not self.config.get("playback", "remember_position", default=True):
+        if not self.config.get("playback", "remember_position", default=False):
             return
         if not self._current_item or not self._current_item.video_id:
             return
@@ -1884,7 +1893,7 @@ class MainFrame(wx.Frame):
             return
         with AudioTrackDialog(self, self.yt, item.url, item.title) as dlg:
             if dlg.ShowModal() == wx.ID_OK and dlg.selected_format_id:
-                if self.config.get("playback", "remember_audio_track", default=True) and item.video_id:
+                if self.config.get("playback", "remember_audio_track", default=False) and item.video_id:
                     self.auth.set_video_audio_track(item.video_id, dlg.selected_format_id)
                 speaker.say(_("audiotrack.switched", track=dlg.selected_label), category="player")
                 if self.player.has_media() and self._current_item and self._current_item.url == item.url:
@@ -1925,19 +1934,19 @@ class MainFrame(wx.Frame):
             self._apply_video_panel_visibility()
             self.time_lbl.SetLabel("0:00 / 0:00")
 
-        if start_pos is None and self.config.get("playback", "remember_position", default=True) and item.video_id:
+        if start_pos is None and self.config.get("playback", "remember_position", default=False) and item.video_id:
             saved_pos = self.auth.get_resume_position(item.video_id)
             if saved_pos >= 10.0:
                 start_pos = saved_pos
 
-        if audio_format_id is None and self.config.get("playback", "remember_audio_track", default=True) and item.video_id:
+        if audio_format_id is None and self.config.get("playback", "remember_audio_track", default=False) and item.video_id:
             audio_format_id = self.auth.get_video_audio_track(item.video_id)
 
         self.auth.record_watch_history(item)
         if hasattr(self, "player"):
             target_spd = (
                 self.auth.get_video_speed(item.video_id)
-                if (self.config.get("playback", "remember_speed", default=True) and item.video_id)
+                if (self.config.get("playback", "remember_speed", default=False) and item.video_id)
                 else None
             )
             if target_spd is None:
@@ -2081,7 +2090,7 @@ class MainFrame(wx.Frame):
     def _action_speed(self, direction: int) -> None:
         step = float(self.config.get("playback", "speed_step", default=0.25) or 0.25)
         spd = self.player.change_speed(step * direction)
-        if self.config.get("playback", "remember_speed", default=True) and self._current_item and self._current_item.video_id:
+        if self.config.get("playback", "remember_speed", default=False) and self._current_item and self._current_item.video_id:
             self.auth.set_video_speed(self._current_item.video_id, spd)
         vol = self.player.get_volume()
         self.vol_lbl.SetLabel(f"Vol: {vol}% | {spd:.2f}x")
@@ -2089,7 +2098,7 @@ class MainFrame(wx.Frame):
 
     def _action_speed_reset(self) -> None:
         spd = self.player.reset_speed()
-        if self.config.get("playback", "remember_speed", default=True) and self._current_item and self._current_item.video_id:
+        if self.config.get("playback", "remember_speed", default=False) and self._current_item and self._current_item.video_id:
             self.auth.set_video_speed(self._current_item.video_id, spd)
         vol = self.player.get_volume()
         self.vol_lbl.SetLabel(f"Vol: {vol}% | {spd:.2f}x")
@@ -2595,7 +2604,7 @@ class MainFrame(wx.Frame):
         target = (item.channel_url or item.url) if item.item_type == "channel" else item.url
         if item.item_type == "channel" and not is_channel_playlists:
             base = target.rstrip("/")
-            target = base if base.endswith(("/videos", "/shorts", "/streams")) else base + "/videos"
+            target = base if base.endswith(("/videos", "/shorts", "/streams", "/podcasts")) else base + "/videos"
         sub = item.title if not is_channel_playlists else ""
         with BatchSelectDownloadDialog(
             self,

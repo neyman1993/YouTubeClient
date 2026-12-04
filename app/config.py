@@ -113,10 +113,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "show_video_panel": False,
         "audio_track_pref": "original",  # original | auto | lang
         "audio_track_lang": "",
-        "remember_audio_track": True,
+        "remember_audio_track": False,
         "audio_device": "auto",
-        "remember_position": True,
-        "remember_speed": True,
+        "remember_position": False,
+        "remember_speed": False,
         "eq_preset": "flat",  # flat | speech | bass_boost | treble | podcast | music | night | custom
         "eq_bands": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         "normalize_audio": False,

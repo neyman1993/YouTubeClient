@@ -514,7 +514,7 @@
   "settings.pb_max_stream_height": "Çevrimiçi izlemede maks. çözünürlük:",
   "settings.pb_remember_pos": "Oynatma konumunu hatırla ve kaldığı yerden devam et",
   "settings.pb_remember_speed": "Her video/podcast için oynatma hızını ayrı ayrı hatırla",
-  "settings.pb_remember_track": "Her video için elle seçilen ses parçasını hatırla",
+  "settings.pb_remember_track": "Her video için elle seçilen ses parçasını (dublaj/dil) hatırla",
   "settings.pb_repeat": "Tekrar modu:",
   "settings.pb_repeat_all": "Tüm listeyi tekrarla",
   "settings.pb_repeat_off": "Kapalı",
@@ -580,5 +580,9 @@
   "subs.save_btn": "Dosyaya Kaydet...",
   "subs.saved_ok": "Altyazılar kaydedildi.",
   "subs.title": "Altyazılar - {title}",
-  "tray.restore": "YouTube Client'ı Göster"
+  "tray.restore": "YouTube Client'ı Göster",
+  "settings.eq_configure_btn": "Ayarla...",
+  "main.search_type.shorts": "Shorts",
+  "main.search_type.podcast": "Podcastler",
+  "ctx.open_channel_podcasts": "Kanal Podcastlerini Aç"
 }

@@ -514,7 +514,7 @@
   "settings.pb_max_stream_height": "Max streaming video resolution:",
   "settings.pb_remember_pos": "Remember playback position and resume automatically",
   "settings.pb_remember_speed": "Remember playback speed separately for each video/podcast",
-  "settings.pb_remember_track": "Remember manually selected audio track per video",
+  "settings.pb_remember_track": "Remember manually selected audio track (dub/language) per video",
   "settings.pb_repeat": "Repeat mode:",
   "settings.pb_repeat_all": "Repeat list",
   "settings.pb_repeat_off": "Off",
@@ -580,5 +580,9 @@
   "subs.save_btn": "Save to File...",
   "subs.saved_ok": "Subtitles saved.",
   "subs.title": "Subtitles - {title}",
-  "tray.restore": "Show YouTube Client"
+  "tray.restore": "Show YouTube Client",
+  "settings.eq_configure_btn": "Configure...",
+  "main.search_type.shorts": "Shorts",
+  "main.search_type.podcast": "Podcasts",
+  "ctx.open_channel_podcasts": "Open Channel Podcasts"
 }

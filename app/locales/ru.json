@@ -514,7 +514,7 @@
   "settings.pb_max_stream_height": "Макс. разрешение при просмотре онлайн:",
   "settings.pb_remember_pos": "Запоминать позицию воспроизведения и продолжать с неё",
   "settings.pb_remember_speed": "Запоминать скорость воспроизведения отдельно для каждого видео/подкаста",
-  "settings.pb_remember_track": "Запоминать выбранную вручную аудиодорожку для видео",
+  "settings.pb_remember_track": "Запоминать выбранную вручную аудиодорожку (озвучку) для видео",
   "settings.pb_repeat": "Режим повтора:",
   "settings.pb_repeat_all": "Повторять весь список",
   "settings.pb_repeat_off": "Выключен",
@@ -580,5 +580,9 @@
   "subs.save_btn": "Сохранить в файл...",
   "subs.saved_ok": "Субтитры сохранены.",
   "subs.title": "Субтитры - {title}",
-  "tray.restore": "Показать YouTube Client"
+  "tray.restore": "Показать YouTube Client",
+  "settings.eq_configure_btn": "Настроить...",
+  "main.search_type.shorts": "Shorts",
+  "main.search_type.podcast": "Подкасты",
+  "ctx.open_channel_podcasts": "Открыть подкасты канала"
 }

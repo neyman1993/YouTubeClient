@@ -460,15 +460,15 @@ class SettingsDialog(wx.Dialog):
         vbox.Add(self.pb_shuffle_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
         self.pb_remember_pos_cb = wx.CheckBox(page, label=_("settings.pb_remember_pos"))
-        self.pb_remember_pos_cb.SetValue(bool(self.config.get("playback", "remember_position", default=True)))
+        self.pb_remember_pos_cb.SetValue(bool(self.config.get("playback", "remember_position", default=False)))
         vbox.Add(self.pb_remember_pos_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 8)
 
         self.pb_remember_speed_cb = wx.CheckBox(page, label=_("settings.pb_remember_speed"))
-        self.pb_remember_speed_cb.SetValue(bool(self.config.get("playback", "remember_speed", default=True)))
+        self.pb_remember_speed_cb.SetValue(bool(self.config.get("playback", "remember_speed", default=False)))
         vbox.Add(self.pb_remember_speed_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         self.pb_remember_track_cb = wx.CheckBox(page, label=_("settings.pb_remember_track"))
-        self.pb_remember_track_cb.SetValue(bool(self.config.get("playback", "remember_audio_track", default=True)))
+        self.pb_remember_track_cb.SetValue(bool(self.config.get("playback", "remember_audio_track", default=False)))
         vbox.Add(self.pb_remember_track_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         self.audio_lang_panel = wx.Panel(page)
@@ -489,14 +489,18 @@ class SettingsDialog(wx.Dialog):
         eq_row.Add(wx.StaticText(page, label=_("eq.preset_label")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         self.eq_preset_choice = wx.Choice(page, choices=[_(f"eq.preset.{c}") for c in EQ_PRESET_CODES])
         self.eq_preset_choice.SetSelection(EQ_PRESET_CODES.index(self._eq_preset_draft))
+        self.eq_customize_btn = wx.Button(page, label=_("settings.eq_configure_btn"))
         eq_row.Add(self.eq_preset_choice, 1)
+        eq_row.Add(self.eq_customize_btn, 0, wx.LEFT, 8)
         vbox.Add(eq_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 8)
+        self._sync_eq_btn_visibility(layout=False)
 
         self.pb_norm_audio_cb = wx.CheckBox(page, label=_("eq.normalize"))
         self.pb_norm_audio_cb.SetValue(self._eq_norm_draft)
         vbox.Add(self.pb_norm_audio_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
 
         self.eq_preset_choice.Bind(wx.EVT_CHOICE, self._on_eq_preset_choice)
+        self.eq_customize_btn.Bind(wx.EVT_BUTTON, lambda _e: self._open_eq_dialog())
         self.pb_norm_audio_cb.Bind(wx.EVT_CHECKBOX, self._on_eq_norm_cb)
 
         path_row = wx.BoxSizer(wx.HORIZONTAL)
@@ -520,12 +524,20 @@ class SettingsDialog(wx.Dialog):
         if layout and hasattr(self, "_playback_page"):
             self._playback_page.Layout()
 
+    def _sync_eq_btn_visibility(self, layout: bool = True) -> None:
+        show = self._eq_preset_draft == "custom"
+        self.eq_customize_btn.Enable(show)
+        self.eq_customize_btn.Show(show)
+        if layout and hasattr(self, "_playback_page"):
+            self._playback_page.Layout()
+
     def _on_eq_preset_choice(self, _event: wx.CommandEvent) -> None:
         idx = self.eq_preset_choice.GetSelection()
         if not (0 <= idx < len(EQ_PRESET_CODES)):
             return
         code = EQ_PRESET_CODES[idx]
         self._eq_preset_draft = code
+        self._sync_eq_btn_visibility(layout=True)
         if code == "custom":
             self._open_eq_dialog()
 
@@ -547,6 +559,7 @@ class SettingsDialog(wx.Dialog):
                 self._eq_norm_draft = bool(dlg.normalize)
                 self.eq_preset_choice.SetSelection(EQ_PRESET_CODES.index(self._eq_preset_draft))
                 self.pb_norm_audio_cb.SetValue(self._eq_norm_draft)
+        self._sync_eq_btn_visibility(layout=True)
 
     def _on_toggle_vol_boost(self, _event: wx.CommandEvent) -> None:
         boost = self.pb_vol_boost_cb.GetValue()

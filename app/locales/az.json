@@ -514,7 +514,7 @@
   "settings.pb_max_stream_height": "Onlayn izləmədə maks. keyfiyyət:",
   "settings.pb_remember_pos": "Oxutma mövqeyini yadda saxla və qaldığı yerdən davam et",
   "settings.pb_remember_speed": "Hər video/podkast üçün oxutma sürətini ayrıca yadda saxla",
-  "settings.pb_remember_track": "Hər video üçün əl ilə seçilmiş səs yolunu yadda saxla",
+  "settings.pb_remember_track": "Hər video üçün əl ilə seçilmiş səs yolunu (dublyaj/dil) yadda saxla",
   "settings.pb_repeat": "Təkrar rejimi:",
   "settings.pb_repeat_all": "Bütün siyahını təkrarla",
   "settings.pb_repeat_off": "Söndürülüb",
@@ -580,5 +580,9 @@
   "subs.save_btn": "Fayla saxla...",
   "subs.saved_ok": "Altyazılar saxlanıldı.",
   "subs.title": "Altyazılar - {title}",
-  "tray.restore": "YouTube Client-i göstər"
+  "tray.restore": "YouTube Client-i göstər",
+  "settings.eq_configure_btn": "Tənzimlə...",
+  "main.search_type.shorts": "Shorts",
+  "main.search_type.podcast": "Podkastlar",
+  "ctx.open_channel_podcasts": "Kanalın podkastlarını aç"
 }
