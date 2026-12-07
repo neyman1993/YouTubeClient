@@ -19,7 +19,7 @@ from app.engine_updater import (
 )
 from app.error_logger import ERROR_LOG_FILE
 from app.hotkeys import ACTION_ORDER, GLOBAL_HOTKEY_ORDER, format_shortcut_display
-from app.i18n import _
+from app.i18n import _, i18n
 from app.paths import DATA_DIR, resolve_download_folder
 from app.theme import apply_theme, set_active_theme_mode
 from app.ui.details_dialogs import (
@@ -40,11 +40,12 @@ from app.ytdlp_updater import (
 
 LANG_CHOICES = [
     ("system", "settings.lang.system"),
+    ("az", "settings.lang.az"),
     ("ru", "settings.lang.ru"),
     ("en", "settings.lang.en"),
     ("tr", "settings.lang.tr"),
-    ("az", "settings.lang.az"),
     ("uk", "settings.lang.uk"),
+    ("ar", "settings.lang.ar"),
     ("de", "settings.lang.de"),
     ("fr", "settings.lang.fr"),
     ("es", "settings.lang.es"),
@@ -169,10 +170,11 @@ class SettingsDialog(wx.Dialog):
         grid.AddGrowableCol(1, 1)
 
         grid.Add(wx.StaticText(page, label=_("settings.lang_label")), 0, wx.ALIGN_CENTER_VERTICAL)
-        lang_labels = [_(k) for _code, k in LANG_CHOICES]
+        self._lang_choices = i18n.get_language_choices(reload=True)
+        lang_labels = [lbl for _code, lbl in self._lang_choices]
         self.lang_choice = wx.Choice(page, choices=lang_labels)
-        cur_lang = str(self.config.get("language", default="system") or "system")
-        lang_idx = next((i for i, (code, _lbl) in enumerate(LANG_CHOICES) if code == cur_lang), 0)
+        cur_lang = str(self.config.get("language", default="system") or "system").strip().lower()
+        lang_idx = next((i for i, (code, _lbl) in enumerate(self._lang_choices) if code == cur_lang), 0)
         self.lang_choice.SetSelection(lang_idx)
         grid.Add(self.lang_choice, 0, wx.EXPAND)
 
@@ -1129,7 +1131,11 @@ class SettingsDialog(wx.Dialog):
 
     def _on_save(self, _event: wx.CommandEvent) -> None:
         old_lang = self.config.get("language", default="system")
-        new_lang = LANG_CHOICES[self.lang_choice.GetSelection()][0]
+        sel_lang_idx = self.lang_choice.GetSelection()
+        if 0 <= sel_lang_idx < len(self._lang_choices):
+            new_lang = self._lang_choices[sel_lang_idx][0]
+        else:
+            new_lang = "system"
         self.language_changed = old_lang != new_lang
 
         self.config.data["language"] = new_lang

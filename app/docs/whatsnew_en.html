@@ -13,6 +13,13 @@
   <h1>What's New (Full Changelog) — YouTube Client</h1>
   <p>Developer: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Version 1.9.3</h2>
+  <ul>
+    <li><strong>YouTube Music New Releases as Direct Tracks + Context Menu Cleanup:</strong> single-track <em>Single</em> releases in <strong>New Releases &amp; Explore</strong> automatically unwrap into directly playable tracks (sorted ahead of multi-track Albums/EPs), and <strong>Rename / Delete Playlist...</strong> now appear only inside <strong>View → My Playlists</strong> (never on public YTM Albums/Releases).</li>
+    <li><strong>Immune to GitHub 403 Rate-Limit Errors:</strong> Application, <code>yt-dlp</code>, and companion engine update checks now automatically fall back to GitHub web/Atom feeds when <code>api.github.com</code> returns HTTP 403 rate limit exceeded.</li>
+    <li><strong>Arabic UI + Auto-Discovery of External Language Files:</strong> added <strong>Arabic</strong> UI translation; dropping any <code>&lt;code&gt;.json</code> translation into the <code>locales</code> folder (next to <code>YouTubeClient.exe</code> or in <code>data/locales</code>) automatically adds it to Settings; <strong>Azerbaijani</strong> is always listed first right after <em>System Language</em>.</li>
+  </ul>
+
   <h2>Version 1.9.2</h2>
   <ul>
     <li><strong>Direct Playback for YouTube Music Singles:</strong> pressing <code>Enter</code> on a 1-track Single release plays the track immediately instead of opening a 1-item playlist folder; multi-track Albums and Playlists still open their tracklist normally.</li>

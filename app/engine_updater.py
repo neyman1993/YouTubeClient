@@ -20,6 +20,7 @@ from app.paths import BIN_DIR, DATA_DIR, YTDLP_EXT_DIR, find_binary
 from app.ytdlp_updater import (
     _parse_ver_tuple,
     check_for_updates as check_ytdlp_updates,
+    fetch_github_release_fallback,
     install_update as install_ytdlp_update,
 )
 
@@ -146,11 +147,21 @@ def check_ytdlp_ejs_update(timeout: int = 12) -> EngineComponentUpdate:
     return EngineComponentUpdate("ytdlp_ejs", "yt-dlp-ejs", cur, latest or cur, avail, dl_url, latest)
 
 
+def _get_engine_release(api_url: str, fallback_repo: str, tag: str | None = None, timeout: int = 12) -> dict:
+    try:
+        resp = requests.get(api_url, headers=HEADERS, timeout=timeout)
+        resp.raise_for_status()
+        data = resp.json()
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+    return fetch_github_release_fallback(fallback_repo, tag=tag, timeout=timeout)
+
+
 def check_quickjs_update(timeout: int = 12) -> EngineComponentUpdate:
     cur = get_quickjs_version()
-    resp = requests.get(QUICKJS_API_URL, headers=HEADERS, timeout=timeout)
-    resp.raise_for_status()
-    rel = resp.json()
+    rel = _get_engine_release(QUICKJS_API_URL, "quickjs-ng/quickjs", timeout=timeout)
     latest = str(rel.get("tag_name") or "").lstrip("vV").strip()
     dl_url = ""
     for a in rel.get("assets") or []:
@@ -174,9 +185,7 @@ def check_ffmpeg_update(timeout: int = 12) -> EngineComponentUpdate:
     except Exception:
         pass
 
-    r2 = requests.get(FFMPEG_BTBN_API_URL, headers=HEADERS, timeout=timeout)
-    r2.raise_for_status()
-    rel = r2.json()
+    rel = _get_engine_release(FFMPEG_BTBN_API_URL, "BtbN/FFmpeg-Builds", tag="latest", timeout=timeout)
     dl_url = ""
     updated = str(rel.get("published_at") or "")[:10]
     for a in rel.get("assets") or []:
@@ -191,9 +200,7 @@ def check_ffmpeg_update(timeout: int = 12) -> EngineComponentUpdate:
 def check_libmpv_update(timeout: int = 12) -> EngineComponentUpdate:
     saved = str(load_engine_versions().get("libmpv") or "")
     cur = get_libmpv_version()
-    resp = requests.get(MPV_API_URL, headers=HEADERS, timeout=timeout)
-    resp.raise_for_status()
-    rel = resp.json()
+    rel = _get_engine_release(MPV_API_URL, "shinchiro/mpv-winbuild-cmake", timeout=timeout)
     tag = str(rel.get("tag_name") or "").strip()
     dl_url = ""
     for a in rel.get("assets") or []:

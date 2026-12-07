@@ -17,6 +17,8 @@ BIN_DIR = APP_DIR / "bin"
 DATA_DIR = APP_DIR / "data"
 YTDLP_EXT_DIR = BIN_DIR / "ytdlp_ext"
 LOCALES_DIR = Path(__file__).resolve().parent / "locales"
+USER_LOCALES_DIR = APP_DIR / "locales"
+DATA_LOCALES_DIR = DATA_DIR / "locales"
 DOCS_DIR = APP_DIR / "docs" if (APP_DIR / "docs").is_dir() else (Path(__file__).resolve().parent / "docs")
 DEFAULT_DOWNLOADS_DIR = APP_DIR / "downloads"
 
@@ -53,7 +55,7 @@ def resolve_cookies_file(configured: str | None) -> str:
 
 def ensure_portable_dirs() -> None:
     """Create required portable directories if missing."""
-    for d in (BIN_DIR, DATA_DIR, YTDLP_EXT_DIR, DEFAULT_DOWNLOADS_DIR):
+    for d in (BIN_DIR, DATA_DIR, YTDLP_EXT_DIR, USER_LOCALES_DIR, DEFAULT_DOWNLOADS_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
 

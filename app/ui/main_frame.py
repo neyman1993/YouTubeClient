@@ -1192,7 +1192,9 @@ class MainFrame(wx.Frame):
 
         elif item.item_type == "playlist":
             self._add_menu_item(menu, _("ctx.open_playlist"), lambda: self._play_selected(audio_only=None))
-            if signed_in and item.video_id and item.video_id not in ("LL", "WL", "HL"):
+            is_owned_pl = bool(self._paging_source and self._paging_source.get("kind") == "my_playlists")
+            pid = str(item.video_id or "")
+            if signed_in and is_owned_pl and pid and pid not in ("LL", "WL", "HL", "LM") and not pid.startswith(("OLAK", "RD", "MPRE")):
                 self._add_menu_item(menu, _("ctx.rename_playlist"), self._rename_selected_playlist)
                 self._add_menu_item(menu, _("ctx.delete_playlist"), self._delete_selected_playlist)
 
@@ -1525,7 +1527,7 @@ class MainFrame(wx.Frame):
         def _worker() -> None:
             try:
                 items = self.auth.fetch_google_playlists()
-                wx.CallAfter(self._set_results, items, True)
+                wx.CallAfter(self._set_results, items, True, True, 0, False, {"kind": "my_playlists"})
             except Exception as exc:
                 wx.CallAfter(self._report_error, str(exc))
 

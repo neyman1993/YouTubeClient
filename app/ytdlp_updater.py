@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import re
 import shutil
 import sys
 import tarfile
@@ -16,6 +17,42 @@ from app.paths import YTDLP_EXT_DIR
 STABLE_API_URL = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 NIGHTLY_API_URL = "https://api.github.com/repos/yt-dlp/yt-dlp-nightly-builds/releases/latest"
 RELEASES_LIST_URL = "https://api.github.com/repos/yt-dlp/yt-dlp/releases?per_page=10"
+
+
+def fetch_github_release_fallback(owner_repo: str, tag: str | None = None, timeout: int = 15) -> dict:
+    """Resolve GitHub release metadata & asset URLs via github.com web endpoints (no API rate limit)."""
+    headers = {"User-Agent": "PortableYouTubeClient/1.0"}
+    resolved_tag = str(tag or "").strip()
+    if not resolved_tag:
+        r = requests.get(
+            f"https://github.com/{owner_repo}/releases/latest",
+            headers=headers,
+            allow_redirects=True,
+            timeout=timeout,
+        )
+        r.raise_for_status()
+        if "/releases/tag/" in r.url:
+            resolved_tag = r.url.rstrip("/").split("/")[-1]
+    if not resolved_tag:
+        raise RuntimeError(f"Could not determine release tag for {owner_repo}.")
+
+    assets: list[dict[str, str]] = []
+    r2 = requests.get(
+        f"https://github.com/{owner_repo}/releases/expanded_assets/{resolved_tag}",
+        headers=headers,
+        timeout=timeout,
+    )
+    if r2.ok:
+        for m in re.finditer(r'href="([^"]+/releases/download/[^"]+)"', r2.text):
+            href = m.group(1)
+            full_url = href if href.startswith("http") else f"https://github.com{href}"
+            assets.append({"name": full_url.rsplit("/", 1)[-1], "browser_download_url": full_url})
+
+    return {
+        "tag_name": resolved_tag,
+        "name": resolved_tag,
+        "assets": assets,
+    }
 
 
 @dataclass
@@ -72,6 +109,18 @@ def _pick_wheel_or_zip(release_json: dict) -> str:
     return str(release_json.get("zipball_url", ""))
 
 
+def _get_json_or_fallback(api_url: str, fallback_repo: str, headers: dict, timeout: int) -> dict:
+    try:
+        r = requests.get(api_url, headers=headers, timeout=timeout)
+        r.raise_for_status()
+        data = r.json()
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+    return fetch_github_release_fallback(fallback_repo, timeout=timeout)
+
+
 def check_for_updates(channel: str = "stable", timeout: int = 15) -> UpdateCheckResult:
     current_version, source_location = get_current_ytdlp_info()
     headers = {"User-Agent": "PortableYouTubeClient/1.0", "Accept": "application/vnd.github+json"}
@@ -80,24 +129,25 @@ def check_for_updates(channel: str = "stable", timeout: int = 15) -> UpdateCheck
         # Compare nightly builds and pre-releases, pick the newest
         candidates: list[dict] = []
         try:
-            r_nightly = requests.get(NIGHTLY_API_URL, headers=headers, timeout=timeout)
-            if r_nightly.ok:
-                candidates.append(r_nightly.json())
+            candidates.append(_get_json_or_fallback(NIGHTLY_API_URL, "yt-dlp/yt-dlp-nightly-builds", headers, timeout))
         except Exception:
             pass
         try:
             r_list = requests.get(RELEASES_LIST_URL, headers=headers, timeout=timeout)
             if r_list.ok and isinstance(r_list.json(), list):
                 candidates.extend(r_list.json()[:5])
+            else:
+                candidates.append(fetch_github_release_fallback("yt-dlp/yt-dlp", timeout=timeout))
         except Exception:
-            pass
+            try:
+                candidates.append(fetch_github_release_fallback("yt-dlp/yt-dlp", timeout=timeout))
+            except Exception:
+                pass
         if not candidates:
-            raise RuntimeError("Could not reach GitHub releases API.")
+            raise RuntimeError("Could not reach GitHub releases.")
         best = max(candidates, key=lambda rel: _parse_ver_tuple(str(rel.get("tag_name", "0"))))
     else:
-        resp = requests.get(STABLE_API_URL, headers=headers, timeout=timeout)
-        resp.raise_for_status()
-        best = resp.json()
+        best = _get_json_or_fallback(STABLE_API_URL, "yt-dlp/yt-dlp", headers, timeout)
 
     latest_version = str(best.get("tag_name", "")).lstrip("vV")
     dl_url = _pick_wheel_or_zip(best)

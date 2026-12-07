@@ -28,7 +28,7 @@ from app.ytdlp_updater import _parse_ver_tuple, _pick_wheel_or_zip  # noqa: E402
 def test_locales_complete() -> None:
     tr = Translator()
     base_keys = set(tr._strings["en"].keys())
-    for lang in ("ru", "tr", "az", "uk", "de", "fr", "es"):
+    for lang in ("az", "ru", "tr", "uk", "ar", "de", "fr", "es"):
         lang_keys = set(tr._strings[lang].keys())
         missing = base_keys - lang_keys
         assert not missing, f"Locale {lang} missing keys: {missing}"
@@ -1689,8 +1689,8 @@ def test_v192_features(tmp_path: Path, monkeypatch) -> None:
     from app.ui.main_frame import MainFrame
     from app.version import APP_VERSION
 
-    assert APP_VERSION == "1.9.2"
-    for lang in ("en", "ru", "tr", "az", "uk", "de", "fr", "es"):
+    assert APP_VERSION.startswith("1.9.")
+    for lang in ("en", "ru", "tr", "az", "uk", "ar", "de", "fr", "es"):
         assert lang in SUPPORTED_LANGUAGES
     assert "hy" not in SUPPORTED_LANGUAGES
 
@@ -1758,6 +1758,143 @@ def test_v192_features(tmp_path: Path, monkeypatch) -> None:
             )
             assert len(played_tracks) == 1
             assert played_tracks[0].video_id == "testSingle1"
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v193_features(tmp_path: Path, monkeypatch) -> None:
+    import requests
+    import wx
+
+    from app.app_updater import check_app_updates
+    from app.config import ConfigManager
+    from app.i18n import Translator, i18n
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem, YouTubeService
+
+    assert APP_VERSION == "1.9.3"
+
+    # 1. Language ordering: system -> az first -> other built-ins + Arabic
+    choices = i18n.get_language_choices()
+    assert choices[0][0] == "system"
+    assert choices[1][0] == "az"
+    assert any(c == "ar" for c, _ in choices)
+
+    # 2. Auto-discovery of external custom *.json locales
+    custom_loc_dir = tmp_path / "locales"
+    custom_loc_dir.mkdir(parents=True)
+    (custom_loc_dir / "en.json").write_text(json.dumps({"app.title": "YouTube Client", "settings.lang.system": "System"}), encoding="utf-8")
+    (custom_loc_dir / "az.json").write_text(json.dumps({"settings.lang.az": "Azərbaycan"}), encoding="utf-8")
+    (custom_loc_dir / "it.json").write_text(json.dumps({"_meta.language_name": "Italiano (Custom)", "app.title": "Ciao Tube"}), encoding="utf-8")
+    tr_custom = Translator(locales_dir=custom_loc_dir)
+    custom_choices = tr_custom.get_language_choices()
+    assert custom_choices[0][0] == "system" and custom_choices[1][0] == "az"
+    assert ("it", "Italiano (Custom)") in custom_choices
+    assert tr_custom.set_language("it") == "it"
+    assert tr_custom.t("app.title") == "Ciao Tube"
+    assert tr_custom.t("settings.lang.system") == "System"
+
+    # 3. GitHub API 403 rate limit fallback in check_app_updates
+    class _FakeWebResp:
+        def __init__(self, url: str, status_code: int = 200, text: str = "", ok: bool = True) -> None:
+            self.url = url
+            self.status_code = status_code
+            self.text = text
+            self.ok = ok
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                err = requests.HTTPError(f"{self.status_code} rate limit exceeded")
+                err.response = self
+                raise err
+
+        def json(self):
+            return []
+
+    def _fake_get(url: str, *a, **kw):
+        if "api.github.com" in url:
+            return _FakeWebResp(url, status_code=403, ok=False)
+        if url.endswith("/releases/latest"):
+            return _FakeWebResp("https://github.com/neyman1993/YouTubeClient/releases/tag/v9.9.9", status_code=200, ok=True)
+        if "expanded_assets" in url:
+            return _FakeWebResp(url, status_code=200, text='<a href="/neyman1993/YouTubeClient/releases/download/v9.9.9/YouTubeClient-windows-x64.zip">zip</a>', ok=True)
+        if "RELEASE_NOTES.md" in url:
+            return _FakeWebResp(url, status_code=200, text="[lang:en]\nWeb fallback works", ok=True)
+        return _FakeWebResp(url, status_code=404, ok=False)
+
+    monkeypatch.setattr(requests, "get", _fake_get)
+    upd = check_app_updates(channel="stable")
+    assert upd.update_available is True
+    assert upd.latest_version == "9.9.9"
+    assert upd.download_url.endswith("YouTubeClient-windows-x64.zip")
+    assert "Web fallback works" in upd.notes
+
+    # 4. fixedColumns duration parsing + unwrapping YTM Singles into tracks before albums
+    cfg = ConfigManager(path=tmp_path / "cfg_v193.json")
+    cfg.set("speech_announcements", False)
+    yt = YouTubeService(cfg)
+    parsed_vl = yt._parse_ytm_music_item(
+        {
+            "musicResponsiveListItemRenderer": {
+                "flexColumns": [
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Olsun"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Röya"}]}}},
+                ],
+                "fixedColumns": [
+                    {"musicResponsiveListItemFixedColumnRenderer": {"text": {"runs": [{"text": "3:53"}]}}},
+                ],
+                "overlay": {
+                    "musicItemThumbnailOverlayRenderer": {
+                        "content": {
+                            "musicPlayButtonRenderer": {
+                                "playNavigationEndpoint": {"watchEndpoint": {"videoId": "OKAEv3GkLyY"}}
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    )
+    assert parsed_vl is not None and parsed_vl.duration_str == "3:53"
+
+    raw_single_pl = VideoItem("OLAK5uy_abc", "Single Song", "https://www.youtube.com/playlist?list=OLAK5uy_abc", channel="Artist", published="Single", item_type="playlist")
+    raw_album_pl = VideoItem("OLAK5uy_alb", "Full Album", "https://www.youtube.com/playlist?list=OLAK5uy_alb", channel="Artist", published="Album", item_type="playlist")
+    raw_mv = VideoItem("vidMV1", "Music Video", "https://www.youtube.com/watch?v=vidMV1", channel="Artist", item_type="video")
+    monkeypatch.setattr(
+        yt,
+        "_fetch_ytm_browse_single",
+        lambda bid, **kw: ([VideoItem("vidSingle1", "Single Song", "https://www.youtube.com/watch?v=vidSingle1", channel="Artist", duration_str="3:53", item_type="video")], False),
+    )
+    explore_items = yt._unwrap_ytm_explore_singles_and_prioritize_tracks([raw_single_pl, raw_album_pl, raw_mv])
+    assert [x.item_type for x in explore_items] == ["video", "video", "playlist"]
+    assert explore_items[0].video_id == "vidSingle1"
+
+    # 5. Context menu never shows Delete/Rename Playlist on public YTM Explore albums, only in My Playlists
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        monkeypatch.setattr(frame.auth, "is_google_signed_in", lambda: True)
+        seen_labels: list[list[str]] = []
+        monkeypatch.setattr(frame, "PopupMenu", lambda m: seen_labels.append([it.GetItemLabelText() for it in m.GetMenuItems()]))
+        try:
+            frame._set_results([raw_album_pl], announce=False, push_history=False, paging_source={"kind": "ytm_browse", "browse_id": "FEmusic_explore"})
+            frame._on_results_context_menu(wx.ContextMenuEvent())
+            assert seen_labels and not any("Delete Playlist" in x or "Удалить плейлист" in x for x in seen_labels[-1])
+
+            own_pl = VideoItem("PL_MY_OWN_1", "My Favorites", "https://www.youtube.com/playlist?list=PL_MY_OWN_1", item_type="playlist")
+            frame._set_results([own_pl], announce=False, push_history=False, paging_source={"kind": "my_playlists"})
+            frame._on_results_context_menu(wx.ContextMenuEvent())
+            assert any("Delete Playlist" in x or "Удалить плейлист" in x for x in seen_labels[-1])
+
+            sdlg = SettingsDialog(frame, cfg)
+            assert sdlg.lang_choice.GetString(1).startswith("Azerbaijani") or "Azərbaycan" in sdlg.lang_choice.GetString(1)
+            sdlg.Destroy()
         finally:
             frame._quit_app()
             frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))

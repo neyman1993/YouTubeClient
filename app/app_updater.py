@@ -50,12 +50,116 @@ def extract_localized_notes(body: str, lang: str | None = None) -> str:
     return sections.get(lang) or sections.get("en") or next(iter(sections.values()), body.strip())
 
 
+def _check_app_updates_web_fallback(channel: str, timeout: int) -> AppUpdateResult:
+    """Fallback updater using github.com web endpoints (not subject to api.github.com 60/hr limit)."""
+    import xml.etree.ElementTree as ET
+
+    headers = {"User-Agent": f"YouTubeClient/{APP_VERSION}"}
+    tag = ""
+    raw_notes = ""
+
+    if channel != "beta":
+        try:
+            r_lat = requests.get(
+                f"https://github.com/{GITHUB_REPO}/releases/latest",
+                headers=headers,
+                allow_redirects=True,
+                timeout=timeout,
+            )
+            if r_lat.ok and "/releases/tag/" in r_lat.url:
+                tag = r_lat.url.rstrip("/").split("/")[-1]
+        except Exception:
+            tag = ""
+
+    if not tag or channel == "beta":
+        r_atom = requests.get(f"https://github.com/{GITHUB_REPO}/releases.atom", headers=headers, timeout=timeout)
+        r_atom.raise_for_status()
+        root = ET.fromstring(r_atom.text)
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        candidates: list[str] = []
+        for entry in root.findall("a:entry", ns):
+            link = entry.find("a:link", ns)
+            href = (link.attrib.get("href") if link is not None else "") or ""
+            t = href.rstrip("/").split("/")[-1] if "/releases/tag/" in href else ""
+            if not t:
+                continue
+            is_pre = any(x in t.lower() for x in ("beta", "alpha", "rc", "-dev"))
+            if channel != "beta" and is_pre:
+                continue
+            candidates.append(t)
+        if candidates:
+            tag = max(candidates, key=_parse_ver)
+
+    if not tag:
+        return AppUpdateResult(
+            current_version=APP_VERSION,
+            latest_version=APP_VERSION,
+            channel=channel,
+            update_available=False,
+            release_url=f"https://github.com/{GITHUB_REPO}/releases",
+            download_url="",
+            notes="",
+        )
+
+    latest = tag.lstrip("vV")
+    release_url = f"https://github.com/{GITHUB_REPO}/releases/tag/{tag}"
+    dl_url = ""
+    try:
+        r_assets = requests.get(
+            f"https://github.com/{GITHUB_REPO}/releases/expanded_assets/{tag}",
+            headers=headers,
+            timeout=timeout,
+        )
+        if r_assets.ok:
+            for m in re.finditer(r'href="([^"]+/releases/download/[^"]+)"', r_assets.text):
+                href = m.group(1)
+                low = href.lower()
+                if low.endswith(".zip") or low.endswith(".exe"):
+                    dl_url = href if href.startswith("http") else f"https://github.com{href}"
+                    break
+    except Exception:
+        pass
+    if not dl_url:
+        dl_url = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/YouTubeClient-windows-x64.zip"
+
+    try:
+        r_notes = requests.get(
+            f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/RELEASE_NOTES.md",
+            headers=headers,
+            timeout=min(10, timeout),
+        )
+        if r_notes.ok:
+            raw_notes = r_notes.text
+    except Exception:
+        raw_notes = ""
+
+    notes = extract_localized_notes(raw_notes)
+    return AppUpdateResult(
+        current_version=APP_VERSION,
+        latest_version=latest,
+        channel=channel,
+        update_available=_parse_ver(latest) > _parse_ver(APP_VERSION),
+        release_url=release_url,
+        download_url=dl_url,
+        notes=notes,
+    )
+
+
 def check_app_updates(channel: str = "stable", timeout: int = 15) -> AppUpdateResult:
     headers = {"User-Agent": f"YouTubeClient/{APP_VERSION}", "Accept": "application/vnd.github+json"}
     url = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10"
-    resp = requests.get(url, headers=headers, timeout=timeout)
-    resp.raise_for_status()
-    releases = resp.json()
+    try:
+        resp = requests.get(url, headers=headers, timeout=timeout)
+        resp.raise_for_status()
+        releases = resp.json()
+    except requests.HTTPError as exc:
+        status = getattr(exc.response, "status_code", 0)
+        if status in (403, 429):
+            return _check_app_updates_web_fallback(channel=channel, timeout=timeout)
+        raise
+    except requests.RequestException:
+        return _check_app_updates_web_fallback(channel=channel, timeout=timeout)
+
     if not isinstance(releases, list) or not releases:
         return AppUpdateResult(
             current_version=APP_VERSION,

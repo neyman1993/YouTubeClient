@@ -660,6 +660,15 @@ class YouTubeService:
             c3 = self._text_of((flex[2].get("musicResponsiveListItemFlexColumnRenderer") or {}).get("text")).strip()
             if re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", c3):
                 dur_str = c3
+        if not dur_str:
+            for fc in mr.get("fixedColumns") or []:
+                if isinstance(fc, dict):
+                    ftxt = self._text_of(
+                        (fc.get("musicResponsiveListItemFixedColumnRenderer") or {}).get("text")
+                    ).strip()
+                    if re.fullmatch(r"\d{1,2}:\d{2}(?::\d{2})?", ftxt):
+                        dur_str = ftxt
+                        break
 
         play_nav = (
             (((mr.get("overlay") or {}).get("musicItemThumbnailOverlayRenderer") or {}).get("content") or {})
@@ -888,6 +897,9 @@ class YouTubeService:
 
             next_tok = candidate_tok if (candidate_tok and added > 0 and candidate_tok != next_tok) else None
 
+        if browse_id == "FEmusic_explore" and start == 1 and items:
+            items = self._unwrap_ytm_explore_singles_and_prioritize_tracks(items, auth_client=auth_client, gl=gl)
+
         if page_size > 0:
             out = items[:page_size]
             leftover = items[page_size:]
@@ -896,6 +908,67 @@ class YouTubeService:
                 self._search_state[(f"{browse_id}:{gl or 'AUTO'}", "ytm_browse", start + len(out))] = (leftover, next_tok)
             return out, has_more
         return items, False
+
+    def _unwrap_ytm_explore_singles_and_prioritize_tracks(
+        self,
+        items: list[VideoItem],
+        auth_client: Any | None = None,
+        gl: str | None = None,
+    ) -> list[VideoItem]:
+        """Convert 1-track Single releases into directly playable tracks and place tracks before Albums/EPs."""
+        single_indices = [
+            idx
+            for idx, it in enumerate(items)
+            if it.item_type == "playlist"
+            and (it.published or "").strip().lower() == "single"
+            and str(it.video_id or "").startswith("OLAK")
+        ]
+        resolved: dict[int, VideoItem] = {}
+        if single_indices:
+            from concurrent.futures import ThreadPoolExecutor
+
+            def _resolve_one(idx: int) -> tuple[int, VideoItem | None]:
+                it = items[idx]
+                try:
+                    tracks, _ = self._fetch_ytm_browse_single(
+                        f"VL{it.video_id}",
+                        start=1,
+                        page_size=5,
+                        auth_client=auth_client,
+                        gl=gl,
+                    )
+                    if len(tracks) == 1 and tracks[0].item_type == "video":
+                        t = tracks[0]
+                        if not t.channel and it.channel:
+                            t.channel = it.channel
+                        if not t.published and it.published:
+                            t.published = it.published
+                        return idx, t
+                except Exception:
+                    pass
+                return idx, None
+
+            with ThreadPoolExecutor(max_workers=min(8, len(single_indices))) as ex:
+                for idx, track in ex.map(_resolve_one, single_indices):
+                    if track is not None:
+                        resolved[idx] = track
+
+        updated = [resolved.get(i, it) for i, it in enumerate(items)]
+        # Deduplicate & put direct playable tracks ('video') first, then Album/EP playlists
+        seen: set[str] = set()
+        tracks_list: list[VideoItem] = []
+        playlists_list: list[VideoItem] = []
+        for it in updated:
+            k = it.video_id or it.url
+            if k and k in seen:
+                continue
+            if k:
+                seen.add(k)
+            if it.item_type == "playlist":
+                playlists_list.append(it)
+            else:
+                tracks_list.append(it)
+        return tracks_list + playlists_list
 
     def fetch_ytm_browse_paged(
         self,
