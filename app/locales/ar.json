@@ -678,5 +678,12 @@
   "ytm.mode.songs": "الأغاني / المقاطع",
   "ytm.search_mode_label": "البحث في:",
   "ytm.search_query_label": "عبارة البحث الموسيقي:",
-  "ytm.search_title": "البحث في YouTube Music"
+  "ytm.search_title": "البحث في YouTube Music",
+  "about.summary": "عميل سطح مكتب متاح لـ YouTube و YouTube Music لنظام Windows مع تنقل يعتمد على لوحة المفاتيح وتنزيل الوسائط ودعم قارئات الشاشة NVDA و JAWS.",
+  "about.license_btn": "اتفاقية الترخيص...",
+  "license.title": "اتفاقية الترخيص وشروط الاستخدام",
+  "license.intro": "يرجى مراجعة الشروط وإخلاء المسؤولية التالي قبل استخدام عميل YouTube:",
+  "license.body": "1. التوزيع «كما هو» (AS IS) دون ضمانات\nيتم توفير هذا البرنامج «كما هو» (AS IS) دون أي ضمانات صريحة أو ضمنية. لا يتحمل المطور أي مسؤولية عن أي أضرار أو أعطال ناتجة عن استخدام هذا التطبيق.\n\n2. مسؤولية حساب Google / YouTube\nتسجيل الدخول إلى حساب Google أو YouTube اختياري تماماً. في حال اختيارك ربط حساب، فإن الاستخدام يتم على مسؤوليتك الخاصة ومخاطرتك وحدك، ولا يتحمل المطور أي مسؤولية عن قيود الحساب أو قرارات الجهات الخارجية.\n\n3. المكونات مفتوحة المصدر والامتثال\nيعتمد التطبيق على مكتبات وأدوات تابعة لجهات خارجية تشمل Python و wxPython و libmpv / python-mpv و yt-dlp و yt-dlp-ejs و QuickJS و FFmpeg و accessible_output2 و requests و aiohttp و pynput. تقع مسؤولية الامتثال للقوانين وحقوق النشر وشروط خدمة YouTube على عاتق المستخدم وحده.",
+  "license.agree_btn": "&أوافق",
+  "license.disagree_btn": "&لا أوافق (خروج)"
 }

@@ -678,5 +678,12 @@
   "ytm.mode.songs": "Şarkılar",
   "ytm.search_mode_label": "Arama türü:",
   "ytm.search_query_label": "Müzik araması:",
-  "ytm.search_title": "YouTube Music'te Ara"
+  "ytm.search_title": "YouTube Music'te Ara",
+  "about.summary": "Windows için klavye odaklı gezinme, medya indirme ve NVDA/JAWS ekran okuyucu desteği sunan erişilebilir YouTube ve YouTube Music masaüstü istemcisi.",
+  "about.license_btn": "Lisans Sözleşmesi...",
+  "license.title": "Lisans Sözleşmesi ve Kullanım Koşulları",
+  "license.intro": "YouTube İstemcisi'ni kullanmadan önce lütfen aşağıdaki koşulları ve sorumluluk reddini okuyun:",
+  "license.body": "1. \"OLDUĞU GİBİ\" (AS IS) Dağıtım ve Garanti Reddi\nBu yazılım, açık veya zımni hiçbir garanti olmaksızın \"OLDUĞU GİBİ\" (AS IS) sunulmaktadır. Geliştirici, uygulamanın kullanımından doğabilecek hiçbir zarar, veri kaybı veya hizmet kesintisinden sorumlu tutulamaz.\n\n2. Google / YouTube Hesabı Sorumluluğu\nGoogle veya YouTube hesabıyla oturum açmak tamamen isteğe bağlıdır. Hesap bağlamayı seçerseniz, kullanım tamamen kendi sorumluluğunuzda ve riskinizdedir. Geliştirici hesap kısıtlamaları, engellemeler veya üçüncü taraf işlemleri konusunda hiçbir sorumluluk kabul etmez.\n\n3. Üçüncü Taraf Açık Kaynak Bileşenler ve Uyumluluk\nBu uygulama Python, wxPython, libmpv / python-mpv, yt-dlp, yt-dlp-ejs, QuickJS, FFmpeg, accessible_output2, requests, aiohttp ve pynput gibi üçüncü taraf bileşenleri kullanır. Yürürlükteki yasalara, telif haklarına ve YouTube Hizmet Koşullarına uymak tamamen kullanıcının sorumluluğundadır.",
+  "license.agree_btn": "&Kabul Ediyorum",
+  "license.disagree_btn": "&Kabul Etmiyorum (Çıkış)"
 }

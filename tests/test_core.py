@@ -1916,7 +1916,7 @@ def test_v194_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem, YouTubeService
 
-    assert APP_VERSION == "1.9.4"
+    assert APP_VERSION.startswith("1.9.")
 
     # 1. Default config & hotkeys
     assert DEFAULT_CONFIG["playback"]["sync_watch_history"] is False
@@ -2071,6 +2071,103 @@ def test_v194_features(tmp_path: Path, monkeypatch) -> None:
             frame.Destroy()
     finally:
         app.Destroy()
+
+
+def test_v195_features(tmp_path: Path, monkeypatch) -> None:
+    """Verify v1.9.5 features: License Agreement gate, About summary/license button, View menu & Shorts context cleanup."""
+    import wx
+
+    from app.config import DEFAULT_CONFIG, ConfigManager
+    from app.i18n import _
+    from app.ui.details_dialogs import AboutDialog, LicenseDialog, ensure_license_accepted
+    from app.ui.main_frame import MainFrame
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem
+
+    assert APP_VERSION == "1.9.5"
+    assert DEFAULT_CONFIG["license_accepted"] is False
+
+    cfg = ConfigManager(tmp_path / "cfg_v195.json")
+    cfg.set("ui_language", "en")
+
+    app = wx.App(False)
+    try:
+        # 1. License gate: Disagree returns False and keeps license_accepted=False; Agree persists True
+        monkeypatch.setattr(LicenseDialog, "ShowModal", lambda self: wx.ID_CANCEL)
+        assert ensure_license_accepted(cfg) is False
+        assert bool(cfg.get("license_accepted")) is False
+
+        monkeypatch.setattr(LicenseDialog, "ShowModal", lambda self: wx.ID_OK)
+        assert ensure_license_accepted(cfg) is True
+        assert bool(cfg.get("license_accepted")) is True
+        # Already accepted: skips showing modal
+        monkeypatch.setattr(LicenseDialog, "ShowModal", lambda self: (_ for _ in ()).throw(AssertionError("Should not show modal again")))
+        assert ensure_license_accepted(cfg) is True
+
+        frame = MainFrame(cfg)
+        try:
+            # 2. View menu no longer has Show Video Area; Help menu has License Agreement...
+            mb = frame.GetMenuBar()
+            view_labels = [it.GetItemLabelText() for it in mb.GetMenu(1).GetMenuItems() if not it.IsSeparator()]
+            assert not any("Video Area" in lbl or "Область видео" in lbl for lbl in view_labels)
+            help_labels = [it.GetItemLabelText() for it in mb.GetMenu(mb.GetMenuCount() - 1).GetMenuItems() if not it.IsSeparator()]
+            assert any("License" in lbl or "Лиценз" in lbl for lbl in help_labels)
+
+            # 3. AboutDialog includes program summary and License Agreement button text
+            adlg = AboutDialog(frame)
+            try:
+                assert _("about.summary") in adlg.info_ctrl.GetValue()
+                btn_labels = [c.GetLabel() for c in adlg.GetChildren()[0].GetChildren() if isinstance(c, wx.Button)]
+                assert _("about.license_btn") in btn_labels
+            finally:
+                adlg.Destroy()
+
+            # 4. Shorts context menu hides YTM Radio and disables Rate submenu + inner items when signed out
+            short_item = VideoItem(
+                title="Short Test",
+                url="https://www.youtube.com/shorts/abc12345678",
+                video_id="abc12345678",
+                channel="TestChannel",
+                duration_str="Shorts",
+            )
+            frame._set_results([short_item], announce=False, push_history=False)
+
+            monkeypatch.setattr(frame.auth, "is_google_signed_in", lambda: False)
+            captured_labels: list[tuple[str, bool, list[tuple[str, bool]]]] = []
+
+            def _fake_popup(menu: wx.Menu) -> bool:
+                for it in menu.GetMenuItems():
+                    if it.IsSeparator():
+                        continue
+                    sub_items: list[tuple[str, bool]] = []
+                    sub = it.GetSubMenu()
+                    if sub is not None:
+                        sub_items = [
+                            (sit.GetItemLabelText(), bool(sit.IsEnabled()))
+                            for sit in sub.GetMenuItems()
+                            if not sit.IsSeparator()
+                        ]
+                    captured_labels.append((it.GetItemLabelText(), bool(it.IsEnabled()), sub_items))
+                return True
+
+            monkeypatch.setattr(frame, "PopupMenu", _fake_popup)
+            frame._on_results_context_menu(wx.ContextMenuEvent())
+
+            assert captured_labels
+            assert not any(_("ctx.ytm_radio") in lbl for lbl, _en, _sub in captured_labels)
+            rate_entries = [(lbl, en, sub) for lbl, en, sub in captured_labels if _("ctx.group_rating") in lbl]
+            assert len(rate_entries) == 1
+            rate_lbl, rate_enabled, rate_sub_items = rate_entries[0]
+            assert _("menu.requires_google") in rate_lbl
+            assert rate_enabled is False
+            assert rate_sub_items and all(not sub_en and _("menu.requires_google") in sub_lbl for sub_lbl, sub_en in rate_sub_items)
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
 
 
 

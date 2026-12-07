@@ -1512,6 +1512,8 @@ class AboutDialog(wx.Dialog):
         ver, _src = get_current_ytdlp_info()
         info_lines = [
             f"{_('app.title')} v{APP_VERSION}",
+            _("about.summary"),
+            "",
             _("about.developer", name=self.DEVELOPER_NAME),
             _("about.email", email=self.DEVELOPER_EMAIL),
             f"yt-dlp: {ver}",
@@ -1534,9 +1536,11 @@ class AboutDialog(wx.Dialog):
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         copy_btn = wx.Button(panel, label=_("about.copy_email"))
         whatsnew_btn = wx.Button(panel, label=_("menu.help.whatsnew"))
+        license_btn = wx.Button(panel, label=_("about.license_btn"))
         close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
         btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
         btn_row.Add(whatsnew_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(license_btn, 0, wx.RIGHT, 8)
         btn_row.AddStretchSpacer(1)
         btn_row.Add(close_btn, 0)
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
@@ -1558,10 +1562,76 @@ class AboutDialog(wx.Dialog):
             if p.is_file():
                 webbrowser.open(p.as_uri())
 
+        def _on_license(_e: wx.CommandEvent) -> None:
+            with LicenseDialog(self, require_accept=False) as ldlg:
+                ldlg.ShowModal()
+
         copy_btn.Bind(wx.EVT_BUTTON, _on_copy)
         whatsnew_btn.Bind(wx.EVT_BUTTON, _on_whatsnew)
+        license_btn.Bind(wx.EVT_BUTTON, _on_license)
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
         self.info_ctrl.SetFocus()
+
+
+class LicenseDialog(wx.Dialog):
+    """Accessible first-launch & viewable End-User License / As-Is Terms dialog."""
+
+    def __init__(self, parent: wx.Window | None, require_accept: bool = True) -> None:
+        super().__init__(
+            parent,
+            title=_("license.title"),
+            size=(620, 440),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        intro = wx.StaticText(p, label=_("license.intro"))
+        intro.Wrap(580)
+        vbox.Add(intro, 0, wx.ALL, 12)
+
+        self.body_ctrl = wx.TextCtrl(
+            p,
+            value=_("license.body").replace("\n", "\r\n"),
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
+        )
+        self.body_ctrl.SetName(_("license.title"))
+        vbox.Add(self.body_ctrl, 1, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        btns.AddStretchSpacer(1)
+        if require_accept:
+            self.agree_btn = wx.Button(p, wx.ID_OK, label=_("license.agree_btn"))
+            self.disagree_btn = wx.Button(p, wx.ID_CANCEL, label=_("license.disagree_btn"))
+            self.agree_btn.SetDefault()
+            btns.Add(self.agree_btn, 0, wx.RIGHT, 8)
+            btns.Add(self.disagree_btn, 0)
+            self.SetEscapeId(wx.ID_CANCEL)
+        else:
+            close_btn = wx.Button(p, wx.ID_CLOSE, label=_("details.close"))
+            close_btn.SetDefault()
+            btns.Add(close_btn, 0)
+            close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+            self.SetEscapeId(wx.ID_CLOSE)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.Centre()
+        self.body_ctrl.SetFocus()
+        speaker.say(_("license.intro"), category="actions")
+
+
+def ensure_license_accepted(config, parent: wx.Window | None = None) -> bool:
+    """Show License & As-Is Agreement on first launch until accepted."""
+    if bool(config.get("license_accepted", default=False)):
+        return True
+    with LicenseDialog(parent, require_accept=True) as dlg:
+        res = dlg.ShowModal()
+    if res == wx.ID_OK:
+        config.set("license_accepted", True)
+        return True
+    return False
 
 
 class OpenUrlDialog(wx.Dialog):

@@ -678,5 +678,12 @@
   "ytm.mode.songs": "Treklər (mahnılar)",
   "ytm.search_mode_label": "Axtarış bölməsi:",
   "ytm.search_query_label": "Musiqi sorğusu:",
-  "ytm.search_title": "YouTube Music-də axtar"
+  "ytm.search_title": "YouTube Music-də axtar",
+  "about.summary": "Windows üçün klaviatura yönümlü idarəetmə, media yükləmə və NVDA/JAWS ekran oxuyucu dəstəyi təqdim edən əlçatan YouTube və YouTube Music masaüstü proqramı.",
+  "about.license_btn": "Lisenziya Razılaşması...",
+  "license.title": "Lisenziya Razılaşması və İstifadə Şərtləri",
+  "license.intro": "YouTube Müştərisindən istifadə etməzdən əvvəl aşağıdakı şərtləri və məsuliyyətdən imtinanı oxuyun:",
+  "license.body": "1. \"OLDUĞU KİMİ\" (AS IS) Paylanma və Zəmanətdən İmtina\nBu proqram heç bir açıq və ya gizli zəmanət verilmədən \"OLDUĞU KİMİ\" (AS IS) təqdim olunur. Tərtibatçı proqramdan istifadə nəticəsində yarana biləcək hər hansı zərər və ya xidmət kəsintisinə görə məsuliyyət daşımır.\n\n2. Google / YouTube Hesabı üzrə Məsuliyyət\nGoogle və ya YouTube hesabına daxil olmaq tamamilə könüllüdür. Hesab qoşmağı seçdiyiniz halda bütün istifadə yalnız sizin öz məsuliyyətiniz və riskiniz altındadır. Tərtibatçı hesab məhdudiyyətləri və ya üçüncü tərəf xidmət qərarlarına görə məsuliyyət daşımır.\n\n3. Üçüncü Tərəf Açıq Mənbə Komponentləri və Uyğunluq\nProqram Python, wxPython, libmpv / python-mpv, yt-dlp, yt-dlp-ejs, QuickJS, FFmpeg, accessible_output2, requests, aiohttp və pynput kimi komponentlərdən istifadə edir. Qanunvericiliyə, müəllif hüquqlarına və YouTube İstifadə Şərtlərinə riayət etmək istifadəçinin məsuliyyətidir.",
+  "license.agree_btn": "&Razıyam",
+  "license.disagree_btn": "&Razı deyiləm (Çıxış)"
 }

@@ -48,6 +48,7 @@ from app.ui.details_dialogs import (
     DownloadTask,
     EqualizerDialog,
     GoToTimeDialog,
+    LicenseDialog,
     OnlinePlaylistDialog,
     OpenUrlDialog,
     PlaylistPrivacyDialog,
@@ -392,10 +393,6 @@ class MainFrame(wx.Frame):
         m_view.AppendSubMenu(m_sort, _("menu.view.sort"))
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.filter_list"), "filter_list"), self._prompt_filter_list)
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.search_history"), "search_history"), self._open_search_history)
-        m_view.AppendSeparator()
-        self.toggle_video_menu_item = m_view.AppendCheckItem(wx.ID_ANY, _("menu.view.toggle_video"))
-        self.toggle_video_menu_item.Check(bool(self.config.get("playback", "show_video_panel", default=False)))
-        self.Bind(wx.EVT_MENU, self._on_toggle_video_panel_menu, self.toggle_video_menu_item)
         mb.Append(m_view, _("menu.view"))
 
         # YouTube Music
@@ -465,6 +462,7 @@ class MainFrame(wx.Frame):
         m_help = wx.Menu()
         self._add_menu_item(m_help, self._lbl_with_hk(_("menu.help.user_guide"), "open_user_guide"), self._open_user_guide_dialog)
         self._add_menu_item(m_help, _("menu.help.whatsnew"), self._open_whatsnew_dialog)
+        self._add_menu_item(m_help, _("about.license_btn"), self._open_license_dialog)
         m_help.AppendSeparator()
         self._add_menu_item(m_help, _("menu.help.app_update"), self._check_app_updates_interactive)
         self._add_menu_item(m_help, _("menu.help.ytdlp_update"), self._check_ytdlp_updates_interactive)
@@ -502,10 +500,9 @@ class MainFrame(wx.Frame):
         self.video_panel.Show(visible)
         self.root_panel.Layout()
 
-    def _on_toggle_video_panel_menu(self, _event: wx.CommandEvent) -> None:
-        checked = bool(self.toggle_video_menu_item.IsChecked())
-        self.config.set("playback", "show_video_panel", checked)
-        self._apply_video_panel_visibility()
+    def _open_license_dialog(self) -> None:
+        with LicenseDialog(self, require_accept=False) as dlg:
+            dlg.ShowModal()
 
     # ------------------------------------------------------------------
     # Hotkeys Handling (Layout-Independent, Editable, Respects Focus)
@@ -1226,6 +1223,11 @@ class MainFrame(wx.Frame):
             menu.AppendSubMenu(link_sub, _("ctx.group_link"))
 
         else:
+            is_short = (
+                ("/shorts/" in (item.url or "").lower())
+                or ((item.duration_str or "").strip().lower() == "shorts")
+                or bool(self._paging_source and self._paging_source.get("kind") in ("shorts_feed", "channel_shorts"))
+            )
             self._add_menu_item(menu, _("ctx.play_audio"), lambda: self._play_selected(audio_only=True))
             self._add_menu_item(menu, _("ctx.play_video"), lambda: self._play_selected(audio_only=False))
             if (
@@ -1241,7 +1243,8 @@ class MainFrame(wx.Frame):
             self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
             self._add_menu_item(menu, _("ctx.view_subtitles"), self._view_subtitles)
             self._add_menu_item(menu, _("ctx.related_videos"), self._show_related_videos)
-            self._add_menu_item(menu, _("ctx.ytm_radio"), self._open_ytm_radio_for_selected)
+            if not is_short:
+                self._add_menu_item(menu, _("ctx.ytm_radio"), self._open_ytm_radio_for_selected)
 
             if item.channel_url or item.channel_id:
                 ch_sub = wx.Menu()
@@ -1257,13 +1260,13 @@ class MainFrame(wx.Frame):
             cur_rating = self._video_ratings.get(item.video_id, "")
             rate_sub = wx.Menu()
             if cur_rating == "like":
-                self._add_menu_item(rate_sub, _("ctx.unlike"), lambda: self._rate_selected("none"))
+                self._add_auth_menu_item(rate_sub, _("ctx.unlike"), lambda: self._rate_selected("none"), signed_in)
             else:
-                self._add_menu_item(rate_sub, _("ctx.like"), lambda: self._rate_selected("like"))
+                self._add_auth_menu_item(rate_sub, _("ctx.like"), lambda: self._rate_selected("like"), signed_in)
             if cur_rating == "dislike":
-                self._add_menu_item(rate_sub, _("ctx.undislike"), lambda: self._rate_selected("none"))
+                self._add_auth_menu_item(rate_sub, _("ctx.undislike"), lambda: self._rate_selected("none"), signed_in)
             else:
-                self._add_menu_item(rate_sub, _("ctx.dislike"), lambda: self._rate_selected("dislike"))
+                self._add_auth_menu_item(rate_sub, _("ctx.dislike"), lambda: self._rate_selected("dislike"), signed_in)
             if signed_in:
                 menu.AppendSubMenu(rate_sub, _("ctx.group_rating"))
             else:

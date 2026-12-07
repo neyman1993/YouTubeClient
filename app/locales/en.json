@@ -678,5 +678,12 @@
   "ytm.mode.songs": "Songs / Tracks",
   "ytm.search_mode_label": "Search in:",
   "ytm.search_query_label": "Music query:",
-  "ytm.search_title": "Search YouTube Music"
+  "ytm.search_title": "Search YouTube Music",
+  "about.summary": "Accessible YouTube & YouTube Music desktop client for Windows with keyboard-first navigation, media downloading, and NVDA/JAWS screen-reader support.",
+  "about.license_btn": "License Agreement...",
+  "license.title": "License Agreement & Terms of Use",
+  "license.intro": "Please review the following terms and disclaimer before using YouTube Client:",
+  "license.body": "1. Distributed \"AS IS\" Without Warranty\nThis software is provided \"AS IS\", without warranty of any kind, express or implied, including but not limited to reliability, availability, or fitness for a particular purpose. The developer is not liable for any damages or service disruptions resulting from the use of this application.\n\n2. Google / YouTube Account Responsibility\nSigning in to a Google or YouTube account is completely optional. If you choose to connect an account, it is solely at your own responsibility and risk. The developer assumes no responsibility for account restrictions, blocks, or third-party service actions.\n\n3. Third-Party Open-Source Components & Compliance\nYouTube Client relies on third-party libraries and tools including Python, wxPython, libmpv / python-mpv, yt-dlp, yt-dlp-ejs, QuickJS, FFmpeg, accessible_output2, requests, aiohttp, and pynput. You are solely responsible for complying with applicable laws, copyright rules, and YouTube's Terms of Service.",
+  "license.agree_btn": "&I Agree",
+  "license.disagree_btn": "I &Disagree (Exit)"
 }

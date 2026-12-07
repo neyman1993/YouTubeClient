@@ -678,5 +678,12 @@
   "ytm.mode.songs": "Chansons / Titres",
   "ytm.search_mode_label": "Rechercher dans :",
   "ytm.search_query_label": "Requête musicale :",
-  "ytm.search_title": "Rechercher dans YouTube Music"
+  "ytm.search_title": "Rechercher dans YouTube Music",
+  "about.summary": "Client de bureau accessible pour YouTube et YouTube Music sous Windows, avec navigation au clavier, téléchargement de médias et prise en charge des lecteurs d'écran NVDA/JAWS.",
+  "about.license_btn": "Contrat de licence...",
+  "license.title": "Contrat de licence et conditions d'utilisation",
+  "license.intro": "Veuillez lire les conditions et l'avis de non-responsabilité suivants avant d'utiliser YouTube Client :",
+  "license.body": "1. Distribution « EN L'ÉTAT » (AS IS) sans garantie\nCe logiciel est fourni « EN L'ÉTAT » (AS IS), sans aucune garantie expresse ou implicite. Le développeur ne saurait être tenu responsable des dommages ou interruptions de service résultant de l'utilisation de cette application.\n\n2. Responsabilité liée au compte Google / YouTube\nLa connexion à un compte Google ou YouTube est entièrement facultative. Si vous choisissez de connecter un compte, cela relève exclusivement de votre propre responsabilité et de vos risques. Le développeur décline toute responsabilité en cas de restriction ou d'action d'un service tiers.\n\n3. Composants tiers open source et conformité\nYouTube Client s'appuie sur des bibliothèques et outils tiers tels que Python, wxPython, libmpv / python-mpv, yt-dlp, yt-dlp-ejs, QuickJS, FFmpeg, accessible_output2, requests, aiohttp et pynput. Vous êtes seul responsable du respect des lois applicables, du droit d'auteur et des conditions d'utilisation de YouTube.",
+  "license.agree_btn": "&J'accepte",
+  "license.disagree_btn": "&Refuser (Quitter)"
 }

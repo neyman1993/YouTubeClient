@@ -99,6 +99,7 @@ DEFAULT_GLOBAL_HOTKEYS: dict[str, dict[str, Any]] = {
 DEFAULT_CONFIG: dict[str, Any] = {
     "language": "system",
     "theme": "system",
+    "license_accepted": False,
     "minimize_to_tray": False,
     "global_hotkeys_enabled": False,
     "global_hotkeys": copy.deepcopy(DEFAULT_GLOBAL_HOTKEYS),

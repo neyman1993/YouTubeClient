@@ -10,6 +10,7 @@ import wx  # noqa: E402
 from app.config import ConfigManager  # noqa: E402
 from app.error_logger import error_logger  # noqa: E402
 from app.i18n import i18n  # noqa: E402
+from app.ui.details_dialogs import ensure_license_accepted  # noqa: E402
 from app.ui.main_frame import MainFrame  # noqa: E402
 
 
@@ -20,6 +21,9 @@ def main() -> None:
     i18n.set_language(str(config.get("language", default="system") or "system"))
 
     app = wx.App(False)
+    if not ensure_license_accepted(config):
+        app.Destroy()
+        return
     frame = MainFrame(config)
     frame.Show()
     app.MainLoop()
