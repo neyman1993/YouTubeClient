@@ -72,6 +72,7 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "goto_time": {"shortcut": "Ctrl+G", "enabled": True},
     "bookmark_add": {"shortcut": "Ctrl+Shift+B", "enabled": True},
     "bookmarks_list": {"shortcut": "Ctrl+Alt+B", "enabled": True},
+    "live_feed": {"shortcut": "", "enabled": False},
 }
 
 EQ_BANDS: tuple[int, ...] = (31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
@@ -150,7 +151,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "ytdlp_channel": "stable",  # stable | beta
         "check_updates_on_start": False,
         "auto_update_ytdlp_on_start": False,
-        "auto_update_engines_on_start": True,
+        "check_engines_on_start": True,
+        "auto_update_engines_on_start": False,
         "app_channel": "stable",  # stable | beta
         "check_app_updates_on_start": True,
     },

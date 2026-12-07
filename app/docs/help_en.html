@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>User Guide — YouTube Client</title>
+  <title>User Guide — AccessTube</title>
   <style>
     body { font-family: Segoe UI, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #111; background: #fff; }
     h1, h2 { color: #0b3d91; }
@@ -13,15 +13,15 @@
   </style>
 </head>
 <body>
-  <h1>User Guide — YouTube Client</h1>
-  <p>Accessible portable YouTube &amp; YouTube Music client built for screen readers (NVDA, JAWS, Narrator).</p>
+  <h1>User Guide — AccessTube</h1>
+  <p>AccessTube — accessible portable YouTube &amp; YouTube Music player and downloader built for screen readers (NVDA, JAWS, Narrator).</p>
   <p><strong>Built With Libraries &amp; Engines:</strong> <code>Python</code>, <code>wxPython</code> (accessible native UI), <code>libmpv</code> / <code>python-mpv</code> (playback &amp; 10-band equalizer), <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code> (extraction &amp; streams), <code>FFmpeg</code> (conversion &amp; clips), <code>accessible_output2</code> (NVDA/JAWS speech), <code>requests</code>, <code>aiohttp</code>, <code>pynput</code> (global hotkeys).</p>
 
   <h2>1. Main Window & Navigation</h2>
   <ul>
-    <li>Press <code>Tab</code> to cycle cleanly between: <strong>Search input</strong> → <strong>Search type</strong> → <strong>Search button</strong> → <strong>Results list</strong>.</li>
-    <li>Press <code>Alt</code> to open the top menu bar (File, View, YouTube Music, Accounts, Playback, Help).</li>
-    <li>Press <code>Applications</code> or <code>Shift+F10</code> on any item to open the grouped Context Menu.</li>
+    <li>Press <code>Tab</code> to cycle cleanly between: <strong>Search input</strong> → <strong>Search type</strong> → <strong>Search button</strong> → <strong>Results list</strong>. The label above the list dynamically reflects the currently open search or section.</li>
+    <li>Press <code>Alt</code> to open the top menu bar (<strong>File</strong>, <strong>YouTube</strong>, <strong>YouTube Music</strong>, <strong>View</strong>, <strong>Playback</strong>, <strong>Help</strong>). The <strong>YouTube</strong> menu holds feeds (Home, Shorts, <strong>Live Streams</strong>, Related), subscriptions, playlists, and history; <strong>View</strong> holds Sorting, List Filter, and Search History.</li>
+    <li>Press <code>Applications</code> or <code>Shift+F10</code> on any item to open the grouped Context Menu (tracks browsed inside YouTube Music show music-focused actions without unnecessary video clutter).</li>
     <li>Press <code>Backspace</code> on the results list to go back to the previous list (e.g., from playlist videos back to channel playlists or subscriptions).</li>
   </ul>
 
@@ -30,7 +30,7 @@
     <li>Select what to search in the dropdown next to the search box: <strong>Videos</strong>, <strong>Shorts</strong>, <strong>Channels</strong>, <strong>Playlists</strong>, <strong>Podcasts</strong>, or <strong>Live Streams</strong>.</li>
     <li>Active broadcasts are labeled <code>LIVE</code> and play via <code>Enter</code> (audio-only) or <code>Shift+Enter</code> (video).</li>
     <li>You can also paste any YouTube video, live stream, channel, or playlist URL into the search box and press <code>Enter</code>.</li>
-    <li>Press <code>Ctrl+Shift+H</code> (or <code>Alt+Down</code> inside the search box) to open <strong>Search History</strong>; press <code>Ctrl+Shift+F</code> to filter items already loaded in the current list.</li>
+    <li>Press <code>Ctrl+Shift+H</code> (or <code>Alt+Down</code> inside the search box) to open <strong>Search History</strong>; press <code>Ctrl+Shift+F</code> (<strong>View → Filter Current List</strong>) to open a quick filter box that narrows down items already loaded in the current list by title or channel without making another network request (submit an empty text to clear the filter).</li>
   </ul>
 
   <h2>3. Playback Controls, Chapters, Timer &amp; Shuffle</h2>

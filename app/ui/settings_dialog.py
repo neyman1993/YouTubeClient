@@ -698,8 +698,12 @@ class SettingsDialog(wx.Dialog):
         self.engines_ver_lbl = wx.StaticText(page, label=get_companion_engines_summary())
         eng_sizer.Add(self.engines_ver_lbl, 0, wx.ALL, 6)
 
+        self.engines_check_cb = wx.CheckBox(page, label=_("settings.engines_check_on_start"))
+        self.engines_check_cb.SetValue(bool(self.config.get("engine", "check_engines_on_start", default=True)))
+        eng_sizer.Add(self.engines_check_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 4)
+
         self.engines_auto_cb = wx.CheckBox(page, label=_("settings.engines_auto_install"))
-        self.engines_auto_cb.SetValue(bool(self.config.get("engine", "auto_update_engines_on_start", default=True)))
+        self.engines_auto_cb.SetValue(bool(self.config.get("engine", "auto_update_engines_on_start", default=False)))
         eng_sizer.Add(self.engines_auto_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         eng_btn_row = wx.BoxSizer(wx.HORIZONTAL)
@@ -1225,6 +1229,7 @@ class SettingsDialog(wx.Dialog):
         eng["ytdlp_channel"] = self._selected_channel()
         eng["check_updates_on_start"] = self.upd_startup_cb.GetValue()
         eng["auto_update_ytdlp_on_start"] = self.upd_auto_install_cb.GetValue()
+        eng["check_engines_on_start"] = self.engines_check_cb.GetValue()
         eng["auto_update_engines_on_start"] = self.engines_auto_cb.GetValue()
         eng["app_channel"] = "stable"
         eng["check_app_updates_on_start"] = self.app_upd_startup_cb.GetValue()

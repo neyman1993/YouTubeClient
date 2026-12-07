@@ -1667,6 +1667,52 @@ class YouTubeService:
             return out, has_more
         return items, False
 
+    def fetch_live_feed_paged(
+        self,
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        """Fetch active YouTube Live streams from youtube.com/live."""
+        from app.innertube_client import _extract_videos_from_browse
+
+        page_size = self._resolve_page_limit(limit)
+        target_count = page_size if page_size > 0 else 50
+        key = ("live", "live_feed", start)
+        items: list[VideoItem] = []
+        if start > 1 and key in self._search_state:
+            buffered, _tok = self._search_state.pop(key)
+            items.extend(buffered)
+        elif start > 1:
+            return [], False
+        else:
+            hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+            cookie_hdr = str(getattr(auth_client, "cookie_header", "") or "") if auth_client else ""
+            if cookie_hdr:
+                hdr["Cookie"] = cookie_hdr
+            r = self._http.get("https://www.youtube.com/live", headers=hdr, timeout=15)
+            r.raise_for_status()
+            m_init = re.search(r"var ytInitialData = (\{.*?\});</script>", r.text)
+            init_d = json.loads(m_init.group(1)) if m_init else {}
+            extracted = _extract_videos_from_browse(init_d, limit=max(80, target_count * 2))
+            seen: set[str] = set()
+            for it in extracted:
+                if it.item_type != "video" or not it.video_id or it.video_id in seen:
+                    continue
+                seen.add(it.video_id)
+                if not it.duration_str:
+                    it.duration_str = "LIVE"
+                items.append(it)
+
+        if page_size > 0:
+            out = items[:page_size]
+            leftover = items[page_size:]
+            has_more = bool(leftover)
+            if has_more:
+                self._search_state[("live", "live_feed", start + len(out))] = (leftover, None)
+            return out, has_more
+        return items, False
+
     def get_video_details(self, url: str) -> VideoDetails:
         opts = self._build_base_opts()
         opts["skip_download"] = True

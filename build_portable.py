@@ -38,12 +38,12 @@ def _write_version_file(target_path: Path) -> None:
           '040904B0',
           [
             StringStruct('CompanyName', 'Neyman Agayev'),
-            StringStruct('FileDescription', 'YouTube Client - Accessible Portable YouTube Client'),
+            StringStruct('FileDescription', 'AccessTube - Accessible Portable YouTube & Music Client'),
             StringStruct('FileVersion', '{ver_str}'),
             StringStruct('InternalName', 'YouTubeClient'),
             StringStruct('LegalCopyright', 'Neyman Agayev (neyman.agayev@gmail.com)'),
             StringStruct('OriginalFilename', 'YouTubeClient.exe'),
-            StringStruct('ProductName', 'YouTube Client'),
+            StringStruct('ProductName', 'AccessTube'),
             StringStruct('ProductVersion', '{APP_VERSION}'),
           ]
         )

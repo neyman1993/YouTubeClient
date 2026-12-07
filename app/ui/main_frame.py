@@ -218,7 +218,8 @@ class MainFrame(wx.Frame):
         if (
             self.config.get("engine", "check_updates_on_start", default=False)
             or self.config.get("engine", "auto_update_ytdlp_on_start", default=False)
-            or self.config.get("engine", "auto_update_engines_on_start", default=True)
+            or self.config.get("engine", "check_engines_on_start", default=True)
+            or self.config.get("engine", "auto_update_engines_on_start", default=False)
             or self.config.get("engine", "check_app_updates_on_start", default=True)
             or self.config.get("notifications", "check_on_start", default=False)
         ):
@@ -357,23 +358,38 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_file, _("menu.file.exit"), self._quit_app)
         mb.Append(m_file, _("menu.file"))
 
-        # View (Back stays in hotkeys, not in View Alt-menu)
-        m_view = wx.Menu()
+        # YouTube (Feeds, Subscriptions, Playlists & History)
+        m_yt = wx.Menu()
         m_feeds = wx.Menu()
         self._add_auth_menu_item(m_feeds, self._lbl_with_hk(_("menu.view.home_feed"), "home_feed"), self._show_home_feed, signed_in)
         self._add_menu_item(m_feeds, self._lbl_with_hk(_("menu.view.shorts_feed"), "shorts_feed"), self._show_shorts_feed)
+        self._add_menu_item(m_feeds, self._lbl_with_hk(_("menu.youtube.live_feed"), "live_feed"), self._show_live_feed)
         self._add_menu_item(m_feeds, self._lbl_with_hk(_("menu.view.related_videos"), "related_videos"), self._show_related_videos)
-        m_view.AppendSubMenu(m_feeds, _("menu.view.feeds_sub"))
-        m_view.AppendSeparator()
-        self._add_auth_menu_item(m_view, self._lbl_with_hk(_("menu.view.channels"), "load_subscriptions"), self._show_subscribed_channels, has_subs_access)
-        self._add_auth_menu_item(m_view, self._lbl_with_hk(_("menu.view.subs_feed"), "subs_feed"), self._show_subscriptions_feed, has_subs_access)
-        self._add_auth_menu_item(m_view, self._lbl_with_hk(_("menu.view.new_uploads"), "check_new_uploads"), lambda: self._check_new_uploads(interactive=True), has_subs_access)
-        self._add_auth_menu_item(m_view, _("menu.view.playlists"), self._show_google_playlists, signed_in)
-        self._add_auth_menu_item(m_view, _("menu.view.watch_later"), self._show_google_watch_later, signed_in)
-        self._add_auth_menu_item(m_view, _("menu.view.liked"), self._show_google_liked, signed_in)
-        self._add_menu_item(m_view, _("menu.view.favorites"), self._show_favorites)
-        self._add_menu_item(m_view, _("menu.view.history"), self._show_watch_history)
-        m_view.AppendSeparator()
+        m_yt.AppendSubMenu(m_feeds, _("menu.view.feeds_sub"))
+        m_yt.AppendSeparator()
+        self._add_auth_menu_item(m_yt, self._lbl_with_hk(_("menu.view.channels"), "load_subscriptions"), self._show_subscribed_channels, has_subs_access)
+        self._add_auth_menu_item(m_yt, self._lbl_with_hk(_("menu.view.subs_feed"), "subs_feed"), self._show_subscriptions_feed, has_subs_access)
+        self._add_auth_menu_item(m_yt, self._lbl_with_hk(_("menu.view.new_uploads"), "check_new_uploads"), lambda: self._check_new_uploads(interactive=True), has_subs_access)
+        self._add_auth_menu_item(m_yt, _("menu.view.playlists"), self._show_google_playlists, signed_in)
+        self._add_auth_menu_item(m_yt, _("menu.view.watch_later"), self._show_google_watch_later, signed_in)
+        self._add_auth_menu_item(m_yt, _("menu.view.liked"), self._show_google_liked, signed_in)
+        self._add_menu_item(m_yt, _("menu.view.favorites"), self._show_favorites)
+        self._add_menu_item(m_yt, _("menu.view.history"), self._show_watch_history)
+        mb.Append(m_yt, _("menu.youtube"))
+
+        # YouTube Music
+        m_ytm = wx.Menu()
+        self._add_menu_item(m_ytm, _("menu.ytm.search"), self._open_ytm_search_dialog)
+        self._add_menu_item(m_ytm, _("menu.ytm.home"), lambda: self._show_ytm_browse("FEmusic_home"))
+        self._add_menu_item(m_ytm, _("menu.ytm.explore"), lambda: self._show_ytm_browse("FEmusic_explore"))
+        self._add_menu_item(m_ytm, _("menu.ytm.charts"), lambda: self._show_ytm_browse("FEmusic_charts"))
+        m_ytm.AppendSeparator()
+        self._add_auth_menu_item(m_ytm, _("menu.ytm.liked"), self._show_ytm_liked_music, signed_in)
+        self._add_auth_menu_item(m_ytm, _("menu.ytm.library"), lambda: self._show_ytm_browse("FEmusic_library_landing", require_auth=True), signed_in)
+        mb.Append(m_ytm, _("menu.ytmusic"))
+
+        # View (Sort, Filter & Search History)
+        m_view = wx.Menu()
         m_sort = wx.Menu()
         self._sort_menu_items = {}
         for mode, lbl_key, hk_act in (
@@ -394,19 +410,6 @@ class MainFrame(wx.Frame):
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.filter_list"), "filter_list"), self._prompt_filter_list)
         self._add_menu_item(m_view, self._lbl_with_hk(_("menu.view.search_history"), "search_history"), self._open_search_history)
         mb.Append(m_view, _("menu.view"))
-
-        # YouTube Music
-        m_ytm = wx.Menu()
-        self._add_menu_item(m_ytm, _("menu.ytm.search"), self._open_ytm_search_dialog)
-        self._add_menu_item(m_ytm, _("menu.ytm.home"), lambda: self._show_ytm_browse("FEmusic_home"))
-        self._add_menu_item(m_ytm, _("menu.ytm.explore"), lambda: self._show_ytm_browse("FEmusic_explore"))
-        self._add_menu_item(m_ytm, _("menu.ytm.charts"), lambda: self._show_ytm_browse("FEmusic_charts"))
-        m_ytm.AppendSeparator()
-        self._add_auth_menu_item(m_ytm, _("menu.ytm.liked"), self._show_ytm_liked_music, signed_in)
-        self._add_auth_menu_item(m_ytm, _("menu.ytm.library"), lambda: self._show_ytm_browse("FEmusic_library_landing", require_auth=True), signed_in)
-        m_ytm.AppendSeparator()
-        self._add_menu_item(m_ytm, _("menu.ytm.radio"), self._open_ytm_radio_for_selected)
-        mb.Append(m_ytm, _("menu.ytmusic"))
 
         # Playback
         m_pb = wx.Menu()
@@ -755,6 +758,7 @@ class MainFrame(wx.Frame):
             "subs_feed": self._show_subscriptions_feed,
             "home_feed": self._show_home_feed,
             "shorts_feed": self._show_shorts_feed,
+            "live_feed": self._show_live_feed,
             "related_videos": self._show_related_videos,
             "announce_time": self._action_announce_time,
             "chapters_list": self._open_chapters_dialog,
@@ -975,6 +979,74 @@ class MainFrame(wx.Frame):
             mode_lbl = _(f"menu.sort.{self._sort_mode}")
             self._announce_status(_("msg.sorted_by", mode=mode_lbl, dir=dir_lbl), category="search")
 
+    def _format_results_heading(self, src: dict[str, Any] | None) -> str:
+        if not src:
+            return _("main.results_label")
+        kind = str(src.get("kind") or "")
+        if kind == "search":
+            q = str(src.get("query") or "")
+            stype = str(src.get("search_type") or "video")
+            type_key = dict(SEARCH_TYPE_CHOICES).get(stype, "main.search_type.video")
+            if stype == "video":
+                return _("main.header.search_yt", query=q)
+            return _("main.header.search_yt_typed", query=q, type=_(type_key))
+        if kind == "ytm_search":
+            q = str(src.get("query") or "")
+            return _("main.header.search_ytm", query=q)
+        if kind == "ytm_browse":
+            bid = str(src.get("browse_id") or "")
+            map_key = {
+                "FEmusic_home": "menu.ytm.home",
+                "FEmusic_explore": "menu.ytm.explore",
+                "FEmusic_charts": "menu.ytm.charts",
+                "FEmusic_library_landing": "menu.ytm.library",
+            }.get(bid)
+            return f"YouTube Music: {_(map_key)}" if map_key else "YouTube Music"
+        if kind == "ytm_liked":
+            return f"YouTube Music: {_('menu.ytm.liked')}"
+        if kind == "ytm_radio":
+            t = str(src.get("title") or "")
+            return _("main.header.ytm_radio", title=t) if t else _("ctx.ytm_radio")
+        if kind == "home_feed":
+            return _("menu.view.home_feed")
+        if kind == "shorts_feed":
+            return _("menu.view.shorts_feed")
+        if kind == "live_feed":
+            return _("menu.youtube.live_feed")
+        if kind == "related_videos":
+            t = str(src.get("title") or "")
+            return _("main.header.related", title=t) if t else _("menu.view.related_videos")
+        if kind == "subs_feed":
+            return _("menu.view.subs_feed")
+        if kind == "subscriptions":
+            return _("menu.view.channels")
+        if kind == "new_uploads":
+            return _("menu.view.new_uploads")
+        if kind == "my_playlists":
+            return _("menu.view.playlists")
+        if kind == "watch_later":
+            return _("menu.view.watch_later")
+        if kind == "liked":
+            return _("menu.view.liked")
+        if kind == "favorites":
+            return _("menu.view.favorites")
+        if kind == "history":
+            return _("menu.view.history")
+        if kind == "playlist":
+            t = str(src.get("title") or "")
+            return _("main.header.playlist", title=t) if t else _("main.header.playlist_default")
+        if kind in ("channel_videos", "channel_streams", "channel_shorts", "channel_podcasts", "channel_playlists"):
+            t = str(src.get("title") or src.get("target") or "")
+            tab_key = {
+                "channel_videos": "ctx.open_channel",
+                "channel_streams": "ctx.open_channel_streams",
+                "channel_shorts": "ctx.open_channel_shorts",
+                "channel_podcasts": "ctx.open_channel_podcasts",
+                "channel_playlists": "ctx.open_channel_playlists",
+            }[kind]
+            return f"{t} — {_(tab_key)}" if t else _(tab_key)
+        return _("main.results_label")
+
     def _set_results(
         self,
         items: list[VideoItem],
@@ -1002,6 +1074,11 @@ class MainFrame(wx.Frame):
         self._paging_source = paging_source
         self._has_more = has_more
         self._next_start = next_start if next_start is not None else (len(items) + 1)
+
+        heading = self._format_results_heading(paging_source)
+        self.results_lbl.SetLabel(heading)
+        self.results_list.SetName(heading)
+        self.root_panel.Layout()
 
         self.results_list.DeleteAllItems()
         for idx, item in enumerate(sorted_items):
@@ -1199,6 +1276,9 @@ class MainFrame(wx.Frame):
             menu.AppendSubMenu(link_sub, _("ctx.group_link"))
 
         elif item.item_type == "playlist":
+            is_ytm_ctx = bool(
+                self._paging_source and self._paging_source.get("kind") in ("ytm_search", "ytm_browse", "ytm_liked", "ytm_radio")
+            )
             self._add_menu_item(menu, _("ctx.open_playlist"), lambda: self._play_selected(audio_only=None))
             is_owned_pl = bool(self._paging_source and self._paging_source.get("kind") == "my_playlists")
             pid = str(item.video_id or "")
@@ -1210,10 +1290,12 @@ class MainFrame(wx.Frame):
             dl_sub = wx.Menu()
             if self._marked_indices:
                 self._add_menu_item(dl_sub, _("ctx.download_marked_audio", count=len(self._marked_indices), fmt=audio_fmt, bitrate=bitrate), lambda: self._download_marked("audio"))
-                self._add_menu_item(dl_sub, _("ctx.download_marked_video", count=len(self._marked_indices), quality=vq_lbl), lambda: self._download_marked("video"))
+                if not is_ytm_ctx:
+                    self._add_menu_item(dl_sub, _("ctx.download_marked_video", count=len(self._marked_indices), quality=vq_lbl), lambda: self._download_marked("video"))
                 dl_sub.AppendSeparator()
             self._add_menu_item(dl_sub, _("ctx.download_playlist_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
-            self._add_menu_item(dl_sub, _("ctx.download_playlist_video", quality=vq_lbl), lambda: self._download_selected("video"))
+            if not is_ytm_ctx:
+                self._add_menu_item(dl_sub, _("ctx.download_playlist_video", quality=vq_lbl), lambda: self._download_selected("video"))
             self._add_menu_item(dl_sub, _("ctx.select_for_download"), lambda: self._open_batch_select_for_item(item))
             menu.AppendSubMenu(dl_sub, _("ctx.group_download"))
 
@@ -1228,20 +1310,26 @@ class MainFrame(wx.Frame):
                 or ((item.duration_str or "").strip().lower() == "shorts")
                 or bool(self._paging_source and self._paging_source.get("kind") in ("shorts_feed", "channel_shorts"))
             )
+            is_ytm_ctx = bool(
+                self._paging_source and self._paging_source.get("kind") in ("ytm_search", "ytm_browse", "ytm_liked", "ytm_radio")
+            )
             self._add_menu_item(menu, _("ctx.play_audio"), lambda: self._play_selected(audio_only=True))
-            self._add_menu_item(menu, _("ctx.play_video"), lambda: self._play_selected(audio_only=False))
+            if not is_ytm_ctx:
+                self._add_menu_item(menu, _("ctx.play_video"), lambda: self._play_selected(audio_only=False))
             if (
                 self.config.get("playback", "remember_position", default=False)
                 and item.video_id
                 and self.auth.get_resume_position(item.video_id) >= 10.0
             ):
                 self._add_menu_item(menu, _("ctx.play_from_start"), self._play_selected_from_start)
-            self._add_menu_item(menu, _("ctx.select_audio_track"), self._select_audio_track_for_selected)
+            if not is_ytm_ctx:
+                self._add_menu_item(menu, _("ctx.select_audio_track"), self._select_audio_track_for_selected)
             menu.AppendSeparator()
 
             self._add_menu_item(menu, _("ctx.view_description"), self._view_description)
-            self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
-            self._add_menu_item(menu, _("ctx.view_subtitles"), self._view_subtitles)
+            if not is_ytm_ctx:
+                self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
+                self._add_menu_item(menu, _("ctx.view_subtitles"), self._view_subtitles)
             self._add_menu_item(menu, _("ctx.related_videos"), self._show_related_videos)
             if not is_short:
                 self._add_menu_item(menu, _("ctx.ytm_radio"), self._open_ytm_radio_for_selected)
@@ -1288,10 +1376,12 @@ class MainFrame(wx.Frame):
             dl_sub = wx.Menu()
             if self._marked_indices:
                 self._add_menu_item(dl_sub, _("ctx.download_marked_audio", count=len(self._marked_indices), fmt=audio_fmt, bitrate=bitrate), lambda: self._download_marked("audio"))
-                self._add_menu_item(dl_sub, _("ctx.download_marked_video", count=len(self._marked_indices), quality=vq_lbl), lambda: self._download_marked("video"))
+                if not is_ytm_ctx:
+                    self._add_menu_item(dl_sub, _("ctx.download_marked_video", count=len(self._marked_indices), quality=vq_lbl), lambda: self._download_marked("video"))
                 dl_sub.AppendSeparator()
             self._add_menu_item(dl_sub, _("ctx.download_audio", fmt=audio_fmt, bitrate=bitrate), lambda: self._download_selected("audio"))
-            self._add_menu_item(dl_sub, _("ctx.download_video", quality=vq_lbl), lambda: self._download_selected("video"))
+            if not is_ytm_ctx:
+                self._add_menu_item(dl_sub, _("ctx.download_video", quality=vq_lbl), lambda: self._download_selected("video"))
             self._add_menu_item(dl_sub, _("ctx.download_clip"), self._download_clip_selected)
             self._add_menu_item(dl_sub, _("ctx.select_list_for_download"), self._open_batch_select_current_list)
             menu.AppendSubMenu(dl_sub, _("ctx.group_download"))
@@ -1356,6 +1446,8 @@ class MainFrame(wx.Frame):
             return self.auth.fetch_google_home_paged(start=start, limit=limit)
         if kind == "shorts_feed":
             return self.yt.fetch_shorts_feed_paged(start=start, limit=limit, auth_client=self._get_ytm_auth_client())
+        if kind == "live_feed":
+            return self.yt.fetch_live_feed_paged(start=start, limit=limit, auth_client=self._get_ytm_auth_client())
         if kind == "related_videos":
             return self.yt.fetch_related_videos_paged(
                 str(src["video_id"]),
@@ -1552,7 +1644,7 @@ class MainFrame(wx.Frame):
             )
             for ch in channels
         ]
-        self._set_results(items, announce=True)
+        self._set_results(items, announce=True, paging_source={"kind": "subscriptions"})
 
     def _show_google_playlists(self) -> None:
         if not self.auth.is_google_signed_in():
@@ -1649,7 +1741,7 @@ class MainFrame(wx.Frame):
         if not item or item.item_type != "video" or not item.video_id:
             speaker.say(_("msg.select_item"), category="actions")
             return
-        src = {"kind": "ytm_radio", "video_id": item.video_id}
+        src = {"kind": "ytm_radio", "video_id": item.video_id, "title": item.title}
         self._run_ytm_source(src, _("msg.ytm_loading_radio", title=item.title))
 
     def _show_favorites(self) -> None:
@@ -1657,7 +1749,7 @@ class MainFrame(wx.Frame):
         if not items:
             self._announce_status(_("msg.no_favorites"), category="search")
             return
-        self._set_results(items, announce=True)
+        self._set_results(items, announce=True, paging_source={"kind": "favorites"})
 
     def _load_auth_paged_feed(self, kind: str) -> None:
         if not self.auth.is_google_signed_in():
@@ -1703,6 +1795,21 @@ class MainFrame(wx.Frame):
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _show_live_feed(self) -> None:
+        self.SetStatusText(_("msg.loading_live_feed"))
+        speaker.say(_("msg.loading_live_feed"), category="search")
+        limit = self._get_page_limit()
+        src = {"kind": "live_feed"}
+
+        def _worker() -> None:
+            try:
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _show_related_videos(self) -> None:
         item = self._get_selected_item() or self._current_item
         if not item or item.item_type != "video" or not item.video_id:
@@ -1710,7 +1817,7 @@ class MainFrame(wx.Frame):
             return
         self.SetStatusText(_("msg.loading_related", title=item.title))
         limit = self._get_page_limit()
-        src = {"kind": "related_videos", "video_id": item.video_id}
+        src = {"kind": "related_videos", "video_id": item.video_id, "title": item.title}
 
         def _worker() -> None:
             try:
@@ -1755,7 +1862,7 @@ class MainFrame(wx.Frame):
         self.SetStatusText(msg)
         speaker.say(msg, category="search")
         limit = self._get_page_limit()
-        src = {"kind": tab_kind, "target": target}
+        src = {"kind": tab_kind, "target": target, "title": item.channel or item.title or target}
 
         def _worker() -> None:
             try:
@@ -1820,8 +1927,8 @@ class MainFrame(wx.Frame):
             msg = _("main.status.searching", query=item.title)
             self.SetStatusText(msg)
             threading.Thread(
-                target=lambda u=item.url, s=is_single, ao=audio_only, ow=is_owned: self._load_playlist_worker(
-                    u, autoplay_if_single=s, audio_only=ao, owned=ow
+                target=lambda u=item.url, s=is_single, ao=audio_only, ow=is_owned, t=item.title: self._load_playlist_worker(
+                    u, autoplay_if_single=s, audio_only=ao, owned=ow, title=t
                 ),
                 daemon=True,
             ).start()
@@ -2270,9 +2377,10 @@ class MainFrame(wx.Frame):
         autoplay_if_single: bool = False,
         audio_only: bool | None = None,
         owned: bool = False,
+        title: str = "",
     ) -> None:
         limit = self._get_page_limit()
-        src = {"kind": "playlist", "url": url, "owned": owned}
+        src = {"kind": "playlist", "url": url, "owned": owned, "title": title}
         try:
             items, has_more = self._fetch_source_page(src, start=1, limit=limit)
             if autoplay_if_single and len(items) == 1 and items[0].item_type == "video":
@@ -2465,7 +2573,7 @@ class MainFrame(wx.Frame):
         if new_items:
             if interactive:
                 self._new_uploads_cache.clear()
-                self._set_results(new_items, announce=False)
+                self._set_results(new_items, announce=False, paging_source={"kind": "new_uploads"})
                 self._announce_status(_("notif.found", count=len(new_items)), category="search")
                 return
             self._new_uploads_cache = list(new_items)
@@ -2487,7 +2595,7 @@ class MainFrame(wx.Frame):
                 if ans == wx.YES:
                     items = list(self._new_uploads_cache)
                     self._new_uploads_cache.clear()
-                    self._set_results(items, announce=True)
+                    self._set_results(items, announce=True, paging_source={"kind": "new_uploads"})
         elif interactive:
             self._announce_status(_("notif.none"), category="search")
 
@@ -3211,7 +3319,8 @@ class MainFrame(wx.Frame):
         check_app = bool(self.config.get("engine", "check_app_updates_on_start", default=True))
         check_yt = bool(self.config.get("engine", "check_updates_on_start", default=False))
         auto_yt = bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False))
-        auto_engines = bool(self.config.get("engine", "auto_update_engines_on_start", default=True))
+        check_engines = bool(self.config.get("engine", "check_engines_on_start", default=True))
+        auto_engines = bool(self.config.get("engine", "auto_update_engines_on_start", default=False))
         yt_ch = str(self.config.get("engine", "ytdlp_channel", default="stable") or "stable")
         check_notifs = bool(self.config.get("notifications", "check_on_start", default=False))
 
@@ -3247,40 +3356,103 @@ class MainFrame(wx.Frame):
                                 "actions",
                             )
                         elif check_yt:
-                            wx.CallAfter(
-                                self.SetStatusText,
-                                _("settings.upd_available", latest=res.latest_version, current=res.current_version),
-                            )
+                            wx.CallAfter(self._on_startup_ytdlp_update_found, res)
                 except Exception:
                     pass
-            if auto_engines:
+            if check_engines or auto_engines:
                 try:
                     other_upds = check_all_engine_updates(include_ytdlp=False)
                     to_install = [u for u in other_upds if u.update_available]
                     if to_install:
-                        wx.CallAfter(
-                            self._announce_status,
-                            _("settings.engines_updating", count=len(to_install)),
-                            "actions",
-                        )
-                        done_names: list[str] = []
-                        need_restart = False
-                        for upd in to_install:
-                            try:
-                                if install_engine_update(upd):
-                                    need_restart = True
-                                done_names.append(f"{upd.name} {upd.latest_version}")
-                            except Exception:
-                                pass
-                        if done_names:
-                            msg = _("settings.engines_updated", items=", ".join(done_names))
-                            if need_restart:
-                                msg = f"{msg} ({_('settings.engines_restart_note')})"
-                            wx.CallAfter(self._announce_status, msg, "actions")
+                        if auto_engines:
+                            self._run_companion_engine_install(to_install)
+                        elif check_engines:
+                            wx.CallAfter(self._on_startup_engines_update_found, to_install)
                 except Exception:
                     pass
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _run_companion_engine_install(self, to_install: list[Any]) -> None:
+        wx.CallAfter(
+            self._announce_status,
+            _("settings.engines_updating", count=len(to_install)),
+            "actions",
+        )
+        done_names: list[str] = []
+        need_restart = False
+        for upd in to_install:
+            try:
+                if install_engine_update(upd):
+                    need_restart = True
+                done_names.append(f"{upd.name} {upd.latest_version}")
+            except Exception:
+                pass
+        if done_names:
+            msg = _("settings.engines_updated", items=", ".join(done_names))
+            if need_restart:
+                msg = f"{msg} ({_('settings.engines_restart_note')})"
+            wx.CallAfter(self._announce_status, msg, "actions")
+
+    def _on_startup_ytdlp_update_found(self, res: Any) -> None:
+        if not self:
+            return
+        msg = _("settings.upd_available", latest=res.latest_version, current=res.current_version)
+        self._announce_status(msg)
+        if self.IsShownOnScreen():
+            confirm = wx.MessageBox(
+                _("settings.upd_confirm_install", latest=res.latest_version, current=res.current_version),
+                _("settings.yt_upd_box"),
+                wx.YES_NO | wx.ICON_QUESTION,
+                self,
+            )
+            if confirm == wx.YES:
+                self._announce_status(_("settings.upd_downloading", version=res.latest_version))
+
+                def _install_worker() -> None:
+                    try:
+                        install_update(res.download_url)
+                        wx.CallAfter(
+                            lambda: wx.MessageBox(
+                                _("settings.upd_installed", version=res.latest_version),
+                                _("settings.yt_upd_box"),
+                                wx.OK | wx.ICON_INFORMATION,
+                                self,
+                            )
+                        )
+                    except Exception as exc:
+                        wx.CallAfter(
+                            lambda e=str(exc): wx.MessageBox(
+                                _("settings.upd_failed", error=e),
+                                _("settings.yt_upd_box"),
+                                wx.OK | wx.ICON_ERROR,
+                                self,
+                            )
+                        )
+
+                threading.Thread(target=_install_worker, daemon=True).start()
+
+    def _on_startup_engines_update_found(self, to_install: list[Any]) -> None:
+        if not self:
+            return
+        summary = "\n".join(
+            f"• {u.name}: {u.current_version or '?'} -> {u.latest_version}"
+            for u in to_install
+        )
+        msg = _("settings.engines_confirm_install", list=summary)
+        self._announce_status(_("settings.engines_updates_found", count=len(to_install)))
+        if self.IsShownOnScreen():
+            confirm = wx.MessageBox(
+                msg,
+                _("settings.engines_box"),
+                wx.YES_NO | wx.ICON_QUESTION,
+                self,
+            )
+            if confirm == wx.YES:
+                threading.Thread(
+                    target=lambda: self._run_companion_engine_install(to_install),
+                    daemon=True,
+                ).start()
 
     def _on_startup_app_update_found(self, ares) -> None:
         if not self:

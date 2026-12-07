@@ -48,6 +48,7 @@ ACTION_ORDER: tuple[str, ...] = (
     "subs_feed",
     "home_feed",
     "shorts_feed",
+    "live_feed",
     "related_videos",
     "announce_time",
     "chapters_list",

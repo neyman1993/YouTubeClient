@@ -1,4 +1,10 @@
 [lang:ru]
+### Что нового в версии 1.9.6 (**AccessTube**):
+- **Новое название — AccessTube**: отражает единую работу с YouTube и YouTube Music
+- **Меню «YouTube», Прямые трансляции и живые заголовки**: разделы YouTube вынесены в отдельное меню **YouTube** (добавлены **YouTube: Прямые трансляции**), меню **Вид** оставлено для Сортировки, Фильтра списка и Истории поиска, а заголовок над списком динамически меняется под открытый поиск или раздел
+- **Чистое меню YouTube Music и оценки**: из Alt-меню **YouTube Music** убран дубликат «Открыть радио / микс»; в контекстном меню **YouTube Music** скрыты лишние видео-пункты (при поиске музыки через обычный YouTube всё сохраняется); при входе в Google пункты Лайк / Дизлайк больше не содержат лишнего слова `Google`
+- **Предложение обновления движков при запуске**: по умолчанию проверяет обновления `yt-dlp-ejs`, `QuickJS`, `FFmpeg`, `libmpv` и спрашивает пользователя перед установкой
+
 ### Что нового в версии 1.9.5:
 - **Лицензионное соглашение при первом запуске**: окно соглашения (AS IS, отказ от гарантий, добровольный вход в Google под ответственность пользователя, список компонентов) с кнопками «Согласен» и «Не согласен (Выход)»; доступно также в **Справка → Лицензионное соглашение...** и в **О программе**
 - **Описание программы в «О программе»**: добавлено краткое описание назначения клиента и кнопка **Лицензионное соглашение...**
@@ -11,6 +17,12 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 1.9.6 yenilikleri (**AccessTube**):
+- **Yeni Uygulama Adı — AccessTube**: YouTube ve YouTube Music deneyimini birlikte yansıtan sade ve güvenli ad
+- **Ayrı YouTube Menüsü, Canlı Yayınlar ve Dinamik Başlıklar**: YouTube bölümleri **YouTube** menüsüne taşındı (**YouTube: Canlı Yayınlar** eklendi), **Görünüm** yalnızca Sıralama, Filtre ve Arama Geçmişi için bırakıldı; liste başlığı açık bölüme veya aramaya göre değişir
+- **Temiz YouTube Music Menüsü ve Beğeni Etiketleri**: üst **YouTube Music** menüsünden *Radyo / Karışık Aç* kaldırıldı; YTM içeriklerinde gereksiz video seçenekleri gizlendi (normal YouTube aramasında tüm video seçenekleri korunur) ve giriş yapılmışken Beğen/Beğenme etiketlerindeki gereksiz `Google` ifadesi kaldırıldı
+- **Başlangıçta Motor Güncelleme Onayı**: açılışta yardımcı motorları denetleyip kurulum öncesi kullanıcıya sorar
+
 ### Sürüm 1.9.5 yenilikleri:
 - **İlk Açılışta Lisans Sözleşmesi**: ilk çalıştırmada "OLDUĞU GİBİ" (AS IS), garanti reddi ve Google hesabı sorumluluğu onayı ("Kabul Ediyorum" / "Kabul Etmiyorum (Çıkış)"); ayrıca **Yardım → Lisans Sözleşmesi...** ve **Hakkında** içinden açılır
 - **Hakkında Penceresine Kısa Açıklama**: programın kısa tanıtımı ve **Lisans Sözleşmesi...** düğmesi eklendi
@@ -23,6 +35,12 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v1.9.6 (**AccessTube**):
+- **Rebranded to AccessTube**: clearer accessible name covering both YouTube and YouTube Music
+- **New Top-Level YouTube Menu, Live Streams & Dynamic Headers**: YouTube sections now live in a dedicated **YouTube** menu (including new **YouTube: Live Streams**), **View** focuses on Sorting, List Filter, and Search History, and the list heading dynamically updates to match the open view or search
+- **Cleaner YouTube Music Menus & Rating Labels**: removed duplicate *Open Radio / Mix* from the top-level **YouTube Music** menu, hides irrelevant video options inside YouTube Music context menus (while keeping all video options for regular YouTube Search), and removes redundant `Google Account` text from Like/Dislike when signed in
+- **Startup Companion Engine Prompt**: checks companion engine updates on startup and asks before downloading/installing (silent auto-install remains optional)
+
 ### What's new in v1.9.5:
 - **First-Run License Agreement & As-Is Disclaimer**: first launch prompts with "AS IS" warranty disclaimer and optional Google sign-in responsibility ("I Agree" / "I Disagree (Exit)"); also accessible under **Help → License Agreement...** and **About**
 - **Program Overview in About Dialog**: added a concise description of YouTube Client and a **License Agreement...** button
@@ -35,6 +53,12 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 1.9.6 versiyasındakı yeniliklər (**AccessTube**):
+- **Yeni Ad — AccessTube**: YouTube və YouTube Music funksiyalarını birləşdirən əlçatan ad
+- **Ayrı YouTube Menyusu, Canlı Yayımlar və Dinamik Başlıqlar**: YouTube bölmələri ayrı **YouTube** menyusuna keçirildi (**YouTube: Canlı Yayımlar** əlavə olundu), **Görünüş** menyusu Sıralama, Süzgəc və Axtarış tarixçəsinə fokuslanır, siyahı başlığı isə açılan bölməyə uyğun yenilənir
+- **Təmiz YouTube Music Menyusu və Qiymətləndirmə**: üst **YouTube Music** menyusundan *Radio / Qarışıq Aç* çıxarıldı; YTM menyusunda uyğunsuz video bəndləri gizlədildi (adi YouTube axtarışında bütün video seçimləri qalır) və giriş edildikdə Bəyəndim/Bəyənmədim yazılarından artıq `Google` sözü silindi
+- **Başlanğıcda Mühərrik Yeniləmə Təklifi**: açılışda köməkçi mühərrik yeniləmələrini yoxlayıb quraşdırmadan əvvəl istifadəçidən soruşur
+
 ### 1.9.5 versiyasındakı yeniliklər:
 - **İlk Açılışda Lisenziya Razılaşması**: ilk işə salmada "OLDUĞU KİMİ" (AS IS), zəmanətdən imtina və Google hesabı məsuliyyəti pəncərəsi ("Razıyam" / "Razı deyiləm (Çıxış)"); həmçinin **Kömək → Lisenziya Razılaşması...** və **Haqqında** içində mövcuddur
 - **Haqqında Pəncərəsində Qısa Təsvir**: proqramın qısa izahı və **Lisenziya Razılaşması...** düyməsi əlavə edildi

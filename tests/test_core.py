@@ -1639,8 +1639,8 @@ def test_v191_features(tmp_path: Path, monkeypatch) -> None:
         frame._build_menubar()
         try:
             mb = frame.GetMenuBar()
-            # v1.9.2: No top-level Accounts menu; File menu has Account & Subscriptions Import
-            assert mb.GetMenuCount() == 5
+            # v1.9.2+: No top-level Accounts menu; File menu has Account & Subscriptions Import
+            assert mb.GetMenuCount() >= 5
             file_menu = mb.GetMenu(0)
             file_labels = [it.GetItemLabelText() for it in file_menu.GetMenuItems()]
             assert any("Account" in x or "Аккаунт" in x for x in file_labels)
@@ -1721,7 +1721,7 @@ def test_v192_features(tmp_path: Path, monkeypatch) -> None:
             mb = frame.GetMenuBar()
             titles = [mb.GetMenuLabelText(i) for i in range(mb.GetMenuCount())]
             assert not any("Accounts" in t or "Аккаунты" in t for t in titles)
-            assert mb.GetMenuCount() == 5
+            assert mb.GetMenuCount() >= 5
 
             # YTM menu disables Liked Music / My Library with clear "requires Google account" label, keeps Search/Home enabled
             from app.i18n import i18n
@@ -2084,7 +2084,7 @@ def test_v195_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem
 
-    assert APP_VERSION == "1.9.5"
+    assert APP_VERSION.startswith("1.9.")
     assert DEFAULT_CONFIG["license_accepted"] is False
 
     cfg = ConfigManager(tmp_path / "cfg_v195.json")
@@ -2161,6 +2161,144 @@ def test_v195_features(tmp_path: Path, monkeypatch) -> None:
             assert _("menu.requires_google") in rate_lbl
             assert rate_enabled is False
             assert rate_sub_items and all(not sub_en and _("menu.requires_google") in sub_lbl for sub_lbl, sub_en in rate_sub_items)
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v196_features(tmp_path: Path, monkeypatch) -> None:
+    """Verify v1.9.6 features: AccessTube rebrand, YouTube/YTM/View menubar split, live feed, dynamic headers, YTM context menu, clean rating labels, engine update prompt."""
+    import json as _json
+    import wx
+
+    from app.config import DEFAULT_CONFIG, DEFAULT_HOTKEYS, ConfigManager
+    from app.hotkeys import ACTION_ORDER
+    from app.i18n import _, i18n
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem, YouTubeService
+
+    assert APP_VERSION == "1.9.6"
+    assert DEFAULT_CONFIG["engine"]["check_engines_on_start"] is True
+    assert DEFAULT_CONFIG["engine"]["auto_update_engines_on_start"] is False
+    assert "live_feed" in DEFAULT_HOTKEYS
+    assert "live_feed" in ACTION_ORDER
+
+    i18n.set_language("ru")
+    assert i18n.t("app.title") == "AccessTube"
+    assert "Google" not in i18n.t("ctx.like")
+    assert "Google" not in i18n.t("ctx.dislike")
+    i18n.set_language("en")
+    assert i18n.t("app.title") == "AccessTube"
+    assert "Google" not in i18n.t("ctx.like")
+    assert "Google" not in i18n.t("ctx.dislike")
+
+    cfg = ConfigManager(tmp_path / "cfg_v196.json")
+    cfg.set("ui_language", "en")
+
+    # 1. fetch_live_feed_paged extracts live videos from youtube.com/live ytInitialData
+    yt = YouTubeService(cfg)
+    sample_init = {
+        "contents": [
+            {"videoRenderer": {"videoId": "live1234567", "title": {"runs": [{"text": "24/7 News Live"}]}, "ownerText": {"runs": [{"text": "NewsCH"}]}}},
+        ]
+    }
+    html = f"<html><script>var ytInitialData = {_json.dumps(sample_init)};</script></html>"
+    monkeypatch.setattr(yt._http, "get", lambda *a, **kw: type("R", (), {"text": html, "raise_for_status": lambda s: None})())
+    live_items, live_more = yt.fetch_live_feed_paged(start=1, limit=50)
+    assert len(live_items) == 1
+    assert live_items[0].video_id == "live1234567"
+    assert live_items[0].duration_str == "LIVE"
+    assert live_more is False
+
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            assert "AccessTube v1.9.6" in frame.GetTitle()
+            mb = frame.GetMenuBar()
+            assert mb.GetMenuCount() == 6
+            titles = [mb.GetMenuLabelText(i) for i in range(mb.GetMenuCount())]
+            assert "YouTube" in titles[1]
+            assert "YouTube Music" in titles[2]
+
+            yt_menu_labels = [it.GetItemLabelText() for it in mb.GetMenu(1).GetMenuItems() if not it.IsSeparator()]
+            assert any("Favorites" in lbl for lbl in yt_menu_labels)
+            feeds_sub = next(it.GetSubMenu() for it in mb.GetMenu(1).GetMenuItems() if it.GetSubMenu() is not None)
+            feeds_labels = [it.GetItemLabelText() for it in feeds_sub.GetMenuItems()]
+            assert any("Live Streams" in lbl for lbl in feeds_labels)
+
+            ytm_labels = [it.GetItemLabelText() for it in mb.GetMenu(2).GetMenuItems() if not it.IsSeparator()]
+            assert not any("Radio" in lbl or "Радио" in lbl for lbl in ytm_labels)
+
+            view_labels = [it.GetItemLabelText() for it in mb.GetMenu(3).GetMenuItems() if not it.IsSeparator()]
+            assert any("Sort" in lbl for lbl in view_labels)
+            assert any("Filter" in lbl for lbl in view_labels)
+            assert not any("Select All" in lbl or "Отметить" in lbl for lbl in view_labels)
+
+            # 2. Dynamic results_lbl headings
+            sample_item = VideoItem(title="Track One", url="https://www.youtube.com/watch?v=vid12345678", video_id="vid12345678", channel="Artist", duration_str="3:30")
+            frame._set_results([sample_item], announce=False, push_history=False, paging_source={"kind": "search", "query": "rock", "search_type": "video"})
+            assert "YouTube Search: rock" in frame.results_lbl.GetLabel()
+
+            frame._set_results([sample_item], announce=False, push_history=False, paging_source={"kind": "ytm_search", "query": "jazz", "mode": "songs"})
+            assert "YouTube Music Search: jazz" in frame.results_lbl.GetLabel()
+
+            frame._set_results([sample_item], announce=False, push_history=False, paging_source={"kind": "live_feed"})
+            assert "Live Streams" in frame.results_lbl.GetLabel()
+
+            # 3. Context menu in YTM vs regular YouTube search + clean Like/Dislike when signed in
+            monkeypatch.setattr(frame.auth, "is_google_signed_in", lambda: True)
+            captured: list[tuple[str, list[str]]] = []
+
+            def _capture_popup(menu: wx.Menu) -> bool:
+                for it in menu.GetMenuItems():
+                    if it.IsSeparator():
+                        continue
+                    sub = it.GetSubMenu()
+                    sub_lbls = [sit.GetItemLabelText() for sit in sub.GetMenuItems() if not sit.IsSeparator()] if sub else []
+                    captured.append((it.GetItemLabelText(), sub_lbls))
+                return True
+
+            monkeypatch.setattr(frame, "PopupMenu", _capture_popup)
+
+            # YTM songs context: hides Play Video / Select Audio Track / Comments / Subtitles / Download Video
+            frame._set_results([sample_item], announce=False, push_history=False, paging_source={"kind": "ytm_search", "query": "jazz", "mode": "songs"})
+            frame._on_results_context_menu(wx.ContextMenuEvent())
+            flat_ytm = [lbl for lbl, _ in captured] + [s for _, subs in captured for s in subs]
+            assert _("ctx.play_audio") in flat_ytm
+            assert _("ctx.view_description") in flat_ytm
+            assert _("ctx.ytm_radio") in flat_ytm
+            assert _("ctx.play_video") not in flat_ytm
+            assert _("ctx.select_audio_track") not in flat_ytm
+            assert _("ctx.view_comments") not in flat_ytm
+            assert _("ctx.view_subtitles") not in flat_ytm
+            assert not any("Download Video" in x for x in flat_ytm)
+            assert _("ctx.like") in flat_ytm and _("ctx.dislike") in flat_ytm
+            assert all("Google" not in x for x in flat_ytm if "Like" in x or "Dislike" in x)
+
+            # Regular YouTube search: keeps Play Video, Audio Track, Comments, Subtitles, Download Video
+            captured.clear()
+            frame._set_results([sample_item], announce=False, push_history=False, paging_source={"kind": "search", "query": "jazz", "search_type": "video"})
+            frame._on_results_context_menu(wx.ContextMenuEvent())
+            flat_yt = [lbl for lbl, _ in captured] + [s for _, subs in captured for s in subs]
+            assert _("ctx.play_video") in flat_yt
+            assert _("ctx.select_audio_track") in flat_yt
+            assert _("ctx.view_comments") in flat_yt
+            assert _("ctx.view_subtitles") in flat_yt
+            assert any("Download Video" in x for x in flat_yt)
+
+            # 4. SettingsDialog exposes check_engines_on_start (True) & auto_update_engines_on_start (False)
+            sdlg = SettingsDialog(frame, cfg)
+            try:
+                assert sdlg.engines_check_cb.GetValue() is True
+                assert sdlg.engines_auto_cb.GetValue() is False
+            finally:
+                sdlg.Destroy()
         finally:
             frame._quit_app()
             frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))

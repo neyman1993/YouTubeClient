@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
-  <title>Kullanım Kılavuzu — YouTube İstemcisi</title>
+  <title>Kullanım Kılavuzu — AccessTube</title>
   <style>
     body { font-family: Segoe UI, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #111; background: #fff; }
     h1, h2 { color: #0b3d91; }
@@ -13,14 +13,14 @@
   </style>
 </head>
 <body>
-  <h1>Kullanım Kılavuzu — YouTube İstemcisi</h1>
-  <p>Ekran okuyucular (NVDA, JAWS, Ekran Okuyucusu) için tasarlanmış taşınabilir YouTube ve YouTube Music istemcisi.</p>
+  <h1>Kullanım Kılavuzu — AccessTube</h1>
+  <p>AccessTube — ekran okuyucular (NVDA, JAWS, Ekran Okuyucusu) için tasarlanmış taşınabilir YouTube ve YouTube Music istemcisi.</p>
   <p><strong>Kullanılan Kütüphane ve Bileşenler:</strong> <code>Python</code>, <code>wxPython</code> (arayüz), <code>libmpv</code> / <code>python-mpv</code> (oynatıcı ve ekolayzır), <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code>, <code>FFmpeg</code>, <code>accessible_output2</code>, <code>requests</code>, <code>aiohttp</code>, <code>pynput</code>.</p>
 
   <h2>1. Ana Pencere ve Gezinti</h2>
   <ul>
-    <li><code>Tab</code> tuşu yalnızca temel öğeler arasında geçiş yapar: <strong>Arama kutusu</strong> → <strong>Arama türü</strong> → <strong>Ara düğmesi</strong> → <strong>Sonuçlar listesi</strong>.</li>
-    <li><code>Alt</code> tuşu üst menüyü açar (Dosya, Görünüm, YouTube Music, Hesaplar, Oynatma, Yardım).</li>
+    <li><code>Tab</code> tuşu yalnızca temel öğeler arasında geçiş yapar: <strong>Arama kutusu</strong> → <strong>Arama türü</strong> → <strong>Ara düğmesi</strong> → <strong>Sonuçlar listesi</strong>. Liste başlığı açtığınız bölüm veya aramaya göre otomatik güncellenir.</li>
+    <li><code>Alt</code> tuşu üst menüyü açar (<strong>Dosya</strong>, <strong>YouTube</strong>, <strong>YouTube Music</strong>, <strong>Görünüm</strong>, <strong>Oynatma</strong>, <strong>Yardım</strong>).</li>
     <li>Liste öğesinde <code>Applications</code> veya <code>Shift+F10</code> tuşu gruplandırılmış bağlam menüsünü açar.</li>
     <li><code>Backspace</code> tuşu sonuç listesinde bir önceki listeye geri döner.</li>
   </ul>
@@ -30,7 +30,7 @@
     <li>Arama kutusunun yanındaki açılır listeden arama türünü seçin: <strong>Videolar</strong>, <strong>Shorts</strong>, <strong>Kanallar</strong>, <strong>Oynatma Listeleri</strong>, <strong>Podcastler</strong> veya <strong>Canlı Yayınlar</strong>.</li>
     <li>Aktif canlı yayınlar <code>LIVE</code> etiketiyle gösterilir ve <code>Enter</code> / <code>Shift+Enter</code> ile oynatılır.</li>
     <li>Doğrudan YouTube video, canlı yayın, kanal veya oynatma listesi bağlantısı yapıştırıp <code>Enter</code> tuşuna da basabilirsiniz.</li>
-    <li><strong>Arama Geçmişi</strong> için <code>Ctrl+Shift+H</code> (veya arama kutusunda <code>Alt+Aşağı</code>), mevcut listeyi filtrelemek için <code>Ctrl+Shift+F</code> kısayolunu kullanabilirsiniz.</li>
+    <li><strong>Arama Geçmişi</strong> için <code>Ctrl+Shift+H</code> (veya arama kutusunda <code>Alt+Aşağı</code>), mevcut listeyi filtrelemek için <code>Ctrl+Shift+F</code> (<strong>Görünüm → Listeyi Filtrele</strong>) kısayolunu kullanabilirsiniz: açılan kutuya yazdığınız kelimeye göre zaten yüklenmiş sonuçları anında süzer (filtreyi temizlemek için boş bırakıp Tamam'a basın).</li>
   </ul>
 
   <h2>3. Oynatma Kontrolleri, Bölümler ve Zamanlayıcı</h2>

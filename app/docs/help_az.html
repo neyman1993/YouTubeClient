@@ -2,7 +2,7 @@
 <html lang="az">
 <head>
   <meta charset="UTF-8">
-  <title>İstifadə təlimatı — YouTube Klienti</title>
+  <title>İstifadə təlimatı — AccessTube</title>
   <style>
     body { font-family: Segoe UI, Arial, sans-serif; max-width: 900px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #111; background: #fff; }
     h1, h2 { color: #0b3d91; }
@@ -13,14 +13,14 @@
   </style>
 </head>
 <body>
-  <h1>İstifadə təlimatı — YouTube Klienti</h1>
-  <p>Ekran oxuyucular (NVDA, JAWS, Ekran diktoru) üçün hazırlanmış portativ YouTube və YouTube Music klienti.</p>
+  <h1>İstifadə təlimatı — AccessTube</h1>
+  <p>AccessTube — ekran oxuyucular (NVDA, JAWS, Ekran diktoru) üçün hazırlanmış portativ YouTube və YouTube Music klienti.</p>
   <p><strong>İstifadə olunan kitabxana və komponentlər:</strong> <code>Python</code>, <code>wxPython</code> (interfeys), <code>libmpv</code> / <code>python-mpv</code>, <code>yt-dlp</code> + <code>yt-dlp-ejs</code> + <code>QuickJS</code>, <code>FFmpeg</code>, <code>accessible_output2</code>, <code>requests</code>, <code>aiohttp</code>, <code>pynput</code>.</p>
 
   <h2>1. Əsas pəncərə və naviqasiya</h2>
   <ul>
-    <li><code>Tab</code> düyməsi yalnız əsas elementlər arasında keçid edir: <strong>Axtarış sətri</strong> → <strong>Axtarış növü</strong> → <strong>Axtar düyməsi</strong> → <strong>Nəticələr siyahısı</strong>.</li>
-    <li><code>Alt</code> yuxarı menyunu açır (Fayl, Görünüş, YouTube Music, Hesablar, Oxutma, Kömək).</li>
+    <li><code>Tab</code> düyməsi yalnız əsas elementlər arasında keçid edir: <strong>Axtarış sətri</strong> → <strong>Axtarış növü</strong> → <strong>Axtar düyməsi</strong> → <strong>Nəticələr siyahısı</strong>. Siyahının başlığı açdığınız axtarış və ya bölməyə uyğun avtomatik dəyişir.</li>
+    <li><code>Alt</code> yuxarı menyunu açır (<strong>Fayl</strong>, <strong>YouTube</strong>, <strong>YouTube Music</strong>, <strong>Görünüş</strong>, <strong>Oxutma</strong>, <strong>Kömək</strong>).</li>
     <li>Siyahı elementində <code>Applications</code> və ya <code>Shift+F10</code> qruplaşdırılmış kontekst menyusunu açır.</li>
     <li><code>Backspace</code> nəticələr siyahısında əvvəlki siyahıya geri qayıdır.</li>
   </ul>
@@ -30,7 +30,7 @@
     <li>Axtarış sətrinin yanındakı siyahıdan nə axtaracağınızı seçin: <strong>Videolar</strong>, <strong>Shorts</strong>, <strong>Kanallar</strong>, <strong>Pleylistlər</strong>, <strong>Podkastlar</strong> və ya <strong>Canlı yayımlar</strong>.</li>
     <li>Aktiv canlı yayımlar <code>LIVE</code> nişanı ilə göstərilir və <code>Enter</code> / <code>Shift+Enter</code> ilə oxudulur.</li>
     <li>Həmçinin istənilən YouTube video, canlı yayım, kanal və ya pleylist linkini yapışdırıb <code>Enter</code> basa bilərsiniz.</li>
-    <li><strong>Axtarış Tarixçəsi</strong> üçün <code>Ctrl+Shift+H</code> (və ya axtarış xanasında <code>Alt+Aşağı</code>), cari siyahını süzgəcdən keçirmək üçün <code>Ctrl+Shift+F</code> istifadə edin.</li>
+    <li><strong>Axtarış Tarixçəsi</strong> üçün <code>Ctrl+Shift+H</code> (və ya axtarış xanasında <code>Alt+Aşağı</code>), cari siyahını süzgəcdən keçirmək üçün <code>Ctrl+Shift+F</code> (<strong>Görünüş → Siyahını süzgəclə</strong>) istifadə edin: açılan xanaya yazdığınız sözə görə artıq yüklənmiş nəticələri dərhal süzür (təmizləmək üçün boş buraxıb OK basın).</li>
   </ul>
 
   <h2>3. Oxutma idarəetməsi, Bölmələr və Taymer</h2>
