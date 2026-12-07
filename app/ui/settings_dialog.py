@@ -378,6 +378,14 @@ class SettingsDialog(wx.Dialog):
         self.dl_subtitles_cb.SetValue(bool(self.config.get("download", "download_subtitles", default=False)))
         vbox.Add(self.dl_subtitles_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 14)
 
+        self.dl_embed_meta_cb = wx.CheckBox(page, label=_("settings.dl_embed_meta"))
+        self.dl_embed_meta_cb.SetValue(bool(self.config.get("download", "embed_metadata_thumbnail", default=False)))
+        vbox.Add(self.dl_embed_meta_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 8)
+
+        self.dl_skip_downloaded_cb = wx.CheckBox(page, label=_("settings.dl_skip_downloaded"))
+        self.dl_skip_downloaded_cb.SetValue(bool(self.config.get("download", "skip_downloaded", default=True)))
+        vbox.Add(self.dl_skip_downloaded_cb, 0, wx.LEFT | wx.TOP | wx.RIGHT, 8)
+
         sub_row = wx.BoxSizer(wx.HORIZONTAL)
         sub_row.Add(wx.StaticText(page, label=_("settings.dl_sub_langs")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
         self.dl_sub_langs_txt = wx.TextCtrl(
@@ -505,6 +513,10 @@ class SettingsDialog(wx.Dialog):
         self.pb_remember_track_cb = wx.CheckBox(page, label=_("settings.pb_remember_track"))
         self.pb_remember_track_cb.SetValue(bool(self.config.get("playback", "remember_audio_track", default=False)))
         vbox.Add(self.pb_remember_track_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
+        self.pb_sync_history_cb = wx.CheckBox(page, label=_("settings.pb_sync_history"))
+        self.pb_sync_history_cb.SetValue(bool(self.config.get("playback", "sync_watch_history", default=False)))
+        vbox.Add(self.pb_sync_history_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
         self.audio_lang_panel = wx.Panel(page)
         al_row = wx.BoxSizer(wx.HORIZONTAL)
@@ -1175,6 +1187,8 @@ class SettingsDialog(wx.Dialog):
         )
         dl["download_subtitles"] = self.dl_subtitles_cb.GetValue()
         dl["subtitle_langs"] = self.dl_sub_langs_txt.GetValue().strip() or "ru,en,tr,az"
+        dl["embed_metadata_thumbnail"] = self.dl_embed_meta_cb.GetValue()
+        dl["skip_downloaded"] = self.dl_skip_downloaded_cb.GetValue()
 
         pb = self.config.data.setdefault("playback", {})
         pb["audio_only_default"] = self.pb_audio_only_cb.GetValue()
@@ -1191,6 +1205,7 @@ class SettingsDialog(wx.Dialog):
         pb["audio_track_pref"] = AUDIO_TRACK_PREFS[self.audio_pref_choice.GetSelection()][0]
         pb["audio_track_lang"] = self.audio_lang_txt.GetValue().strip()
         pb["remember_audio_track"] = self.pb_remember_track_cb.GetValue()
+        pb["sync_watch_history"] = self.pb_sync_history_cb.GetValue()
         dev_sel = self.audio_device_choice.GetSelection()
         pb["audio_device"] = (
             self._audio_devices[dev_sel][0]

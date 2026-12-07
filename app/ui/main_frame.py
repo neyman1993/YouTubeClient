@@ -50,6 +50,7 @@ from app.ui.details_dialogs import (
     GoToTimeDialog,
     OnlinePlaylistDialog,
     OpenUrlDialog,
+    PlaylistPrivacyDialog,
     SearchHistoryDialog,
     SleepTimerDialog,
     SubtitlesDialog,
@@ -181,6 +182,7 @@ class MainFrame(wx.Frame):
         self._repeat_menu_items: dict[str, wx.MenuItem] = {}
         self._shuffle_menu_item: wx.MenuItem | None = None
         self._new_uploads_cache: list[VideoItem] = []
+        self._prefetched_streams: dict[str, tuple[str, str | None, dict[str, str], str]] = {}
 
         self._build_ui()
         self._build_menubar()
@@ -356,6 +358,12 @@ class MainFrame(wx.Frame):
 
         # View (Back stays in hotkeys, not in View Alt-menu)
         m_view = wx.Menu()
+        m_feeds = wx.Menu()
+        self._add_auth_menu_item(m_feeds, self._lbl_with_hk(_("menu.view.home_feed"), "home_feed"), self._show_home_feed, signed_in)
+        self._add_menu_item(m_feeds, self._lbl_with_hk(_("menu.view.shorts_feed"), "shorts_feed"), self._show_shorts_feed)
+        self._add_menu_item(m_feeds, self._lbl_with_hk(_("menu.view.related_videos"), "related_videos"), self._show_related_videos)
+        m_view.AppendSubMenu(m_feeds, _("menu.view.feeds_sub"))
+        m_view.AppendSeparator()
         self._add_auth_menu_item(m_view, self._lbl_with_hk(_("menu.view.channels"), "load_subscriptions"), self._show_subscribed_channels, has_subs_access)
         self._add_auth_menu_item(m_view, self._lbl_with_hk(_("menu.view.subs_feed"), "subs_feed"), self._show_subscriptions_feed, has_subs_access)
         self._add_auth_menu_item(m_view, self._lbl_with_hk(_("menu.view.new_uploads"), "check_new_uploads"), lambda: self._check_new_uploads(interactive=True), has_subs_access)
@@ -748,6 +756,9 @@ class MainFrame(wx.Frame):
             "filter_list": self._prompt_filter_list,
             "load_subscriptions": self._show_subscribed_channels,
             "subs_feed": self._show_subscriptions_feed,
+            "home_feed": self._show_home_feed,
+            "shorts_feed": self._show_shorts_feed,
+            "related_videos": self._show_related_videos,
             "announce_time": self._action_announce_time,
             "chapters_list": self._open_chapters_dialog,
             "next_chapter": lambda: self._jump_relative_chapter(1),
@@ -1196,6 +1207,7 @@ class MainFrame(wx.Frame):
             pid = str(item.video_id or "")
             if signed_in and is_owned_pl and pid and pid not in ("LL", "WL", "HL", "LM") and not pid.startswith(("OLAK", "RD", "MPRE")):
                 self._add_menu_item(menu, _("ctx.rename_playlist"), self._rename_selected_playlist)
+                self._add_menu_item(menu, _("ctx.edit_playlist_privacy"), self._edit_selected_playlist_privacy)
                 self._add_menu_item(menu, _("ctx.delete_playlist"), self._delete_selected_playlist)
 
             dl_sub = wx.Menu()
@@ -1228,6 +1240,7 @@ class MainFrame(wx.Frame):
             self._add_menu_item(menu, _("ctx.view_description"), self._view_description)
             self._add_menu_item(menu, _("ctx.view_comments"), self._view_comments)
             self._add_menu_item(menu, _("ctx.view_subtitles"), self._view_subtitles)
+            self._add_menu_item(menu, _("ctx.related_videos"), self._show_related_videos)
             self._add_menu_item(menu, _("ctx.ytm_radio"), self._open_ytm_radio_for_selected)
 
             if item.channel_url or item.channel_id:
@@ -1261,6 +1274,9 @@ class MainFrame(wx.Frame):
             self._add_menu_item(menu, self._lbl_with_hk(fav_lbl, "favorite_toggle"), self._toggle_favorite_selected)
             self._add_auth_menu_item(menu, _("ctx.add_to_playlist"), self._open_online_playlist_dialog, signed_in)
             if signed_in and self._paging_source and self._paging_source.get("kind") == "playlist" and self._paging_source.get("url"):
+                if self._paging_source.get("owned") and item.set_video_id:
+                    self._add_menu_item(menu, _("ctx.move_track_up"), lambda: self._move_selected_playlist_track(-1))
+                    self._add_menu_item(menu, _("ctx.move_track_down"), lambda: self._move_selected_playlist_track(1))
                 self._add_menu_item(menu, _("ctx.remove_from_playlist"), self._remove_selected_from_current_playlist)
             if self._paging_source and self._paging_source.get("kind") == "history":
                 self._add_menu_item(menu, _("ctx.remove_history"), self._remove_selected_from_history)
@@ -1314,11 +1330,17 @@ class MainFrame(wx.Frame):
             items: list[VideoItem] = []
             has_more = False
             last_err: Exception | None = None
-            try:
-                items, has_more = self.yt.fetch_url_items_paged(url, start=start, limit=limit)
-            except Exception as exc:
-                last_err = exc
-            if not items and self.auth.is_google_signed_in():
+            if src.get("owned") and self.auth.is_google_signed_in():
+                try:
+                    items, has_more = self.auth.fetch_playlist_videos_paged(url, start=start, limit=limit)
+                except Exception as exc_own:
+                    last_err = exc_own
+            if not items:
+                try:
+                    items, has_more = self.yt.fetch_url_items_paged(url, start=start, limit=limit)
+                except Exception as exc:
+                    last_err = exc
+            if not items and self.auth.is_google_signed_in() and not src.get("owned"):
                 try:
                     items, has_more = self.auth.fetch_playlist_videos_paged(url, start=start, limit=limit)
                 except Exception as exc2:
@@ -1327,6 +1349,17 @@ class MainFrame(wx.Frame):
             if not items and last_err is not None:
                 raise last_err
             return items, has_more
+        if kind == "home_feed":
+            return self.auth.fetch_google_home_paged(start=start, limit=limit)
+        if kind == "shorts_feed":
+            return self.yt.fetch_shorts_feed_paged(start=start, limit=limit, auth_client=self._get_ytm_auth_client())
+        if kind == "related_videos":
+            return self.yt.fetch_related_videos_paged(
+                str(src["video_id"]),
+                start=start,
+                limit=limit,
+                auth_client=self._get_ytm_auth_client(),
+            )
         if kind == "liked":
             return self.auth.fetch_playlist_videos_paged("LL", start=start, limit=limit)
         if kind == "ytm_liked":
@@ -1646,6 +1679,45 @@ class MainFrame(wx.Frame):
     def _show_google_watch_later(self) -> None:
         self._load_auth_paged_feed("watch_later")
 
+    def _show_home_feed(self) -> None:
+        if not self.auth.is_google_signed_in():
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
+            return
+        self._load_auth_paged_feed("home_feed")
+
+    def _show_shorts_feed(self) -> None:
+        self.SetStatusText(_("msg.loading_shorts_feed"))
+        speaker.say(_("msg.loading_shorts_feed"), category="search")
+        limit = self._get_page_limit()
+        src = {"kind": "shorts_feed"}
+
+        def _worker() -> None:
+            try:
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _show_related_videos(self) -> None:
+        item = self._get_selected_item() or self._current_item
+        if not item or item.item_type != "video" or not item.video_id:
+            speaker.say(_("msg.video_only_action"), category="actions")
+            return
+        self.SetStatusText(_("msg.loading_related", title=item.title))
+        limit = self._get_page_limit()
+        src = {"kind": "related_videos", "video_id": item.video_id}
+
+        def _worker() -> None:
+            try:
+                items, has_more = self._fetch_source_page(src, start=1, limit=limit)
+                wx.CallAfter(self._set_results, items, True, True, 0, has_more, src, len(items) + 1)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _show_watch_history(self) -> None:
         self.SetStatusText(_("main.status.loading_subs"))
         limit = self._get_page_limit()
@@ -1741,10 +1813,13 @@ class MainFrame(wx.Frame):
         if item.item_type == "playlist":
             pub_low = f"{item.published or ''} {item.duration_str or ''}".lower()
             is_single = any(w in pub_low for w in ("single", "сингл", "tekli", "sinql", "sencillo"))
+            is_owned = bool(self._paging_source and self._paging_source.get("kind") == "my_playlists")
             msg = _("main.status.searching", query=item.title)
             self.SetStatusText(msg)
             threading.Thread(
-                target=lambda u=item.url, s=is_single, ao=audio_only: self._load_playlist_worker(u, autoplay_if_single=s, audio_only=ao),
+                target=lambda u=item.url, s=is_single, ao=audio_only, ow=is_owned: self._load_playlist_worker(
+                    u, autoplay_if_single=s, audio_only=ao, owned=ow
+                ),
                 daemon=True,
             ).start()
             return
@@ -2002,7 +2077,11 @@ class MainFrame(wx.Frame):
         if cur_pos < 0:
             nxt_pos = 0 if delta >= 0 else len(videos) - 1
         else:
-            nxt_pos = (cur_pos + delta) % len(videos)
+            raw_nxt = cur_pos + delta
+            if raw_nxt >= len(videos) and self._paging_source and self._paging_source.get("kind") == "shorts_feed" and self._has_more:
+                self._on_load_more()
+                return
+            nxt_pos = raw_nxt % len(videos)
         next_idx, next_item = videos[nxt_pos]
         if next_item.video_id:
             self._played_ids.add(next_item.video_id)
@@ -2010,6 +2089,8 @@ class MainFrame(wx.Frame):
         self.results_list.Focus(next_idx)
         ao = self._current_audio_only if self.player.has_media() else None
         self._play_video_item(next_item, audio_only=ao)
+        if self._paging_source and self._paging_source.get("kind") == "shorts_feed" and self._has_more and nxt_pos >= len(videos) - 2:
+            self._on_load_more()
 
     def _select_audio_track_for_selected(self) -> None:
         item = self._get_selected_item() or self._current_item
@@ -2071,6 +2152,16 @@ class MainFrame(wx.Frame):
             audio_format_id = self.auth.get_video_audio_track(item.video_id)
 
         self.auth.record_watch_history(item)
+        if (
+            self.config.get("playback", "sync_watch_history", default=False)
+            and self.auth.is_google_signed_in()
+            and item.video_id
+        ):
+            threading.Thread(
+                target=self.auth.sync_google_watch_history,
+                args=(item.video_id,),
+                daemon=True,
+            ).start()
         if hasattr(self, "player"):
             target_spd = (
                 self.auth.get_video_speed(item.video_id)
@@ -2095,13 +2186,19 @@ class MainFrame(wx.Frame):
         self.SetStatusText(load_msg)
         speaker.say(load_msg, category="player")
 
+        cache_key = (item.video_id or item.url, use_audio_only, audio_format_id)
+        cached = self._prefetched_streams.pop(cache_key, None)
+
         def _worker() -> None:
             try:
-                primary_url, sep_audio, headers, resolved_title = self.yt.resolve_stream_urls(
-                    item.url,
-                    audio_only=use_audio_only,
-                    audio_format_id=audio_format_id,
-                )
+                if cached is not None:
+                    primary_url, sep_audio, headers, resolved_title = cached
+                else:
+                    primary_url, sep_audio, headers, resolved_title = self.yt.resolve_stream_urls(
+                        item.url,
+                        audio_only=use_audio_only,
+                        audio_format_id=audio_format_id,
+                    )
                 title = resolved_title or item.title
                 wx.CallAfter(
                     self._start_mpv_if_current,
@@ -2117,6 +2214,33 @@ class MainFrame(wx.Frame):
                 wx.CallAfter(self._report_play_error_if_current, req_seq, str(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+        if "/shorts/" in (item.url or "") or (self._paging_source and self._paging_source.get("kind") == "shorts_feed"):
+            self._schedule_next_short_prefetch(item, use_audio_only)
+
+    def _schedule_next_short_prefetch(self, current_item: VideoItem, audio_only: bool) -> None:
+        videos = [it for it in self.results if it.item_type == "video"]
+        cur_idx = next(
+            (i for i, it in enumerate(videos) if (it.video_id or it.url) == (current_item.video_id or current_item.url)),
+            -1,
+        )
+        if cur_idx < 0 or cur_idx + 1 >= len(videos):
+            return
+        nxt = videos[cur_idx + 1]
+        ckey = (nxt.video_id or nxt.url, audio_only, None)
+        if ckey in self._prefetched_streams:
+            return
+
+        def _pre() -> None:
+            try:
+                res = self.yt.resolve_stream_urls(nxt.url, audio_only=audio_only, audio_format_id=None)
+                if len(self._prefetched_streams) > 8:
+                    self._prefetched_streams.clear()
+                self._prefetched_streams[ckey] = res
+            except Exception:
+                pass
+
+        threading.Thread(target=_pre, daemon=True).start()
 
     def _start_mpv_if_current(
         self,
@@ -2142,9 +2266,10 @@ class MainFrame(wx.Frame):
         url: str,
         autoplay_if_single: bool = False,
         audio_only: bool | None = None,
+        owned: bool = False,
     ) -> None:
         limit = self._get_page_limit()
-        src = {"kind": "playlist", "url": url}
+        src = {"kind": "playlist", "url": url, "owned": owned}
         try:
             items, has_more = self._fetch_source_page(src, start=1, limit=limit)
             if autoplay_if_single and len(items) == 1 and items[0].item_type == "video":
@@ -2557,6 +2682,68 @@ class MainFrame(wx.Frame):
         self._raw_results = [it for it in self._raw_results if it is not item and it.video_id != item.video_id]
         self._apply_live_sort(announce=False)
         self._announce_status(_("playlist.deleted", title=item.title), category="actions")
+
+    def _edit_selected_playlist_privacy(self) -> None:
+        item = self._get_selected_item()
+        if not item or item.item_type != "playlist" or not item.video_id:
+            return
+        if not self.auth.is_google_signed_in():
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
+            return
+        with PlaylistPrivacyDialog(self, item.title) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            priv, desc = dlg.get_values()
+
+        def _worker() -> None:
+            try:
+                self.auth.set_online_playlist_privacy(item.video_id, priv)
+                if desc:
+                    self.auth.set_online_playlist_description(item.video_id, desc)
+                wx.CallAfter(self._announce_status, _("playlist.privacy_updated", title=item.title), "actions")
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _move_selected_playlist_track(self, delta: int) -> None:
+        idx = self.results_list.GetFirstSelected()
+        if not (0 <= idx < len(self.results)) or not self._paging_source or self._paging_source.get("kind") != "playlist":
+            return
+        if not self.auth.is_google_signed_in():
+            self._announce_status(_("msg.signin_required_unavailable"), category="actions")
+            return
+        target_idx = idx + delta
+        if not (0 <= target_idx < len(self.results)):
+            return
+        item = self.results[idx]
+        if not item.set_video_id:
+            return
+        pl_url = str(self._paging_source.get("url") or "")
+        m = re.search(r"[?&]list=([A-Za-z0-9_-]+)", pl_url)
+        pl_id = m.group(1) if m else pl_url
+        # YouTube ACTION_MOVE_VIDEO_BEFORE takes movedSetVideoIdPredecessor (setVideoId before target slot, or None for index 0)
+        if delta < 0:
+            pred_svid = self.results[target_idx - 1].set_video_id if target_idx > 0 else None
+        else:
+            pred_svid = self.results[target_idx].set_video_id
+
+        def _worker() -> None:
+            try:
+                self.auth.move_online_playlist_video(pl_id, item.set_video_id, target_set_video_id=pred_svid or None)
+                wx.CallAfter(self._on_playlist_track_moved, idx, target_idx)
+            except Exception as exc:
+                wx.CallAfter(self._report_error, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_playlist_track_moved(self, old_idx: int, new_idx: int) -> None:
+        if not (0 <= old_idx < len(self._raw_results)) or not (0 <= new_idx < len(self._raw_results)):
+            return
+        moved = self._raw_results.pop(old_idx)
+        self._raw_results.insert(new_idx, moved)
+        self._set_results(self._raw_results, announce=False, push_history=False, select_idx=new_idx, has_more=self._has_more, paging_source=self._paging_source, next_start=self._next_start)
+        self._announce_status(_("playlist.track_moved", title=moved.title), category="actions")
 
     def _remove_selected_from_current_playlist(self) -> None:
         item = self._get_selected_item()

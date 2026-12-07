@@ -48,6 +48,9 @@ DEFAULT_HOTKEYS: dict[str, dict[str, Any]] = {
     "filter_list": {"shortcut": "Ctrl+Shift+F", "enabled": True},
     "load_subscriptions": {"shortcut": "Ctrl+S", "enabled": True},
     "subs_feed": {"shortcut": "Ctrl+Shift+S", "enabled": True},
+    "home_feed": {"shortcut": "", "enabled": False},
+    "shorts_feed": {"shortcut": "", "enabled": False},
+    "related_videos": {"shortcut": "", "enabled": False},
     "announce_time": {"shortcut": "Ctrl+Shift+T", "enabled": True},
     "chapters_list": {"shortcut": "G", "enabled": True},
     "next_chapter": {"shortcut": "Ctrl+Alt+Right", "enabled": True},
@@ -131,6 +134,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "hwdec": "auto",
         "repeat_mode": "off",  # off | one | all
         "shuffle": False,
+        "sync_watch_history": False,
     },
     "logging": {
         "error_log_enabled": False,
@@ -158,6 +162,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "playlist_numbering": "none",  # none | dot | dash | bracket
         "download_subtitles": False,
         "subtitle_langs": "ru,en,tr,az",
+        "embed_metadata_thumbnail": False,
+        "skip_downloaded": True,
     },
     "account": {
         "mode": "none",  # none | google_oauth | local_import | both

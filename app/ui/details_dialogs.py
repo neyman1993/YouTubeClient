@@ -191,15 +191,25 @@ class DescriptionDialog(wx.Dialog):
 class RepliesDialog(wx.Dialog):
     """Accessible dialog showing replies inside a comment thread."""
 
-    def __init__(self, parent: wx.Window, yt: YouTubeService, reply_token: str, author: str) -> None:
+    def __init__(
+        self,
+        parent: wx.Window,
+        yt: YouTubeService,
+        reply_token: str,
+        author: str,
+        auth=None,
+        parent_comment: CommentItem | None = None,
+    ) -> None:
         super().__init__(
             parent,
             title=_("details.replies_title", author=author),
-            size=(620, 420),
+            size=(660, 450),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.yt = yt
         self.reply_token = reply_token
+        self.auth = auth
+        self.parent_comment = parent_comment
         self.replies: list[CommentItem] = []
 
         panel = wx.Panel(self)
@@ -211,14 +221,24 @@ class RepliesDialog(wx.Dialog):
         self.list_ctrl.InsertColumn(0, _("details.col.author"), width=150)
         self.list_ctrl.InsertColumn(1, _("details.col.comment"), width=280)
         self.list_ctrl.InsertColumn(2, _("details.col.time"), width=110)
+        self.list_ctrl.InsertColumn(3, _("details.col.likes"), width=60)
         vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
 
         self.detail_txt = wx.TextCtrl(panel, value="", size=(-1, 100), style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
         vbox.Add(self.detail_txt, 0, wx.ALL | wx.EXPAND, 10)
 
+        signed_in = bool(auth and auth.is_google_signed_in())
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
+        self.reply_btn = wx.Button(panel, label=_("details.reply_comment"))
+        self.like_btn = wx.Button(panel, label=_("details.like_comment"))
+        self.reply_btn.Show(signed_in)
+        self.like_btn.Show(signed_in)
+        self.reply_btn.Enable(bool(signed_in and parent_comment and parent_comment.reply_params))
+        self.like_btn.Enable(False)
         copy_btn = wx.Button(panel, label=_("details.copy_all"))
         close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
+        btn_row.Add(self.reply_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(self.like_btn, 0, wx.RIGHT, 8)
         btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
         btn_row.AddStretchSpacer(1)
         btn_row.Add(close_btn, 0)
@@ -230,6 +250,8 @@ class RepliesDialog(wx.Dialog):
         self.SetEscapeId(wx.ID_CLOSE)
 
         self.list_ctrl.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_sel)
+        self.reply_btn.Bind(wx.EVT_BUTTON, self._on_reply)
+        self.like_btn.Bind(wx.EVT_BUTTON, self._on_like)
         copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
         self.list_ctrl.SetFocus()
@@ -238,7 +260,8 @@ class RepliesDialog(wx.Dialog):
 
     def _worker(self) -> None:
         try:
-            items, _next = self.yt.get_comment_replies_paged(self.reply_token, limit=40)
+            ac = self.auth._get_innertube() if (self.auth and self.auth.is_google_signed_in()) else None
+            items, _next = self.yt.get_comment_replies_paged(self.reply_token, limit=40, auth_client=ac)
             wx.CallAfter(self._populate, items, None)
         except Exception as exc:
             wx.CallAfter(self._populate, [], str(exc))
@@ -256,6 +279,7 @@ class RepliesDialog(wx.Dialog):
             row = self.list_ctrl.InsertItem(idx, c.author)
             self.list_ctrl.SetItem(row, 1, " ".join(c.text.split())[:120])
             self.list_ctrl.SetItem(row, 2, localize_comment_time(c.time_text))
+            self.list_ctrl.SetItem(row, 3, c.likes)
         if items:
             self.list_ctrl.Select(0)
             self.list_ctrl.Focus(0)
@@ -266,9 +290,93 @@ class RepliesDialog(wx.Dialog):
             c = self.replies[idx]
             header = _("details.comment_header", author=c.author, likes=c.likes, time=localize_comment_time(c.time_text))
             self.detail_txt.SetValue(f"{header}\r\n\r\n{c.text}")
+            if self.auth and self.auth.is_google_signed_in():
+                can_like = bool(c.like_action or c.unlike_action)
+                self.like_btn.Enable(can_like)
+                self.like_btn.SetLabel(_("details.unlike_comment") if c.is_liked else _("details.like_comment"))
+                rp = c.reply_params or (self.parent_comment.reply_params if self.parent_comment else "")
+                self.reply_btn.Enable(bool(rp))
 
     def _on_sel(self, e: wx.ListEvent) -> None:
         self._show(e.GetIndex())
+
+    def _on_reply(self, _e: wx.CommandEvent) -> None:
+        if not self.auth or not self.auth.is_google_signed_in():
+            return
+        idx = self.list_ctrl.GetFirstSelected()
+        rp = ""
+        if 0 <= idx < len(self.replies) and self.replies[idx].reply_params:
+            rp = self.replies[idx].reply_params
+        elif self.parent_comment and self.parent_comment.reply_params:
+            rp = self.parent_comment.reply_params
+        if not rp:
+            return
+        with wx.TextEntryDialog(self, _("details.reply_prompt"), _("details.reply_comment")) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            txt = dlg.GetValue().strip()
+            if not txt:
+                return
+        self.reply_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                self.auth.reply_to_comment(rp, txt)
+                wx.CallAfter(self._on_replied, txt, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_replied, txt, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_replied(self, txt: str, err: str | None) -> None:
+        if not self:
+            return
+        self.reply_btn.Enable(True)
+        if err:
+            wx.MessageBox(_("main.status.error", error=err), _("details.reply_comment"), wx.OK | wx.ICON_ERROR, self)
+            return
+        author = self.auth.get_google_account_label() or "You"
+        c = CommentItem(author=author, text=txt, likes="0", time_text="just now")
+        self.replies.append(c)
+        row = self.list_ctrl.InsertItem(len(self.replies) - 1, c.author)
+        self.list_ctrl.SetItem(row, 1, " ".join(txt.split())[:120])
+        self.list_ctrl.SetItem(row, 2, c.time_text)
+        self.list_ctrl.SetItem(row, 3, "0")
+        self.list_ctrl.Select(row)
+        self._show(row)
+        speaker.say(_("details.reply_posted"), category="actions")
+
+    def _on_like(self, _e: wx.CommandEvent) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if not (0 <= idx < len(self.replies)) or not self.auth or not self.auth.is_google_signed_in():
+            return
+        c = self.replies[idx]
+        tok = c.unlike_action if c.is_liked else c.like_action
+        if not tok:
+            return
+        self.like_btn.Enable(False)
+        target_liked = not c.is_liked
+
+        def _worker() -> None:
+            try:
+                self.auth.perform_comment_action(tok)
+                wx.CallAfter(self._on_like_done, idx, target_liked, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_like_done, idx, target_liked, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_like_done(self, idx: int, target_liked: bool, err: str | None) -> None:
+        if not self:
+            return
+        self.like_btn.Enable(True)
+        if err:
+            wx.MessageBox(_("main.status.error", error=err), _("details.like_comment"), wx.OK | wx.ICON_ERROR, self)
+            return
+        if 0 <= idx < len(self.replies):
+            self.replies[idx].is_liked = target_liked
+            self._show(idx)
+            speaker.say(_("details.comment_liked" if target_liked else "details.comment_unliked"), category="actions")
 
     def _on_copy(self, _e: wx.CommandEvent) -> None:
         lines = [
@@ -280,29 +388,37 @@ class RepliesDialog(wx.Dialog):
 
 
 class CommentsDialog(wx.Dialog):
-    """Accessible dialog displaying video comments with replies, posting, list & Load More."""
+    """Accessible dialog displaying video comments with sorting, replies, likes, posting, & Load More."""
 
     def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str, auth=None) -> None:
         super().__init__(
             parent,
             title=_("details.comments_title", title=title),
-            size=(720, 560),
+            size=(760, 580),
             style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
         )
         self.yt = yt
         self.url = url
         self.auth = auth
         self.comments: list[CommentItem] = []
+        self._sort_mode: str = "top"
+        self._load_seq: int = 0
 
         panel = wx.Panel(self)
         vbox = wx.BoxSizer(wx.VERTICAL)
 
+        top_row = wx.BoxSizer(wx.HORIZONTAL)
         self.status_lbl = wx.StaticText(panel, label=_("details.loading_comments"))
-        vbox.Add(self.status_lbl, 0, wx.ALL, 8)
+        top_row.Add(self.status_lbl, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
+        top_row.Add(wx.StaticText(panel, label=_("details.sort_label")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 6)
+        self.sort_choice = wx.Choice(panel, choices=[_("details.sort_top"), _("details.sort_newest")])
+        self.sort_choice.SetSelection(0)
+        top_row.Add(self.sort_choice, 0)
+        vbox.Add(top_row, 0, wx.ALL | wx.EXPAND, 8)
 
         self.list_ctrl = wx.ListCtrl(panel, style=wx.LC_REPORT | wx.LC_SINGLE_SEL)
         self.list_ctrl.InsertColumn(0, _("details.col.author"), width=150)
-        self.list_ctrl.InsertColumn(1, _("details.col.comment"), width=330)
+        self.list_ctrl.InsertColumn(1, _("details.col.comment"), width=350)
         self.list_ctrl.InsertColumn(2, _("details.col.time"), width=110)
         self.list_ctrl.InsertColumn(3, _("details.col.likes"), width=70)
         vbox.Add(self.list_ctrl, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
@@ -320,16 +436,29 @@ class CommentsDialog(wx.Dialog):
         )
         vbox.Add(self.detail_txt, 0, wx.ALL | wx.EXPAND, 10)
 
+        signed_in = bool(auth and auth.is_google_signed_in())
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         self.replies_btn = wx.Button(panel, label=_("details.view_replies"))
         self.replies_btn.Enable(False)
+        self.reply_comment_btn = wx.Button(panel, label=_("details.reply_comment"))
+        self.reply_comment_btn.Show(signed_in)
+        self.reply_comment_btn.Enable(False)
+        self.like_comment_btn = wx.Button(panel, label=_("details.like_comment"))
+        self.like_comment_btn.Show(signed_in)
+        self.like_comment_btn.Enable(False)
+        self.dislike_comment_btn = wx.Button(panel, label=_("details.dislike_comment"))
+        self.dislike_comment_btn.Show(signed_in)
+        self.dislike_comment_btn.Enable(False)
         self.add_comment_btn = wx.Button(panel, label=_("details.add_comment"))
-        self.add_comment_btn.Show(bool(auth and auth.is_google_signed_in()))
+        self.add_comment_btn.Show(signed_in)
         copy_btn = wx.Button(panel, label=_("details.copy_all"))
         close_btn = wx.Button(panel, wx.ID_CLOSE, label=_("details.close"))
-        btn_row.Add(self.replies_btn, 0, wx.RIGHT, 8)
-        btn_row.Add(self.add_comment_btn, 0, wx.RIGHT, 8)
-        btn_row.Add(copy_btn, 0, wx.RIGHT, 8)
+        btn_row.Add(self.replies_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(self.reply_comment_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(self.like_comment_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(self.dislike_comment_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(self.add_comment_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(copy_btn, 0, wx.RIGHT, 6)
         btn_row.AddStretchSpacer(1)
         btn_row.Add(close_btn, 0)
         vbox.Add(btn_row, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 10)
@@ -343,19 +472,71 @@ class CommentsDialog(wx.Dialog):
         self._next_continuation: str | None = None
         self._loading_more = False
 
+        self.sort_choice.Bind(wx.EVT_CHOICE, self._on_sort_changed)
         self.list_ctrl.Bind(wx.EVT_LIST_ITEM_SELECTED, self._on_select)
         self.load_more_btn.Bind(wx.EVT_BUTTON, self._on_load_more)
         self.replies_btn.Bind(wx.EVT_BUTTON, self._on_view_replies)
+        self.reply_comment_btn.Bind(wx.EVT_BUTTON, self._on_reply_comment)
+        self.like_comment_btn.Bind(wx.EVT_BUTTON, lambda _e: self._on_rate_comment(is_like=True))
+        self.dislike_comment_btn.Bind(wx.EVT_BUTTON, lambda _e: self._on_rate_comment(is_like=False))
         self.add_comment_btn.Bind(wx.EVT_BUTTON, self._on_add_comment)
         copy_btn.Bind(wx.EVT_BUTTON, self._on_copy)
         close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
         self.list_ctrl.SetFocus()
 
-        threading.Thread(target=self._load_worker, daemon=True).start()
+        self._start_reload()
+
+    def _auth_client(self):
+        try:
+            if self.auth and self.auth.is_google_signed_in():
+                return self.auth._get_innertube()
+        except Exception:
+            pass
+        return None
+
+    def _start_reload(self) -> None:
+        self._load_seq += 1
+        seq = self._load_seq
+        sort_mode = self._sort_mode
+        self._next_continuation = None
+        self._loading_more = False
+        self.status_lbl.SetLabel(_("details.loading_comments"))
+        self.list_ctrl.DeleteAllItems()
+        self.comments = []
+        self.detail_txt.SetValue("")
+        self._update_load_more_state()
+
+        def _worker() -> None:
+            try:
+                items, next_tok = self.yt.get_video_comments_paged(
+                    self.url,
+                    continuation=None,
+                    sort_mode=sort_mode,
+                    auth_client=self._auth_client(),
+                )
+                wx.CallAfter(self._populate_if_seq, seq, items, next_tok, None)
+            except Exception as exc:
+                wx.CallAfter(self._populate_if_seq, seq, [], None, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _populate_if_seq(self, seq: int, items: list[CommentItem], next_tok: str | None, err: str | None) -> None:
+        if not self or seq != self._load_seq:
+            return
+        self._populate(items, next_tok, err)
+
+    def _on_sort_changed(self, _event: wx.CommandEvent) -> None:
+        self._sort_mode = "newest" if self.sort_choice.GetSelection() == 1 else "top"
+        self._start_reload()
 
     def _load_worker(self) -> None:
         try:
-            items, next_tok = self.yt.get_video_comments_paged(self.url, continuation=None)
+            items, next_tok = self.yt.get_video_comments_paged(
+                self.url,
+                continuation=None,
+                sort_mode=self._sort_mode,
+                auth_client=self._auth_client(),
+            )
             wx.CallAfter(self._populate, items, next_tok, None)
         except Exception as exc:
             wx.CallAfter(self._populate, [], None, str(exc))
@@ -412,7 +593,12 @@ class CommentsDialog(wx.Dialog):
 
         def _worker() -> None:
             try:
-                more, next_tok = self.yt.get_video_comments_paged(self.url, continuation=tok)
+                more, next_tok = self.yt.get_video_comments_paged(
+                    self.url,
+                    continuation=tok,
+                    sort_mode=self._sort_mode,
+                    auth_client=self._auth_client(),
+                )
                 wx.CallAfter(self._on_more_done, more, next_tok, None)
             except Exception as exc:
                 wx.CallAfter(self._on_more_done, [], None, str(exc))
@@ -456,15 +642,99 @@ class CommentsDialog(wx.Dialog):
             self.detail_txt.SetValue(f"{header}\r\n\r\n{c.text}")
             has_rep = bool(c.reply_token)
             self.replies_btn.Enable(has_rep)
-            lbl = f"{_('details.view_replies')} ({c.reply_count})" if c.reply_count else _("details.view_replies")
+            lbl = _("details.view_replies", count=c.reply_count) if c.reply_count else _("details.view_replies", count=0).replace("(0)", "").strip()
             self.replies_btn.SetLabel(lbl)
+            if self.auth and self.auth.is_google_signed_in():
+                self.reply_comment_btn.Enable(bool(c.reply_params))
+                self.like_comment_btn.Enable(bool(c.like_action or c.unlike_action))
+                self.like_comment_btn.SetLabel(_("details.unlike_comment") if c.is_liked else _("details.like_comment"))
+                self.dislike_comment_btn.Enable(bool(c.dislike_action or c.undislike_action))
+                self.dislike_comment_btn.SetLabel(_("details.undislike_comment") if c.is_disliked else _("details.dislike_comment"))
 
     def _on_view_replies(self, _event: wx.CommandEvent) -> None:
         idx = self.list_ctrl.GetFirstSelected()
         if 0 <= idx < len(self.comments) and self.comments[idx].reply_token:
             c = self.comments[idx]
-            with RepliesDialog(self, self.yt, c.reply_token, c.author) as dlg:
+            with RepliesDialog(self, self.yt, c.reply_token, c.author, auth=self.auth, parent_comment=c) as dlg:
                 dlg.ShowModal()
+
+    def _on_reply_comment(self, _event: wx.CommandEvent) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if not (0 <= idx < len(self.comments)) or not self.auth or not self.auth.is_google_signed_in():
+            return
+        c = self.comments[idx]
+        if not c.reply_params:
+            return
+        with wx.TextEntryDialog(self, _("details.reply_prompt"), _("details.reply_comment")) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                return
+            txt = dlg.GetValue().strip()
+            if not txt:
+                return
+        self.reply_comment_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                self.auth.reply_to_comment(c.reply_params, txt)
+                wx.CallAfter(self._on_reply_done, idx, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_reply_done, idx, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_reply_done(self, idx: int, err: str | None) -> None:
+        if not self:
+            return
+        self.reply_comment_btn.Enable(True)
+        if err:
+            wx.MessageBox(_("main.status.error", error=err), _("details.reply_comment"), wx.OK | wx.ICON_ERROR, self)
+            return
+        speaker.say(_("details.reply_posted"), category="actions")
+
+    def _on_rate_comment(self, is_like: bool) -> None:
+        idx = self.list_ctrl.GetFirstSelected()
+        if not (0 <= idx < len(self.comments)) or not self.auth or not self.auth.is_google_signed_in():
+            return
+        c = self.comments[idx]
+        if is_like:
+            tok = c.unlike_action if c.is_liked else c.like_action
+            new_liked = not c.is_liked
+            new_disliked = False if new_liked else c.is_disliked
+        else:
+            tok = c.undislike_action if c.is_disliked else c.dislike_action
+            new_disliked = not c.is_disliked
+            new_liked = False if new_disliked else c.is_liked
+        if not tok:
+            return
+        self.like_comment_btn.Enable(False)
+        self.dislike_comment_btn.Enable(False)
+
+        def _worker() -> None:
+            try:
+                self.auth.perform_comment_action(tok)
+                wx.CallAfter(self._on_rate_comment_done, idx, new_liked, new_disliked, is_like, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_rate_comment_done, idx, new_liked, new_disliked, is_like, str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_rate_comment_done(
+        self, idx: int, new_liked: bool, new_disliked: bool, was_like: bool, err: str | None
+    ) -> None:
+        if not self:
+            return
+        if err:
+            self._show_comment(idx)
+            wx.MessageBox(_("main.status.error", error=err), _("details.like_comment"), wx.OK | wx.ICON_ERROR, self)
+            return
+        if 0 <= idx < len(self.comments):
+            self.comments[idx].is_liked = new_liked
+            self.comments[idx].is_disliked = new_disliked
+            self._show_comment(idx)
+            if was_like:
+                speaker.say(_("details.comment_liked" if new_liked else "details.comment_unliked"), category="actions")
+            else:
+                speaker.say(_("details.comment_disliked" if new_disliked else "details.comment_unliked"), category="actions")
 
     def _on_add_comment(self, _event: wx.CommandEvent) -> None:
         if not self.auth or not self.auth.is_google_signed_in():
@@ -2539,3 +2809,50 @@ class YtmCountriesDialog(wx.Dialog):
                 picked.append(code)
         self.selected_codes = picked if picked else ["AUTO"]
         self.EndModal(wx.ID_OK)
+
+
+class PlaylistPrivacyDialog(wx.Dialog):
+    """Accessible dialog to update privacy level and optional description for an owned playlist."""
+
+    PRIVACY_CODES = ("PRIVATE", "UNLISTED", "PUBLIC")
+
+    def __init__(self, parent: wx.Window, title: str, initial_privacy: str = "PRIVATE") -> None:
+        super().__init__(
+            parent,
+            title=_("playlist.edit_privacy_title", title=title),
+            size=(440, 270),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        vbox.Add(wx.StaticText(p, label=_("playlist.privacy_label")), 0, wx.LEFT | wx.TOP | wx.RIGHT, 12)
+        labels = [_("playlist.priv_private"), _("playlist.priv_unlisted"), _("playlist.priv_public")]
+        self.privacy_choice = wx.Choice(p, choices=labels)
+        init_upper = str(initial_privacy or "PRIVATE").upper()
+        sel = self.PRIVACY_CODES.index(init_upper) if init_upper in self.PRIVACY_CODES else 0
+        self.privacy_choice.SetSelection(sel)
+        vbox.Add(self.privacy_choice, 0, wx.ALL | wx.EXPAND, 12)
+
+        vbox.Add(wx.StaticText(p, label=_("playlist.description_label")), 0, wx.LEFT | wx.RIGHT, 12)
+        self.desc_txt = wx.TextCtrl(p, value="", size=(-1, 75), style=wx.TE_MULTILINE)
+        vbox.Add(self.desc_txt, 1, wx.ALL | wx.EXPAND, 12)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        btns.AddStretchSpacer(1)
+        ok_btn = wx.Button(p, wx.ID_OK, label=_("common.save"))
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        ok_btn.SetDefault()
+        btns.Add(ok_btn, 0, wx.RIGHT, 8)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        self.privacy_choice.SetFocus()
+
+    def get_values(self) -> tuple[str, str]:
+        idx = self.privacy_choice.GetSelection()
+        priv = self.PRIVACY_CODES[idx] if 0 <= idx < len(self.PRIVACY_CODES) else "PRIVATE"
+        return priv, self.desc_txt.GetValue().strip()

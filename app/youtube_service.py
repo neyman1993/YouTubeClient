@@ -15,7 +15,7 @@ import requests
 import yt_dlp
 
 from app.config import ConfigManager
-from app.paths import BIN_DIR, find_binary, resolve_cookies_file, resolve_download_folder
+from app.paths import BIN_DIR, DATA_DIR, find_binary, resolve_cookies_file, resolve_download_folder
 
 
 @dataclass
@@ -32,6 +32,7 @@ class VideoItem:
     view_count: int | None = None
     item_type: str = "video"  # video | playlist | channel
     published_ts: float = 0.0
+    set_video_id: str = ""
 
 
 @dataclass
@@ -43,6 +44,14 @@ class CommentItem:
     is_pinned: bool = False
     reply_token: str = ""
     reply_count: str = ""
+    comment_id: str = ""
+    like_action: str = ""
+    unlike_action: str = ""
+    dislike_action: str = ""
+    undislike_action: str = ""
+    reply_params: str = ""
+    is_liked: bool = False
+    is_disliked: bool = False
 
 
 @dataclass
@@ -1446,6 +1455,218 @@ class YouTubeService:
         items, _more = self.fetch_channel_playlists_paged(channel_url_or_id, start=1, limit=limit)
         return items
 
+    def fetch_shorts_feed_paged(
+        self,
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        """Fetch infinite YouTube Shorts feed using reel_watch_sequence (personalized when signed in)."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        page_size = self._resolve_page_limit(limit)
+        target_count = page_size if page_size > 0 else 24
+        # Keep each page crisp (Shorts batches load ~8-16 items fast)
+        target_count = min(target_count, 24) if page_size > 0 else 24
+        key = ("FEshorts", "shorts_feed", start)
+        items: list[VideoItem] = []
+        next_tok: str | None = None
+        if start > 1 and key in self._search_state:
+            buffered, next_tok = self._search_state.pop(key)
+            items.extend(buffered)
+        elif start > 1:
+            return [], False
+
+        hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+        cookie_hdr = str(getattr(auth_client, "cookie_header", "") or "") if auth_client else ""
+        if cookie_hdr:
+            hdr["Cookie"] = cookie_hdr
+        ctx = {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en", "gl": "US"}}
+
+        seen_ids = {it.video_id for it in items if it.video_id}
+        first_call = (start == 1 and not items)
+
+        while len(items) < target_count and (first_call or next_tok):
+            if first_call:
+                first_call = False
+                if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+                    r_home = self._http.get("https://www.youtube.com/shorts", headers=hdr, timeout=12)
+                    m_init = re.search(r"var ytInitialData = (\{.*?\});</script>", r_home.text)
+                    init_d = json.loads(m_init.group(1)) if m_init else {}
+                    next_tok = str(init_d.get("sequenceContinuation") or "") or None
+                    if not next_tok:
+                        break
+                    data = auth_client._post("reel/reel_watch_sequence", {"continuation": next_tok})
+                else:
+                    r_home = self._http.get("https://www.youtube.com/shorts", headers=hdr, timeout=12)
+                    r_home.raise_for_status()
+                    m_init = re.search(r"var ytInitialData = (\{.*?\});</script>", r_home.text)
+                    init_d = json.loads(m_init.group(1)) if m_init else {}
+                    next_tok = str(init_d.get("sequenceContinuation") or "") or None
+                    if not next_tok:
+                        break
+                    resp = self._http.post(
+                        "https://www.youtube.com/youtubei/v1/reel/reel_watch_sequence",
+                        json={"context": ctx, "continuation": next_tok},
+                        headers=hdr,
+                        timeout=12,
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+            else:
+                if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+                    data = auth_client._post("reel/reel_watch_sequence", {"continuation": str(next_tok)})
+                else:
+                    resp = self._http.post(
+                        "https://www.youtube.com/youtubei/v1/reel/reel_watch_sequence",
+                        json={"context": ctx, "continuation": str(next_tok)},
+                        headers=hdr,
+                        timeout=12,
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+
+            raw_entries = data.get("entries") or []
+            new_vids: list[str] = []
+            for ent in raw_entries:
+                rwe = ((ent.get("command") or {}).get("reelWatchEndpoint") or {})
+                vid = str(rwe.get("videoId") or "")
+                if vid and vid not in seen_ids:
+                    seen_ids.add(vid)
+                    new_vids.append(vid)
+
+            def _fetch_short_meta(vid: str) -> VideoItem:
+                title = f"Short ({vid})"
+                channel = ""
+                try:
+                    ro = self._http.get(
+                        f"https://www.youtube.com/oembed?url=https://www.youtube.com/shorts/{vid}&format=json",
+                        headers=hdr,
+                        timeout=6,
+                    )
+                    if ro.ok:
+                        od = ro.json()
+                        title = str(od.get("title") or title)
+                        channel = str(od.get("author_name") or "")
+                except Exception:
+                    pass
+                return VideoItem(
+                    video_id=vid,
+                    title=title,
+                    url=f"https://www.youtube.com/shorts/{vid}",
+                    channel=channel,
+                    duration_str="Shorts",
+                    item_type="video",
+                )
+
+            if new_vids:
+                with ThreadPoolExecutor(max_workers=min(8, len(new_vids))) as ex:
+                    items.extend(list(ex.map(_fetch_short_meta, new_vids)))
+
+            cand = (
+                ((data.get("continuationEndpoint") or {}).get("continuationCommand") or {}).get("token")
+                or data.get("sequenceContinuation")
+            )
+            next_tok = str(cand) if (cand and new_vids and str(cand) != next_tok) else None
+
+        if page_size > 0 and len(items) > target_count:
+            out = items[:target_count]
+            leftover = items[target_count:]
+            self._search_state[("FEshorts", "shorts_feed", start + len(out))] = (leftover, next_tok)
+            return out, True
+        if next_tok:
+            self._search_state[("FEshorts", "shorts_feed", start + len(items))] = ([], next_tok)
+        return items, bool(next_tok)
+
+    def fetch_related_videos_paged(
+        self,
+        video_url_or_id: str,
+        start: int = 1,
+        limit: int | None = None,
+        auth_client: Any | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        """Fetch related / suggested next videos for a video via InnerTube 'next'."""
+        from app.innertube_client import _extract_videos_from_browse, _iter_dicts
+
+        vid = extract_video_id(video_url_or_id)
+        if not vid:
+            return [], False
+        page_size = self._resolve_page_limit(limit)
+        target_count = page_size if page_size > 0 else 50
+        key = (vid, "related", start)
+        items: list[VideoItem] = []
+        next_tok: str | None = None
+        if start > 1 and key in self._search_state:
+            buffered, next_tok = self._search_state.pop(key)
+            items.extend(buffered)
+        elif start > 1:
+            return [], False
+
+        hdr = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+        ctx = {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en", "gl": "US"}}
+        seen_ids = {it.video_id for it in items if it.video_id}
+        first_call = (start == 1 and not items)
+
+        while len(items) < target_count and (first_call or next_tok):
+            if first_call:
+                first_call = False
+                if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+                    data = auth_client._post("next", {"videoId": vid})
+                else:
+                    r = self._http.post(
+                        "https://www.youtube.com/youtubei/v1/next",
+                        json={"context": ctx, "videoId": vid},
+                        headers=hdr,
+                        timeout=12,
+                    )
+                    r.raise_for_status()
+                    data = r.json()
+            else:
+                if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+                    data = auth_client._post("next", {"continuation": str(next_tok)})
+                else:
+                    r = self._http.post(
+                        "https://www.youtube.com/youtubei/v1/next",
+                        json={"context": ctx, "continuation": str(next_tok)},
+                        headers=hdr,
+                        timeout=12,
+                    )
+                    r.raise_for_status()
+                    data = r.json()
+
+            batch = _extract_videos_from_browse(data, limit=target_count * 2)
+            added = 0
+            for it in batch:
+                if it.video_id and it.video_id not in seen_ids and it.video_id != vid:
+                    seen_ids.add(it.video_id)
+                    items.append(it)
+                    added += 1
+
+            cand: str | None = None
+            # Only use continuations inside twoColumnWatchNextResults secondaryResults (avoid picking comments token!)
+            sec_results = (
+                ((data.get("contents") or {}).get("twoColumnWatchNextResults") or {}).get("secondaryResults")
+                or data.get("onResponseReceivedEndpoints")
+                or {}
+            )
+            for node in _iter_dicts(sec_results):
+                cir = node.get("continuationItemRenderer")
+                if isinstance(cir, dict):
+                    t = ((cir.get("continuationEndpoint") or {}).get("continuationCommand") or {}).get("token")
+                    if t:
+                        cand = str(t)
+                        break
+            next_tok = cand if (cand and added > 0 and cand != next_tok) else None
+
+        if page_size > 0:
+            out = items[:page_size]
+            leftover = items[page_size:]
+            has_more = bool(leftover or next_tok)
+            if has_more:
+                self._search_state[(vid, "related", start + len(out))] = (leftover, next_tok)
+            return out, has_more
+        return items, False
+
     def get_video_details(self, url: str) -> VideoDetails:
         opts = self._build_base_opts()
         opts["skip_download"] = True
@@ -1469,8 +1690,16 @@ class YouTubeService:
             chapters=list(info.get("chapters") or []),
         )
 
-    def get_video_comments(self, url: str, limit: int | None = None) -> list[CommentItem]:
-        items, _next_tok = self.get_video_comments_paged(url, limit=limit, continuation=None)
+    def get_video_comments(
+        self,
+        url: str,
+        limit: int | None = None,
+        sort_mode: str = "top",
+        auth_client: Any | None = None,
+    ) -> list[CommentItem]:
+        items, _next_tok = self.get_video_comments_paged(
+            url, limit=limit, continuation=None, sort_mode=sort_mode, auth_client=auth_client
+        )
         return items
 
     def get_video_comments_paged(
@@ -1478,13 +1707,21 @@ class YouTubeService:
         url: str,
         limit: int | None = None,
         continuation: str | None = None,
+        sort_mode: str = "top",
+        auth_client: Any | None = None,
     ) -> tuple[list[CommentItem], str | None]:
         """Fetch a page of top-level comments via InnerTube continuation, falling back to yt-dlp."""
         page_limit = limit or int(self.config.get("comments_limit", default=40) or 40)
         vid = extract_video_id(url)
-        if vid:
+        if vid or continuation:
             try:
-                return self._fetch_comments_innertube(vid, page_limit, continuation)
+                return self._fetch_comments_innertube(
+                    vid,
+                    page_limit,
+                    continuation,
+                    sort_mode=sort_mode,
+                    auth_client=auth_client,
+                )
             except Exception:
                 if continuation is not None:
                     raise
@@ -1496,7 +1733,7 @@ class YouTubeService:
         opts["extractor_args"] = {
             "youtube": {
                 "max_comments": [f"{page_limit},all,0,0"],
-                "comment_sort": ["top"],
+                "comment_sort": ["new" if sort_mode == "newest" else "top"],
             }
         }
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -1524,9 +1761,12 @@ class YouTubeService:
         video_id: str,
         limit: int,
         continuation: str | None,
+        sort_mode: str = "top",
+        auth_client: Any | None = None,
     ) -> tuple[list[CommentItem], str | None]:
         import json
         import requests
+        from app.innertube_client import _iter_dicts
 
         headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
         ctx = {
@@ -1538,48 +1778,74 @@ class YouTubeService:
             }
         }
 
-        token = continuation
-        if not token:
-            r0 = requests.post(
+        def _post_next(payload: dict[str, Any]) -> dict[str, Any]:
+            if auth_client is not None and getattr(auth_client, "is_valid", lambda: False)():
+                return auth_client._post("next", payload)
+            r = requests.post(
                 "https://www.youtube.com/youtubei/v1/next",
-                json={"context": ctx, "videoId": video_id},
+                json={"context": ctx, **payload},
                 headers=headers,
                 timeout=12,
             )
-            r0.raise_for_status()
-            d0 = r0.json()
-            # Find the comments-section continuation token first
+            r.raise_for_status()
+            return r.json()
+
+        token = continuation
+        if not token:
+            d0 = _post_next({"videoId": video_id})
             tokens = re.findall(r'"token"\s*:\s*"([^"]+)"', json.dumps(d0))
             if not tokens:
                 return [], None
             token = tokens[0]
+            if sort_mode == "newest":
+                d_head = _post_next({"continuation": token})
+                for node in _iter_dicts(d_head):
+                    sf = node.get("sortFilterSubMenuRenderer")
+                    if isinstance(sf, dict):
+                        sub_items = sf.get("subMenuItems") or []
+                        picked = ""
+                        for sm in sub_items:
+                            t_lbl = str(sm.get("title") or "").lower()
+                            if "new" in t_lbl or "нов" in t_lbl or "yeni" in t_lbl:
+                                picked = str(((sm.get("serviceEndpoint") or {}).get("continuationCommand") or {}).get("token") or "")
+                                break
+                        if not picked and len(sub_items) >= 2:
+                            picked = str(((sub_items[1].get("serviceEndpoint") or {}).get("continuationCommand") or {}).get("token") or "")
+                        if picked:
+                            token = picked
+                        break
 
         collected: list[CommentItem] = []
         seen_ids: set[str] = set()
         next_tok: str | None = token
 
         while next_tok and len(collected) < limit:
-            resp = requests.post(
-                "https://www.youtube.com/youtubei/v1/next",
-                json={"context": ctx, "continuation": next_tok},
-                headers=headers,
-                timeout=12,
-            )
-            resp.raise_for_status()
-            data = resp.json()
+            data = _post_next({"continuation": next_tok})
 
-            # Map commentId -> (reply_token, reply_count) from commentThreadRenderer
+            # Map commentId -> (reply_token, reply_count, toolbar_surface_key) from commentThreadRenderer / commentViewModel
             reply_meta: dict[str, tuple[str, str]] = {}
+            surface_key_by_cid: dict[str, str] = {}
             for ep in data.get("onResponseReceivedEndpoints") or []:
                 cont_items = (
                     (ep.get("reloadContinuationItemsCommand") or ep.get("appendContinuationItemsAction") or {})
                 ).get("continuationItems") or []
                 for it in cont_items:
+                    # Also handle direct commentViewModel in replies endpoint
+                    cvm_direct = it.get("commentViewModel") or ((it.get("commentThreadRenderer") or {}).get("commentViewModel") or {}).get("commentViewModel") or {}
+                    if isinstance(cvm_direct, dict):
+                        c_id0 = str(cvm_direct.get("commentId") or "")
+                        skey = str(cvm_direct.get("toolbarSurfaceKey") or "")
+                        if c_id0 and skey:
+                            surface_key_by_cid[c_id0] = skey
+
                     ctr = it.get("commentThreadRenderer")
                     if not isinstance(ctr, dict):
                         continue
                     cvm = (ctr.get("commentViewModel") or {}).get("commentViewModel") or {}
                     c_id = str(cvm.get("commentId") or "")
+                    skey = str(cvm.get("toolbarSurfaceKey") or "")
+                    if c_id and skey:
+                        surface_key_by_cid[c_id] = skey
                     crr = (ctr.get("replies") or {}).get("commentRepliesRenderer") or {}
                     rep_toks = re.findall(r'"token"\s*:\s*"([^"]+)"', json.dumps(crr))
                     rep_cnt = str(
@@ -1587,7 +1853,6 @@ class YouTubeService:
                         or ((ctr.get("renderingPriority") and "") or "")
                     )
                     if not rep_cnt and rep_toks:
-                        # fallback try runs
                         runs = ((crr.get("viewReplies") or {}).get("buttonRenderer") or {}).get("text", {}).get("runs") or []
                         rep_cnt = "".join(str(r.get("text") or "") for r in runs)
                     if c_id and rep_toks:
@@ -1595,6 +1860,23 @@ class YouTubeService:
 
             fw = (data.get("frameworkUpdates") or {}).get("entityBatchUpdate") or {}
             mutations = fw.get("mutations") or []
+
+            # Pre-index toolbar state & toolbar surface mutations (signed-in action tokens!)
+            toolbar_states: dict[str, dict[str, Any]] = {}
+            toolbar_surfaces: dict[str, dict[str, Any]] = {}
+            for m in mutations:
+                payload = m.get("payload") or {}
+                if "engagementToolbarStateEntityPayload" in payload:
+                    st = payload["engagementToolbarStateEntityPayload"]
+                    k = str(st.get("key") or m.get("entityKey") or "")
+                    if k:
+                        toolbar_states[k] = st
+                elif "engagementToolbarSurfaceEntityPayload" in payload:
+                    sf_p = payload["engagementToolbarSurfaceEntityPayload"]
+                    k = str(sf_p.get("key") or m.get("entityKey") or "")
+                    if k:
+                        toolbar_surfaces[k] = sf_p
+
             added_this_page = 0
             for m in mutations:
                 payload = m.get("payload") or {}
@@ -1613,15 +1895,59 @@ class YouTubeService:
                 if not text:
                     continue
                 rep_tok, rep_cnt = reply_meta.get(cid, ("", str(toolbar.get("replyCount") or "")))
+
+                # Resolve like/unlike/dislike action tokens & replyParams if authenticated
+                tstate = toolbar_states.get(str(props.get("toolbarStateKey") or ""), {})
+                like_state = str(tstate.get("likeState") or "").upper()
+                is_liked = "LIKE" in like_state and "DISLIKE" not in like_state and "INDIFFERENT" not in like_state
+                is_disliked = "DISLIKE" in like_state
+
+                tsurf = toolbar_surfaces.get(surface_key_by_cid.get(cid, ""), {})
+                like_act = str(
+                    (((tsurf.get("likeCommand") or {}).get("innertubeCommand") or {}).get("performCommentActionEndpoint") or {}).get("action")
+                    or ""
+                )
+                unlike_act = str(
+                    (((tsurf.get("unlikeCommand") or {}).get("innertubeCommand") or {}).get("performCommentActionEndpoint") or {}).get("action")
+                    or ""
+                )
+                dislike_act = str(
+                    (((tsurf.get("dislikeCommand") or {}).get("innertubeCommand") or {}).get("performCommentActionEndpoint") or {}).get("action")
+                    or ""
+                )
+                undislike_act = str(
+                    (((tsurf.get("undislikeCommand") or {}).get("innertubeCommand") or {}).get("performCommentActionEndpoint") or {}).get("action")
+                    or ""
+                )
+                reply_params = ""
+                rep_dlg = (
+                    (((tsurf.get("replyCommand") or {}).get("innertubeCommand") or {}).get("createCommentReplyDialogEndpoint") or {}).get("dialog")
+                    or {}
+                )
+                if isinstance(rep_dlg, dict) and rep_dlg:
+                    for subn in _iter_dicts(rep_dlg):
+                        crp = (subn.get("createCommentReplyEndpoint") or {}).get("createReplyParams")
+                        if isinstance(crp, str) and crp:
+                            reply_params = crp
+                            break
+
                 collected.append(
                     CommentItem(
                         author=str(author.get("displayName") or "User"),
                         text=text,
-                        likes=str(toolbar.get("likeCountNotliked") or "0"),
+                        likes=str(toolbar.get("likeCountLiked") if is_liked else (toolbar.get("likeCountNotliked") or "0")),
                         time_text=str(props.get("publishedTime") or ""),
                         is_pinned=False,
                         reply_token=rep_tok,
                         reply_count=rep_cnt,
+                        comment_id=cid,
+                        like_action=like_act,
+                        unlike_action=unlike_act,
+                        dislike_action=dislike_act,
+                        undislike_action=undislike_act,
+                        reply_params=reply_params,
+                        is_liked=is_liked,
+                        is_disliked=is_disliked,
                     )
                 )
                 added_this_page += 1
@@ -1646,9 +1972,10 @@ class YouTubeService:
         self,
         reply_token: str,
         limit: int = 30,
+        auth_client: Any | None = None,
     ) -> tuple[list[CommentItem], str | None]:
         """Fetch replies to a comment thread via its continuation token."""
-        return self._fetch_comments_innertube("", limit=limit, continuation=reply_token)
+        return self._fetch_comments_innertube("", limit=limit, continuation=reply_token, auth_client=auth_client)
 
     def get_subtitles_list(self, url: str) -> list[dict[str, Any]]:
         """List manual subtitles and auto-generated captions for a video."""
@@ -1884,6 +2211,8 @@ class YouTubeService:
         folder.mkdir(parents=True, exist_ok=True)
 
         opts = self._build_base_opts()
+        if bool(dl_cfg.get("skip_downloaded", True)) and start_sec is None and end_sec is None:
+            opts["download_archive"] = str(DATA_DIR / "download_archive.txt")
         num_mode = str(dl_cfg.get("playlist_numbering") or "none").lower()
         safe_prefix = re.sub(r'[<>:"/\\|?*]+', "_", filename_prefix) if filename_prefix else ""
         if start_sec is not None or end_sec is not None:
@@ -1910,13 +2239,19 @@ class YouTubeService:
             audio_fmt = str(dl_cfg.get("audio_format") or "mp3").lower()
             mp3_bitrate = str(dl_cfg.get("mp3_bitrate") or "192")
             opts["format"] = f"{audio_sel}/best"
-            opts["postprocessors"] = [
+            pps: list[dict[str, Any]] = [
                 {
                     "key": "FFmpegExtractAudio",
                     "preferredcodec": audio_fmt,
                     "preferredquality": mp3_bitrate,
                 }
             ]
+            if bool(dl_cfg.get("embed_metadata_thumbnail", False)):
+                opts["writethumbnail"] = True
+                pps.append({"key": "FFmpegMetadata", "add_metadata": True})
+                if audio_fmt in ("mp3", "m4a", "flac", "opus"):
+                    pps.append({"key": "EmbedThumbnail"})
+            opts["postprocessors"] = pps
         else:
             video_fmt = str(dl_cfg.get("video_format") or "mp4").lower()
             quality = str(dl_cfg.get("video_quality") or "1080").lower()

@@ -948,3 +948,67 @@ class AuthAndSubscriptionsService:
             part="snippet",
             body={"snippet": {"videoId": video_id, "topLevelComment": {"snippet": {"textOriginal": text.strip()}}}},
         ).execute()
+
+    def reply_to_comment(self, create_reply_params: str, text: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.reply_to_comment(create_reply_params, text)
+            return
+        raise RuntimeError("Google sign-in via browser is required to reply to comments.")
+
+    def perform_comment_action(self, action_token: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.perform_comment_action(action_token)
+            return
+        raise RuntimeError("Google sign-in via browser is required to rate comments.")
+
+    def fetch_google_home_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            return it.fetch_home_feed_paged(start=start, limit=limit)
+        return [], False
+
+    def set_online_playlist_privacy(self, playlist_id: str, privacy_status: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.set_playlist_privacy(playlist_id, privacy_status)
+            return
+        yt = self._build_youtube_api()
+        yt.playlists().update(
+            part="status",
+            body={"id": playlist_id, "status": {"privacyStatus": privacy_status.lower()}},
+        ).execute()
+
+    def set_online_playlist_description(self, playlist_id: str, description: str) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.set_playlist_description(playlist_id, description)
+            return
+        yt = self._build_youtube_api()
+        yt.playlists().update(
+            part="snippet",
+            body={"id": playlist_id, "snippet": {"description": description}},
+        ).execute()
+
+    def move_online_playlist_video(
+        self,
+        playlist_id: str,
+        set_video_id: str,
+        target_set_video_id: str | None = None,
+    ) -> None:
+        it = self._get_innertube()
+        if it and it.is_valid():
+            it.move_playlist_video(playlist_id, set_video_id, target_set_video_id=target_set_video_id)
+            return
+        raise RuntimeError("Google sign-in is required to reorder playlists.")
+
+    def sync_google_watch_history(self, video_id: str) -> None:
+        if not bool(self.config.get("playback", "sync_watch_history", default=False)):
+            return
+        it = self._get_innertube()
+        if it and it.is_valid():
+            try:
+                it.report_watch_history(video_id)
+            except Exception:
+                pass

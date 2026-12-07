@@ -632,6 +632,9 @@ class InnerTubeAuthClient:
     def fetch_subscriptions_feed_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
         return self._fetch_browse_paged("FEsubscriptions", start=start, limit=limit)
 
+    def fetch_home_feed_paged(self, start: int = 1, limit: int = 50) -> tuple[list[VideoItem], bool]:
+        return self._fetch_browse_paged("FEwhat_to_watch", start=start, limit=limit)
+
     def fetch_subscriptions_feed(self, limit: int = 50) -> list[VideoItem]:
         items, _more = self.fetch_subscriptions_feed_paged(start=1, limit=limit)
         return items
@@ -768,6 +771,43 @@ class InnerTubeAuthClient:
     def delete_playlist(self, playlist_id: str) -> None:
         self._post("playlist/delete", {"playlistId": playlist_id})
 
+    def set_playlist_privacy(self, playlist_id: str, privacy_status: str) -> None:
+        priv = str(privacy_status or "PRIVATE").upper()
+        if priv not in ("PRIVATE", "UNLISTED", "PUBLIC"):
+            priv = "PRIVATE"
+        self._post(
+            "browse/edit_playlist",
+            {
+                "playlistId": playlist_id,
+                "actions": [{"action": "ACTION_SET_PLAYLIST_PRIVACY", "playlistPrivacy": priv}],
+            },
+        )
+
+    def set_playlist_description(self, playlist_id: str, description: str) -> None:
+        self._post(
+            "browse/edit_playlist",
+            {
+                "playlistId": playlist_id,
+                "actions": [{"action": "ACTION_SET_PLAYLIST_DESCRIPTION", "playlistDescription": description}],
+            },
+        )
+
+    def move_playlist_video(
+        self,
+        playlist_id: str,
+        set_video_id: str,
+        target_set_video_id: str | None = None,
+    ) -> None:
+        if not playlist_id or not set_video_id:
+            raise ValueError("Playlist ID and setVideoId are required to reorder playlist items.")
+        action: dict[str, Any] = {
+            "action": "ACTION_MOVE_VIDEO_BEFORE",
+            "setVideoId": set_video_id,
+        }
+        if target_set_video_id:
+            action["movedSetVideoIdPredecessor"] = target_set_video_id
+        self._post("browse/edit_playlist", {"playlistId": playlist_id, "actions": [action]})
+
     def create_comment(self, video_id: str, text: str) -> dict[str, Any]:
         clean = text.strip()
         if not clean:
@@ -795,6 +835,59 @@ class InnerTubeAuthClient:
         if not params:
             raise RuntimeError("Could not obtain createCommentParams for commenting.")
         return self._post("comment/create_comment", {"createCommentParams": params, "commentText": clean})
+
+    def reply_to_comment(self, create_reply_params: str, text: str) -> dict[str, Any]:
+        clean = text.strip()
+        if not clean:
+            raise ValueError("Reply text cannot be empty.")
+        if not create_reply_params:
+            raise RuntimeError("Reply parameters missing for this comment.")
+        return self._post(
+            "comment/create_comment_reply",
+            {"createReplyParams": create_reply_params, "commentText": clean},
+        )
+
+    def perform_comment_action(self, action_token: str) -> dict[str, Any]:
+        if not action_token:
+            raise RuntimeError("Action token missing for this comment.")
+        return self._post("comment/perform_comment_action", {"actions": [action_token]})
+
+    def report_watch_history(self, video_id: str) -> None:
+        """Report playback + initial watchtime ping so YouTube marks this video in account Watch History."""
+        if not video_id or not self.is_valid():
+            return
+        import secrets
+        from urllib.parse import urlencode
+
+        data = self._post(
+            "player",
+            {
+                "videoId": video_id,
+                "playbackContext": {
+                    "contentPlaybackContext": {"html5Preference": "HTML5_PREF_WANTS"}
+                },
+            },
+        )
+        pt = data.get("playbackTracking") or {}
+        pb_url = str((pt.get("videostatsPlaybackUrl") or {}).get("baseUrl") or "")
+        wt_url = str((pt.get("videostatsWatchtimeUrl") or {}).get("baseUrl") or "")
+        if not pb_url:
+            return
+        alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
+        cpn = "".join(secrets.choice(alphabet) for _ in range(16))
+        headers = {
+            "User-Agent": DEFAULT_UA,
+            "Origin": "https://www.youtube.com",
+            "Referer": f"https://www.youtube.com/watch?v={video_id}",
+            "Cookie": self.cookie_header,
+        }
+        common_q = urlencode({"cpn": cpn, "el": "detailpage", "ver": "2", "fmt": "251"})
+        sep1 = "&" if "?" in pb_url else "?"
+        requests.get(f"{pb_url}{sep1}{common_q}", headers=headers, timeout=10)
+        if wt_url:
+            wt_q = urlencode({"cpn": cpn, "el": "detailpage", "ver": "2", "fmt": "251", "st": "0", "et": "5", "state": "playing"})
+            sep2 = "&" if "?" in wt_url else "?"
+            requests.get(f"{wt_url}{sep2}{wt_q}", headers=headers, timeout=10)
 
 
 def _runs_text(obj: Any) -> str:
@@ -865,6 +958,7 @@ def _extract_videos_from_browse(data: dict[str, Any], limit: int = 50) -> list[V
                     duration_str=dur,
                     published=pub,
                     item_type="video",
+                    set_video_id=str(vr.get("setVideoId") or ""),
                 )
             )
             if len(items) >= limit:

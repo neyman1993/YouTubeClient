@@ -1778,7 +1778,7 @@ def test_v193_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem, YouTubeService
 
-    assert APP_VERSION == "1.9.3"
+    assert APP_VERSION.startswith("1.9.")
 
     # 1. Language ordering: system -> az first -> other built-ins + Arabic
     choices = i18n.get_language_choices()
@@ -1895,6 +1895,176 @@ def test_v193_features(tmp_path: Path, monkeypatch) -> None:
             sdlg = SettingsDialog(frame, cfg)
             assert sdlg.lang_choice.GetString(1).startswith("Azerbaijani") or "Azərbaycan" in sdlg.lang_choice.GetString(1)
             sdlg.Destroy()
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v194_features(tmp_path: Path, monkeypatch) -> None:
+    import requests
+    import wx
+
+    from app.config import DEFAULT_CONFIG, DEFAULT_HOTKEYS, ConfigManager
+    from app.hotkeys import ACTION_ORDER
+    from app.innertube_client import InnerTubeAuthClient, _extract_videos_from_browse
+    from app.ui.details_dialogs import CommentsDialog, PlaylistPrivacyDialog
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem, YouTubeService
+
+    assert APP_VERSION == "1.9.4"
+
+    # 1. Default config & hotkeys
+    assert DEFAULT_CONFIG["playback"]["sync_watch_history"] is False
+    assert DEFAULT_CONFIG["download"]["embed_metadata_thumbnail"] is False
+    assert DEFAULT_CONFIG["download"]["skip_downloaded"] is True
+    for act in ("home_feed", "shorts_feed", "related_videos"):
+        assert act in DEFAULT_HOTKEYS
+        assert act in ACTION_ORDER
+
+    # 2. InnerTube playlist privacy / description / track move + comment reply / like + watch history
+    client = InnerTubeAuthClient(cookie_header="SAPISID=x; SID=y", sapisid="x", account_label="Me")
+    posted: list[tuple[str, dict]] = []
+    client._post = lambda ep, body: (posted.append((ep, body)) or {"playbackTracking": {"videostatsPlaybackUrl": {"baseUrl": "https://s.youtube.com/api/stats/playback?a=1"}, "videostatsWatchtimeUrl": {"baseUrl": "https://s.youtube.com/api/stats/watchtime?a=1"}}})  # type: ignore[method-assign]
+    client.set_playlist_privacy("PL1", "UNLISTED")
+    assert posted[-1][1]["actions"][0]["playlistPrivacy"] == "UNLISTED"
+    client.set_playlist_description("PL1", "Desc")
+    assert posted[-1][1]["actions"][0]["playlistDescription"] == "Desc"
+    client.move_playlist_video("PL1", "SET1", target_set_video_id="SET0")
+    assert posted[-1][1]["actions"][0]["action"] == "ACTION_MOVE_VIDEO_BEFORE"
+    assert posted[-1][1]["actions"][0]["movedSetVideoIdPredecessor"] == "SET0"
+    client.reply_to_comment("RP1", "Nice!")
+    assert posted[-1] == ("comment/create_comment_reply", {"createReplyParams": "RP1", "commentText": "Nice!"})
+    client.perform_comment_action("ACT1")
+    assert posted[-1] == ("comment/perform_comment_action", {"actions": ["ACT1"]})
+
+    get_calls: list[str] = []
+    monkeypatch.setattr(requests, "get", lambda u, *a, **kw: get_calls.append(u) or type("R", (), {"status_code": 200})())
+    client.report_watch_history("vid123")
+    assert any("stats/playback" in u for u in get_calls) and any("stats/watchtime" in u for u in get_calls)
+
+    vlist = _extract_videos_from_browse({"contents": [{"playlistVideoRenderer": {"videoId": "v1", "title": {"runs": [{"text": "T"}]}, "setVideoId": "SVID1"}}]})
+    assert vlist and vlist[0].set_video_id == "SVID1"
+
+    # 3. Shorts feed + related videos + comments sort/actions + download_archive / thumbnail embed
+    cfg = ConfigManager(path=tmp_path / "cfg_v194.json")
+    cfg.set("speech_announcements", False)
+    yt = YouTubeService(cfg)
+
+    class _FakeHttpResp:
+        def __init__(self, text="", json_data=None, ok=True):
+            self.text = text
+            self._json = json_data or {}
+            self.ok = ok
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._json
+
+    def _fake_http_get(url, *a, **kw):
+        if "/shorts" in url and "oembed" not in url:
+            return _FakeHttpResp(text='<script>var ytInitialData = {"sequenceContinuation": "SEQ1"};</script>')
+        if "oembed" in url:
+            return _FakeHttpResp(json_data={"title": "Cool Short", "author_name": "Creator"})
+        return _FakeHttpResp()
+
+    def _fake_http_post(url, *a, **kw):
+        payload = kw.get("json") or {}
+        if "reel_watch_sequence" in url:
+            return _FakeHttpResp(json_data={
+                "entries": [{"command": {"reelWatchEndpoint": {"videoId": "sh111"}}}, {"command": {"reelWatchEndpoint": {"videoId": "sh222"}}}],
+                "continuationEndpoint": {"continuationCommand": {"token": "SEQ2"}},
+            })
+        if "youtubei/v1/next" in url:
+            return _FakeHttpResp(json_data={
+                "contents": {"twoColumnWatchNextResults": {"secondaryResults": {"secondaryResults": {"results": [
+                    {"compactVideoRenderer": {"videoId": "rel1", "title": {"simpleText": "Related One"}}},
+                ]}}}},
+                "video": payload,
+            })
+        return _FakeHttpResp()
+
+    monkeypatch.setattr(yt._http, "get", _fake_http_get)
+    monkeypatch.setattr(yt._http, "post", _fake_http_post)
+    shorts, s_more = yt.fetch_shorts_feed_paged(start=1, limit=2)
+    assert len(shorts) == 2 and shorts[0].video_id == "sh111" and shorts[0].title == "Cool Short" and s_more is True
+
+    # Test related extraction via videoRenderer fallback
+    monkeypatch.setattr(
+        yt._http,
+        "post",
+        lambda url, *a, **kw: _FakeHttpResp(json_data={
+            "contents": {"twoColumnWatchNextResults": {"secondaryResults": {"results": [
+                {"videoRenderer": {"videoId": "rel1", "title": {"simpleText": "Related 1"}}}
+            ]}}}
+        }),
+    )
+    rel_items, _ = yt.fetch_related_videos_paged("dQw4w9WgXcQ", start=1, limit=10)
+    assert len(rel_items) == 1 and rel_items[0].video_id == "rel1"
+
+    # Download opts verification: skip_downloaded (download_archive) + embed_metadata_thumbnail
+    dl_opts_seen: dict = {}
+
+    class _DummyYDL194:
+        def __init__(self, opts):
+            dl_opts_seen.update(opts)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def extract_info(self, u, download=True):
+            return {"title": "Song", "requested_downloads": [{"filepath": str(tmp_path / "Song.mp3")}]}
+
+        def prepare_filename(self, info):
+            return str(tmp_path / "Song.mp3")
+
+    monkeypatch.setattr("yt_dlp.YoutubeDL", _DummyYDL194)
+    cfg.set("download", "folder", str(tmp_path / "dl194"))
+    cfg.set("download", "embed_metadata_thumbnail", True)
+    cfg.set("download", "skip_downloaded", True)
+    yt.download_media("https://www.youtube.com/watch?v=dQw4w9WgXcQ", mode="audio")
+    assert "download_archive" in dl_opts_seen
+    assert dl_opts_seen.get("writethumbnail") is True
+    pp_keys = [pp["key"] for pp in dl_opts_seen.get("postprocessors") or []]
+    assert "FFmpegMetadata" in pp_keys and "EmbedThumbnail" in pp_keys
+
+    # 4. UI: Feeds submenu, SettingsDialog checkboxes, CommentsDialog sort & action buttons, PlaylistPrivacyDialog
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            mb = frame.GetMenuBar()
+            view_menu = mb.GetMenu(1)
+            view_top_labels = [it.GetItemLabelText() for it in view_menu.GetMenuItems() if not it.IsSeparator()]
+            assert any("Feeds" in x or "Рекомендации и ленты" in x for x in view_top_labels)
+
+            sdlg = SettingsDialog(frame, cfg)
+            assert sdlg.pb_sync_history_cb.GetValue() is False
+            assert sdlg.dl_embed_meta_cb.GetValue() is True  # matches cfg set above
+            assert sdlg.dl_skip_downloaded_cb.GetValue() is True
+            sdlg.Destroy()
+
+            with monkeypatch.context() as m:
+                m.setattr(frame.yt, "get_video_comments_paged", lambda *a, **kw: ([], None))
+                m.setattr(frame.auth, "is_google_signed_in", lambda: True)
+                cdlg = CommentsDialog(frame, frame.yt, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "Test", auth=frame.auth)
+                assert cdlg.sort_choice.GetCount() == 2
+                assert cdlg.reply_comment_btn.IsShown() is True
+                assert cdlg.like_comment_btn.IsShown() is True
+                cdlg.Destroy()
+
+            pdlg = PlaylistPrivacyDialog(frame, "My List", initial_privacy="UNLISTED")
+            assert pdlg.get_values()[0] == "UNLISTED"
+            pdlg.Destroy()
         finally:
             frame._quit_app()
             frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
