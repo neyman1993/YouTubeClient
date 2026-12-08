@@ -28,7 +28,7 @@ from app.hotkeys import (
     key_event_to_shortcut,
     shortcut_to_win32,
 )
-from app.i18n import _, i18n
+from app.i18n import _, i18n, localize_relative_time
 from app.paths import APP_DIR, DOCS_DIR
 from app.player import MpvPlayer
 from app.theme import apply_theme, set_active_theme_mode
@@ -676,6 +676,10 @@ class MainFrame(wx.Frame):
             event.Skip()
             return
 
+        if isinstance(focused, wx.Notebook) and shortcut in ("Left", "Right", "Up", "Down", "Home", "End"):
+            event.Skip()
+            return
+
         if in_text_input and shortcut in TEXT_SAFE_PASS_KEYS:
             event.Skip()
             return
@@ -1114,10 +1118,7 @@ class MainFrame(wx.Frame):
             new_sel = 0
             new_marked: set[int] = set()
             for idx, item in enumerate(sorted_items):
-                row = t.results_list.InsertItem(idx, item.title)
-                t.results_list.SetItem(row, 1, item.channel)
-                t.results_list.SetItem(row, 2, item.duration_str)
-                t.results_list.SetItem(row, 3, item.published)
+                row = self._insert_result_row(t, idx, item)
                 k = item.video_id or item.url
                 if k and k == sel_key:
                     new_sel = idx
@@ -1210,6 +1211,14 @@ class MainFrame(wx.Frame):
             return f"{t} — {_(tab_lbl_key)}" if t else _(tab_lbl_key)
         return _("main.results_label")
 
+    @staticmethod
+    def _insert_result_row(tab: SearchListTab, idx: int, item: VideoItem) -> int:
+        row = tab.results_list.InsertItem(idx, item.title)
+        tab.results_list.SetItem(row, 1, item.channel)
+        tab.results_list.SetItem(row, 2, item.duration_str)
+        tab.results_list.SetItem(row, 3, localize_relative_time(item.published))
+        return row
+
     def _set_results(
         self,
         items: list[VideoItem],
@@ -1249,10 +1258,7 @@ class MainFrame(wx.Frame):
 
         t.results_list.DeleteAllItems()
         for idx, item in enumerate(sorted_items):
-            row = t.results_list.InsertItem(idx, item.title)
-            t.results_list.SetItem(row, 1, item.channel)
-            t.results_list.SetItem(row, 2, item.duration_str)
-            t.results_list.SetItem(row, 3, item.published)
+            self._insert_result_row(t, idx, item)
         self._update_load_more_btn(tab=t)
         self._sync_active_section_marks()
         msg = _("main.status.found", count=len(sorted_items))
@@ -1290,10 +1296,7 @@ class MainFrame(wx.Frame):
             base_idx = len(t.results)
             t.results.extend(added_items)
             for offset, item in enumerate(added_items):
-                row = t.results_list.InsertItem(base_idx + offset, item.title)
-                t.results_list.SetItem(row, 1, item.channel)
-                t.results_list.SetItem(row, 2, item.duration_str)
-                t.results_list.SetItem(row, 3, item.published)
+                self._insert_result_row(t, base_idx + offset, item)
         else:
             self._apply_live_sort(announce=False, tab=t)
 
@@ -3621,6 +3624,9 @@ class MainFrame(wx.Frame):
                     i18n.set_language(str(self.config.get("language", default="system")))
                     self._update_frame_title()
                     self._build_menubar()
+                    for tab in (self.tab_yt, self.tab_ytm):
+                        if tab.results:
+                            self._apply_live_sort(announce=False, tab=tab)
                     ans = wx.MessageBox(
                         _("msg.restart_lang_prompt"),
                         _("settings.title"),

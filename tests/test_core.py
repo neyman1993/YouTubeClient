@@ -372,8 +372,8 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
 
 
     i18n.set_language("ru")
-    assert localize_comment_time("1 year ago") == "1 г. назад"
-    assert localize_comment_time("2 months ago (edited)") == "2 мес. назад (изменено)"
+    assert localize_comment_time("1 year ago") == "1 год назад"
+    assert localize_comment_time("2 months ago (edited)") == "2 месяца назад (изменено)"
     i18n.set_language("tr")
     assert localize_comment_time("3 days ago") == "3 gün önce"
     i18n.set_language("az")
@@ -2329,7 +2329,7 @@ def test_v200_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem, YouTubeService
 
-    assert APP_VERSION == "2.0.0"
+    assert tuple(int(x) for x in APP_VERSION.split(".")) >= (2, 0, 0)
     assert DEFAULT_CONFIG["playback"]["ytm_autoplay_radio"] is True
 
     cfg = ConfigManager(tmp_path / "cfg_v200.json")
@@ -2437,6 +2437,106 @@ def test_v200_features(tmp_path: Path, monkeypatch) -> None:
             frame.Destroy()
     finally:
         app.Destroy()
+
+
+def test_v201_relative_dates_notebook_arrows_and_tr_about(tmp_path: Path, monkeypatch) -> None:
+    import wx
+
+    from app.config import ConfigManager
+    from app.i18n import i18n, localize_relative_time
+    from app.ui.main_frame import MainFrame
+    from app.youtube_service import VideoItem
+
+    prev_lang = i18n.language_setting
+    try:
+        expectations = {
+            "ru": ("4 месяца назад", "1 год назад", "5 лет назад", "Трансляция 2 дня назад", "Премьера 3 часа назад"),
+            "uk": ("4 місяці тому", "1 рік тому", "5 років тому", "Трансляція 2 дні тому", "Прем'єра 3 години тому"),
+            "tr": ("4 ay önce", "1 yıl önce", "5 yıl önce", "Yayın: 2 gün önce", "İlk gösterim: 3 saat önce"),
+            "az": ("4 ay əvvəl", "1 il əvvəl", "5 il əvvəl", "Yayım: 2 gün əvvəl", "Premyera: 3 saat əvvəl"),
+            "de": ("vor 4 Monaten", "vor 1 Jahr", "vor 5 Jahren", "Gestreamt vor 2 Tagen", "Premiere vor 3 Stunden"),
+            "fr": ("il y a 4 mois", "il y a 1 an", "il y a 5 ans", "Diffusé il y a 2 jours", "Première il y a 3 heures"),
+            "es": ("hace 4 meses", "hace 1 año", "hace 5 años", "Emitido hace 2 días", "Estrenado hace 3 horas"),
+            "ar": ("قبل 4 أشهر", "قبل سنة", "قبل 5 سنوات", "بُثّ قبل يومين", "عُرض أولاً قبل 3 ساعات"),
+            "en": ("4 months ago", "1 year ago", "5 years ago", "Streamed 2 days ago", "Premiered 3 hours ago"),
+        }
+        for lang_code, (ex_4m, ex_1y, ex_5y, ex_st, ex_pr) in expectations.items():
+            i18n.set_language(lang_code)
+            assert localize_relative_time("4 months ago") == ex_4m
+            assert localize_relative_time("1 year ago") == ex_1y
+            assert localize_relative_time("5 years ago") == ex_5y
+            assert localize_relative_time("Streamed 2 days ago") == ex_st
+            assert localize_relative_time("Premiered 3 hours ago") == ex_pr
+            assert localize_relative_time("LIVE") == "LIVE"
+            assert localize_relative_time("15.03.2024") == "15.03.2024"
+
+        # Turkish About & Help wording
+        i18n.set_language("tr")
+        assert "klavyeyle kolayca kullanılabilen" in i18n.t("about.summary")
+        assert "klavye gezinmesi" not in i18n.t("about.summary")
+        docs_tr = (Path(__file__).resolve().parent.parent / "app" / "docs" / "help_tr.html").read_text(encoding="utf-8")
+        assert "klavyeyle kolayca kullanılabilen, NVDA ve JAWS ekran okuyucularla tam uyumlu YouTube ve YouTube Music oynatıcısı ve indiricisi." in docs_tr
+
+        cfg = ConfigManager(tmp_path / "cfg_v201.json")
+        cfg.set(True, "legal", "accepted")
+        app = wx.App(False)
+        try:
+            frame = MainFrame(cfg)
+            try:
+                it1 = VideoItem(
+                    video_id="dQw4w9WgXcQ",
+                    title="Track 1",
+                    url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                    channel="Buray",
+                    duration_str="3:19",
+                    published="4 months ago",
+                )
+                it2 = VideoItem(
+                    video_id="jNQXAC9IVRw",
+                    title="Track 2",
+                    url="https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                    channel="Other",
+                    duration_str="2:00",
+                    published="Streamed 2 days ago",
+                )
+                frame._set_results([it1], announce=False, push_history=False, has_more=True)
+                assert frame.results_list.GetItemText(0, 3) == "4 ay önce"
+                frame._append_results([it2], has_more=False, next_start=3)
+                assert frame.results_list.GetItemText(1, 3) == "Yayın: 2 gün önce"
+                frame._set_sort_mode("title")
+                assert frame.results_list.GetItemText(0, 3) == "4 ay önce"
+                assert it1.published == "4 months ago"
+
+                # Left/Right on notebook tab strip must skip instead of invoking seek hotkeys
+                dispatched: list[str] = []
+                monkeypatch.setattr(frame, "_dispatch_action", lambda act: dispatched.append(act))
+                ev_left = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+                ev_left.SetKeyCode(wx.WXK_LEFT)
+                monkeypatch.setattr(frame, "FindFocus", lambda: frame.notebook)
+                frame._on_char_hook(ev_left)
+                assert ev_left.GetSkipped() is True
+                assert dispatched == []
+
+                ev_right = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+                ev_right.SetKeyCode(wx.WXK_RIGHT)
+                frame._on_char_hook(ev_right)
+                assert ev_right.GetSkipped() is True
+                assert dispatched == []
+
+                # Outside notebook tab strip, Left/Right still dispatches seek actions
+                ev_seek = wx.KeyEvent(wx.wxEVT_CHAR_HOOK)
+                ev_seek.SetKeyCode(wx.WXK_RIGHT)
+                monkeypatch.setattr(frame, "FindFocus", lambda: frame.results_list)
+                frame._on_char_hook(ev_seek)
+                assert dispatched == ["seek_forward"]
+            finally:
+                frame._quit_app()
+                frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+                frame.Destroy()
+        finally:
+            app.Destroy()
+    finally:
+        i18n.set_language(prev_lang)
 
 
 

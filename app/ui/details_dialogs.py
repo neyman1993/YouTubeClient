@@ -15,7 +15,7 @@ from app.accessibility import copy_text_to_clipboard, speaker
 from app.app_updater import AppUpdateResult
 from app.config import ConfigManager
 from app.error_logger import error_logger
-from app.i18n import _, i18n
+from app.i18n import _, i18n, localize_relative_time
 from app.paths import resolve_download_folder
 from app.theme import apply_theme
 from app.youtube_service import (
@@ -29,81 +29,7 @@ from app.youtube_service import (
 )
 
 
-_TIME_UNIT_MAP = {
-    "ru": {
-        "year": "г. назад",
-        "years": "лет назад",
-        "month": "мес. назад",
-        "months": "мес. назад",
-        "week": "нед. назад",
-        "weeks": "нед. назад",
-        "day": "дн. назад",
-        "days": "дн. назад",
-        "hour": "ч. назад",
-        "hours": "ч. назад",
-        "minute": "мин. назад",
-        "minutes": "мин. назад",
-        "second": "сек. назад",
-        "seconds": "сек. назад",
-        "edited": "изменено",
-    },
-    "tr": {
-        "year": "yıl önce",
-        "years": "yıl önce",
-        "month": "ay önce",
-        "months": "ay önce",
-        "week": "hafta önce",
-        "weeks": "hafta önce",
-        "day": "gün önce",
-        "days": "gün önce",
-        "hour": "saat önce",
-        "hours": "saat önce",
-        "minute": "dakika önce",
-        "minutes": "dakika önce",
-        "second": "saniye önce",
-        "seconds": "saniye önce",
-        "edited": "düzenlendi",
-    },
-    "az": {
-        "year": "il əvvəl",
-        "years": "il əvvəl",
-        "month": "ay əvvəl",
-        "months": "ay əvvəl",
-        "week": "həftə əvvəl",
-        "weeks": "həftə əvvəl",
-        "day": "gün əvvəl",
-        "days": "gün əvvəl",
-        "hour": "saat əvvəl",
-        "hours": "saat əvvəl",
-        "minute": "dəqiqə əvvəl",
-        "minutes": "dəqiqə əvvəl",
-        "second": "saniyə əvvəl",
-        "seconds": "saniyə əvvəl",
-        "edited": "redaktə edilib",
-    },
-}
-
-
-def localize_comment_time(raw: str) -> str:
-    if not raw:
-        return ""
-    lang = i18n.active_language
-    table = _TIME_UNIT_MAP.get(lang)
-    if not table:
-        return raw
-    txt = raw.strip()
-    m = re.match(r"^(\d+)\s+(years?|months?|weeks?|days?|hours?|minutes?|seconds?)\s+ago(.*)$", txt, re.IGNORECASE)
-    if m:
-        num = m.group(1)
-        unit = m.group(2).lower()
-        rest = m.group(3)
-        unit_txt = table.get(unit, unit)
-        if "(edited)" in rest.lower():
-            rest = f" ({table['edited']})"
-        return f"{num} {unit_txt}{rest}"
-    if "(edited)" in txt.lower():
-        return re.sub(r"\(edited\)", f"({table['edited']})", txt, flags=re.IGNORECASE)
-    return txt
+localize_comment_time = localize_relative_time
 
 
 class DescriptionDialog(wx.Dialog):

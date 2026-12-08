@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import json
 import locale
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -209,3 +210,169 @@ i18n = Translator()
 
 def _(key: str, **kwargs: Any) -> str:
     return i18n.t(key, **kwargs)
+
+
+_REL_TIME_PREFIXES: dict[str, dict[str, str]] = {
+    "ru": {"streamed": "Трансляция", "premiered": "Премьера", "edited": "изменено"},
+    "uk": {"streamed": "Трансляція", "premiered": "Прем'єра", "edited": "змінено"},
+    "tr": {"streamed": "Yayın:", "premiered": "İlk gösterim:", "edited": "düzenlendi"},
+    "az": {"streamed": "Yayım:", "premiered": "Premyera:", "edited": "redaktə edilib"},
+    "de": {"streamed": "Gestreamt", "premiered": "Premiere", "edited": "bearbeitet"},
+    "fr": {"streamed": "Diffusé", "premiered": "Première", "edited": "modifié"},
+    "es": {"streamed": "Emitido", "premiered": "Estrenado", "edited": "editado"},
+    "ar": {"streamed": "بُثّ", "premiered": "عُرض أولاً", "edited": "تم التعديل"},
+}
+
+_SLAVIC_TIME_UNITS: dict[str, dict[str, tuple[str, str, str]]] = {
+    "ru": {
+        "year": ("год назад", "года назад", "лет назад"),
+        "month": ("месяц назад", "месяца назад", "месяцев назад"),
+        "week": ("неделю назад", "недели назад", "недель назад"),
+        "day": ("день назад", "дня назад", "дней назад"),
+        "hour": ("час назад", "часа назад", "часов назад"),
+        "minute": ("минуту назад", "минуты назад", "минут назад"),
+        "second": ("секунду назад", "секунды назад", "секунд назад"),
+    },
+    "uk": {
+        "year": ("рік тому", "роки тому", "років тому"),
+        "month": ("місяць тому", "місяці тому", "місяців тому"),
+        "week": ("тиждень тому", "тижні тому", "тижнів тому"),
+        "day": ("день тому", "дні тому", "днів тому"),
+        "hour": ("годину тому", "години тому", "годин тому"),
+        "minute": ("хвилину тому", "хвилини тому", "хвилин тому"),
+        "second": ("секунду тому", "секунди тому", "секунд тому"),
+    },
+}
+
+_SUFFIX_TIME_UNITS: dict[str, dict[str, str]] = {
+    "tr": {
+        "year": "yıl önce",
+        "month": "ay önce",
+        "week": "hafta önce",
+        "day": "gün önce",
+        "hour": "saat önce",
+        "minute": "dakika önce",
+        "second": "saniye önce",
+    },
+    "az": {
+        "year": "il əvvəl",
+        "month": "ay əvvəl",
+        "week": "həftə əvvəl",
+        "day": "gün əvvəl",
+        "hour": "saat əvvəl",
+        "minute": "dəqiqə əvvəl",
+        "second": "saniyə əvvəl",
+    },
+}
+
+_PREFIX_TIME_CONFIG: dict[str, tuple[str, dict[str, tuple[str, str]]]] = {
+    "de": (
+        "vor",
+        {
+            "year": ("Jahr", "Jahren"),
+            "month": ("Monat", "Monaten"),
+            "week": ("Woche", "Wochen"),
+            "day": ("Tag", "Tagen"),
+            "hour": ("Stunde", "Stunden"),
+            "minute": ("Minute", "Minuten"),
+            "second": ("Sekunde", "Sekunden"),
+        },
+    ),
+    "fr": (
+        "il y a",
+        {
+            "year": ("an", "ans"),
+            "month": ("mois", "mois"),
+            "week": ("semaine", "semaines"),
+            "day": ("jour", "jours"),
+            "hour": ("heure", "heures"),
+            "minute": ("minute", "minutes"),
+            "second": ("seconde", "secondes"),
+        },
+    ),
+    "es": (
+        "hace",
+        {
+            "year": ("año", "años"),
+            "month": ("mes", "meses"),
+            "week": ("semana", "semanas"),
+            "day": ("día", "días"),
+            "hour": ("hora", "horas"),
+            "minute": ("minuto", "minutos"),
+            "second": ("segundo", "segundos"),
+        },
+    ),
+}
+
+_ARABIC_TIME_UNITS: dict[str, tuple[str, str, str, str]] = {
+    "year": ("سنة", "سنتين", "سنوات", "سنة"),
+    "month": ("شهر", "شهرين", "أشهر", "شهر"),
+    "week": ("أسبوع", "أسبوعين", "أسابيع", "أسبوع"),
+    "day": ("يوم", "يومين", "أيام", "يوم"),
+    "hour": ("ساعة", "ساعتين", "ساعات", "ساعة"),
+    "minute": ("دقيقة", "دقيقتين", "دقائق", "دقيقة"),
+    "second": ("ثانية", "ثانيتين", "ثوانٍ", "ثانية"),
+}
+
+_REL_TIME_RE = re.compile(
+    r"^(?:(streamed|premiered)\s+)?(\d+)\s+(years?|months?|weeks?|days?|hours?|minutes?|seconds?)\s+ago(.*)$",
+    re.IGNORECASE,
+)
+
+
+def _slavic_plural_index(n: int) -> int:
+    mod100 = n % 100
+    mod10 = n % 10
+    if mod10 == 1 and mod100 != 11:
+        return 0
+    if 2 <= mod10 <= 4 and not (12 <= mod100 <= 14):
+        return 1
+    return 2
+
+
+def localize_relative_time(raw: str) -> str:
+    """Translate YouTube English relative dates (e.g. '4 months ago', 'Streamed 2 days ago') into the active UI language."""
+    if not raw:
+        return ""
+    lang = i18n.active_language
+    meta = _REL_TIME_PREFIXES.get(lang)
+    txt = raw.strip()
+    if not meta:
+        return txt
+
+    m = _REL_TIME_RE.match(txt)
+    if m:
+        kind = (m.group(1) or "").lower()
+        num = int(m.group(2))
+        unit = m.group(3).lower().rstrip("s")
+        rest = m.group(4)
+        if "(edited)" in rest.lower():
+            rest = f" ({meta['edited']})"
+
+        if lang in _SLAVIC_TIME_UNITS:
+            core = f"{num} {_SLAVIC_TIME_UNITS[lang][unit][_slavic_plural_index(num)]}"
+        elif lang in _SUFFIX_TIME_UNITS:
+            core = f"{num} {_SUFFIX_TIME_UNITS[lang][unit]}"
+        elif lang in _PREFIX_TIME_CONFIG:
+            prep, unit_tbl = _PREFIX_TIME_CONFIG[lang]
+            sg, pl = unit_tbl[unit]
+            core = f"{prep} {num} {sg if num == 1 else pl}"
+        elif lang == "ar":
+            sg, dual, pl, acc = _ARABIC_TIME_UNITS[unit]
+            if num == 1:
+                core = f"قبل {sg}"
+            elif num == 2:
+                core = f"قبل {dual}"
+            elif 3 <= num % 100 <= 10:
+                core = f"قبل {num} {pl}"
+            else:
+                core = f"قبل {num} {acc}"
+        else:
+            return txt
+
+        prefix_lbl = meta.get(kind, "") if kind else ""
+        return f"{prefix_lbl} {core}{rest}".strip() if prefix_lbl else f"{core}{rest}"
+
+    if "(edited)" in txt.lower():
+        return re.sub(r"\(edited\)", f"({meta['edited']})", txt, flags=re.IGNORECASE)
+    return txt

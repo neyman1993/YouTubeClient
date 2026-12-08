@@ -1,4 +1,9 @@
 [lang:ru]
+### Что нового в версии 2.0.1 (**AccessTube**):
+- **Локализация относительных дат в списке результатов**: даты вида `4 months ago`, `Streamed 2 days ago`, `Premiered 3 hours ago` теперь переводятся на все 9 встроенных языков (включая правильные склонения, например `4 месяца назад` / `4 ay önce`)
+- **Навигация стрелками по вкладкам**: при фокусе на полосе вкладок (`YouTube` / `YouTube Music`) стрелки `Влево` / `Вправо` переключают вкладки вместо перемотки
+- **Улучшенное турецкое описание**: обновлены формулировки в окне «О программе» и в турецкой справке (`help_tr.html`)
+
 ### Что нового в версии 2.0.0 (**AccessTube**):
 - **Отдельный файл `AccessTube.exe` и полная папка `locales`**: сборка выпускается под именем `AccessTube.exe` (`AccessTube-windows-x64.zip`), а все 9 языковых `.json`-файлов теперь сразу лежат в папке `locales` рядом с программой
 - **Две независимые вкладки (`YouTube` и `YouTube Music`)**: переключение через `Ctrl+Tab` и **Вид → Переключить вкладку**; свой поиск, типы, списки, `Backspace`-история, отметки `Ctrl+Space`, раздельные Избранное и История (убран лишний пункт поиска из меню YouTube Music; активные разделы отмечаются галочкой в меню)
@@ -23,6 +28,11 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.0.1 yenilikleri (**AccessTube**):
+- **Sonuç Listesinde Yerelleştirilmiş Tarihler**: `4 months ago`, `Streamed 2 days ago` ve `Premiered 3 hours ago` gibi göreli tarihler artık tüm 9 dilde yerelleştirilerek gösterilir (örn. `4 ay önce`)
+- **Sekmelerde Yön Tuşlarıyla Geçiş**: odak sekme çubuğundayken (`YouTube` / `YouTube Music`) `Sol` / `Sağ` ok tuşları sarma yerine sekmeler arasında geçiş yapar
+- **Güncellenmiş Türkçe Tanıtım ve Kılavuz**: Hakkında penceresi ve Türkçe kullanım kılavuzundaki program açıklaması daha doğal şekilde yenilendi
+
 ### Sürüm 2.0.0 yenilikleri (**AccessTube**):
 - **`AccessTube.exe` ve Tam `locales` Klasörü**: uygulama artık `AccessTube.exe` (`AccessTube-windows-x64.zip`) olarak paketlenir ve 9 dil dosyasının tümü doğrudan `.exe` yanındaki `locales` klasörüne kopyalanır
 - **İki Bağımsız Sekme (`YouTube` ve `YouTube Music`)**: `Ctrl+Tab` veya **Görünüm → Sekme Değiştir**; ayrı arama, liste, `Backspace` geçmişi, işaretleme, Favoriler ve Geçmiş
@@ -47,6 +57,11 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.0.1 (**AccessTube**):
+- **Localized Relative Dates in Results List**: relative timestamps (`4 months ago`, `Streamed 2 days ago`, `Premiered 3 hours ago`) are now localized across all 9 built-in UI languages
+- **Arrow-Key Tab Navigation**: pressing `Left` / `Right` while focused on the tab strip switches between **YouTube** and **YouTube Music** instead of seeking
+- **Improved Turkish About & Help Wording**: refined program summary in Turkish **About** and **User Guide**
+
 ### What's new in v2.0.0 (**AccessTube**):
 - **Dedicated `AccessTube.exe` & Populated `locales` Folder**: builds as `AccessTube.exe` (`AccessTube-windows-x64.zip`) with all 9 language JSON files placed directly in `locales/` next to the executable
 - **Dual Independent Tabs (`YouTube` & `YouTube Music`)**: switch with `Ctrl+Tab` or **View → Switch Tab**; each tab keeps its own search bar, types, list, `Backspace` history, mark mode, and separate Favorites / History (and active sections are marked in menus)
@@ -71,6 +86,11 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.0.1 versiyasındakı yeniliklər (**AccessTube**):
+- **Nəticələr Siyahısında Tarixlərin Tərcüməsi**: `4 months ago`, `Streamed 2 days ago` kimi nisbi tarixlər bütün 9 dildə lokallaşdırılır (məs. `4 ay əvvəl`)
+- **Ox Düymələri ilə Vərəq Dəyişmə**: fokus vərəq zolağında olduqda `Sol` / `Sağ` ox düymələri irəli/geri çəkmək əvəzinə vərəqləri dəyişir
+- **Türkçe Haqqında və Bələdçi Mətni**: Proqram haqqında və türk dili bələdçi təsviri yeniləndi
+
 ### 2.0.0 versiyasındakı yeniliklər (**AccessTube**):
 - **`AccessTube.exe` və Tam `locales` Qovluğu**: proqram `AccessTube.exe` (`AccessTube-windows-x64.zip`) kimi yığılır və bütün 9 dil faylı birbaşa `.exe` yanındakı `locales` qovluğuna yerləşdirilir
 - **İki Müstəqil Vərəq (`YouTube` və `YouTube Music`)**: `Ctrl+Tab` ilə keçid; hər vərəqdə ayrı axtarış, siyahı, `Backspace` tarixçəsi, işarələmə, Sevimlilər və Tarixçə
