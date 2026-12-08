@@ -747,5 +747,6 @@
   "settings.engines_restart_prompt": "{message}\n\nهل تريد إعادة تشغيل AccessTube الآن لتفعيل المحرك المحدّث؟",
   "settings.engines_install_errors": "تعذّر التحديث:\n{errors}",
   "account.pick_firefox_dir": "لم يتم العثور على ملف تعريف Firefox تلقائيًا. حدد مجلد Data (أو مجلد الملف الشخصي) لمتصفح Firefox المحمول:",
-  "account.err_firefox_dir_invalid": "لم يتم العثور على قاعدة بيانات ملفات تعريف الارتباط (cookies.sqlite) في:\n{path}\n\nيُرجى تحديد مجلد Data أو مجلد الملف الشخصي لمتصفح Firefox المحمول."
+  "account.err_firefox_dir_invalid": "لم يتم العثور على قاعدة بيانات ملفات تعريف الارتباط (cookies.sqlite) في:\n{path}\n\nيُرجى تحديد مجلد Data أو مجلد الملف الشخصي لمتصفح Firefox المحمول.",
+  "account.no_session_ask_portable": "لم يتم العثور على جلسة تسجيل دخول نشطة إلى YouTube في ملف تعريف Firefox المكتشف.\n\nإذا كنت تستخدم Firefox المحمول، هل تريد تحديد مجلد Data (أو مجلد الملف الشخصي) يدويًا؟"
 }

@@ -2791,6 +2791,14 @@ def test_tray_ctrl_m_toggle_and_portable_firefox_dir(tmp_path: Path, monkeypatch
                 adlg._prompt_portable_firefox_dir()
                 assert cfg.get("account", "firefox_profile_dir") == str(ff_root / "Data")
                 assert grabbed == [(str(ff_prof), False)]
+
+                # If standard Firefox profile exists without active session, Yes prompts portable Data folder
+                from app.innertube_client import BrowserLoginError
+
+                grabbed.clear()
+                monkeypatch.setattr(wx, "MessageBox", lambda *_a, **_kw: wx.YES)
+                adlg._handle_firefox_missing_or_empty("no_session", BrowserLoginError("no_session", "No active session", browser="firefox"))
+                assert grabbed == [(str(ff_prof), False)]
             finally:
                 adlg.Destroy()
         finally:

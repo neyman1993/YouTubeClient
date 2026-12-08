@@ -322,12 +322,27 @@ class AccountDialog(wx.Dialog):
                 wx.CallAfter(self._on_signin_done, len(subs), None)
             except Exception as exc:
                 code = exc.code if isinstance(exc, BrowserLoginError) else getattr(exc, "code", "")
-                if allow_prompt and code == "browser_not_found":
-                    wx.CallAfter(self._prompt_portable_firefox_dir)
+                if allow_prompt and code in ("browser_not_found", "no_session"):
+                    wx.CallAfter(self._handle_firefox_missing_or_empty, code, exc)
                     return
                 wx.CallAfter(self._on_signin_done, 0, self._format_login_error(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _handle_firefox_missing_or_empty(self, code: str, exc: Exception) -> None:
+        if not self:
+            return
+        if code == "no_session":
+            ans = wx.MessageBox(
+                _("account.no_session_ask_portable"),
+                _("account.title"),
+                wx.YES_NO | wx.ICON_QUESTION,
+                self,
+            )
+            if ans != wx.YES:
+                self._on_signin_done(0, self._format_login_error(exc))
+                return
+        self._prompt_portable_firefox_dir()
 
     def _prompt_portable_firefox_dir(self) -> None:
         if not self:

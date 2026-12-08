@@ -747,5 +747,6 @@
   "settings.engines_restart_prompt": "{message}\n\nRestart AccessTube now to apply the updated engine?",
   "settings.engines_install_errors": "Failed to update:\n{errors}",
   "account.pick_firefox_dir": "Firefox profile was not found automatically. Select the Data folder (or profile folder) of your portable Firefox:",
-  "account.err_firefox_dir_invalid": "No Firefox cookies database (cookies.sqlite) was found inside:\n{path}\n\nPlease select the Data folder or profile folder of portable Firefox."
+  "account.err_firefox_dir_invalid": "No Firefox cookies database (cookies.sqlite) was found inside:\n{path}\n\nPlease select the Data folder or profile folder of portable Firefox.",
+  "account.no_session_ask_portable": "No active YouTube sign-in session was found in the detected Firefox profile.\n\nIf you use portable Firefox, would you like to select its Data (or profile) folder manually?"
 }

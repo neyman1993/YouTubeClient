@@ -747,5 +747,6 @@
   "settings.engines_restart_prompt": "{message}\n\nAccessTube jetzt neu starten, um den aktualisierten Engine zu aktivieren?",
   "settings.engines_install_errors": "Aktualisierung fehlgeschlagen:\n{errors}",
   "account.pick_firefox_dir": "Firefox-Profil wurde nicht automatisch gefunden. Wählen Sie den Ordner Data (oder Profilordner) Ihres portablen Firefox:",
-  "account.err_firefox_dir_invalid": "Keine Firefox-Cookie-Datenbank (cookies.sqlite) gefunden in:\n{path}\n\nBitte wählen Sie den Ordner Data oder den Profilordner von Portable Firefox."
+  "account.err_firefox_dir_invalid": "Keine Firefox-Cookie-Datenbank (cookies.sqlite) gefunden in:\n{path}\n\nBitte wählen Sie den Ordner Data oder den Profilordner von Portable Firefox.",
+  "account.no_session_ask_portable": "Im erkannten Firefox-Profil wurde keine aktive YouTube-Anmeldung gefunden.\n\nWenn Sie Portable Firefox verwenden, möchten Sie dessen Ordner Data (oder Profilordner) manuell auswählen?"
 }

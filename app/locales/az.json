@@ -747,5 +747,6 @@
   "settings.engines_restart_prompt": "{message}\n\nYenilənmiş mühərrikin qüvvəyə minməsi üçün AccessTube indi yenidən başladılmalıdırmı?",
   "settings.engines_install_errors": "Yenilənmədi:\n{errors}",
   "account.pick_firefox_dir": "Firefox profili avtomatik tapılmadı. Portativ Firefox-un Data qovluğunu (və ya profil qovluğunu) seçin:",
-  "account.err_firefox_dir_invalid": "Seçilən qovluqda Firefox çərəz bazası (cookies.sqlite) tapılmadı:\n{path}\n\nZəhmət olmasa portativ Firefox-un Data və ya profil qovluğunu seçin."
+  "account.err_firefox_dir_invalid": "Seçilən qovluqda Firefox çərəz bazası (cookies.sqlite) tapılmadı:\n{path}\n\nZəhmət olmasa portativ Firefox-un Data və ya profil qovluğunu seçin.",
+  "account.no_session_ask_portable": "Tapılan Firefox profilində aktiv YouTube sessiyası tapılmadı.\n\nPortativ Firefox istifadə edirsinizsə, Data (və ya profil) qovluğunu əl ilə seçmək istəyirsiniz?"
 }

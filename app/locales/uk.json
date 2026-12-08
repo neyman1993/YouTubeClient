@@ -747,5 +747,6 @@
   "settings.engines_restart_prompt": "{message}\n\nПерезапустити AccessTube зараз, щоб зміни набули чинності?",
   "settings.engines_install_errors": "Не вдалося оновити:\n{errors}",
   "account.pick_firefox_dir": "Профіль Firefox не знайдено автоматично. Виберіть папку Data (або папку профілю) вашого портативного Firefox:",
-  "account.err_firefox_dir_invalid": "У вибраній папці не знайдено базу cookies Firefox (cookies.sqlite):\n{path}\n\nВиберіть папку Data або папку профілю портативного Firefox."
+  "account.err_firefox_dir_invalid": "У вибраній папці не знайдено базу cookies Firefox (cookies.sqlite):\n{path}\n\nВиберіть папку Data або папку профілю портативного Firefox.",
+  "account.no_session_ask_portable": "У знайденому профілі Firefox не виявлено активного входу в YouTube.\n\nЯкщо ви користуєтеся портативним Firefox, вибрати його папку Data (або папку профілю) вручну?"
 }

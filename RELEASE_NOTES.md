@@ -1,4 +1,7 @@
 [lang:ru]
+### Что нового в версии 2.0.4 (**AccessTube**):
+- **Выбор папки `Data` портативного Firefox при пустом стандартном профиле**: если в системе найден пустой/старый профиль Firefox без входа в YouTube (`no_session`), программа предлагает указать папку `Data` (или папку профиля) портативного Firefox вручную и запоминает её
+
 ### Что нового в версии 2.0.3 (**AccessTube**):
 - **Возврат окна из системного трея по `Ctrl+M`**: при сворачивании в трей горячая клавиша (`Ctrl+M` по умолчанию) теперь регистрируется глобально на Windows, разворачивает окно обратно в фокус и после восстановления сразу освобождает комбинацию
 - **Поддержка портативного Firefox при импорте сессии**: если стандартный профиль Firefox не найден автоматически, программа предлагает выбрать папку `Data` (или папку профиля) портативного Firefox и запоминает путь для следующих запусков
@@ -37,6 +40,9 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.0.4 yenilikleri (**AccessTube**):
+- **Boş Standart Firefox Profilinde Taşınabilir `Data` Klasörü Seçimi**: sistemde oturumsuz eski veya boş bir Firefox profili bulunduğunda, taşınabilir Firefox `Data` (veya profil) klasörünü elle seçmeyi teklif eder ve yolu kaydeder
+
 ### Sürüm 2.0.3 yenilikleri (**AccessTube**):
 - **Sistem Tepsisinden `Ctrl+M` ile Geri Getirme**: tepsiye küçültüldüğünde `Ctrl+M` kısayolu (veya özel atanan tuş) Windows üzerinde küresel olarak dinlenir, pencereyi tekrar açıp odağı geri getirir
 - **Taşınabilir Firefox Desteği**: otomatik olarak Firefox profili bulunamazsa taşınabilir Firefox'un `Data` veya profil klasörünü seçmenizi ister ve yolu kaydeder
@@ -75,6 +81,9 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.0.4 (**AccessTube**):
+- **Portable Firefox `Data` Folder Prompt on Empty Standard Profile**: when an existing installed Firefox profile has no active YouTube session (`no_session`), **Connect from Firefox** offers to manually browse to your portable Firefox `Data` (or profile) folder and remembers it
+
 ### What's new in v2.0.3 (**AccessTube**):
 - **Restore from System Tray with `Ctrl+M`**: when minimized to the system tray, the tray shortcut (`Ctrl+M` by default) is temporarily registered globally on Windows so pressing it brings AccessTube back into focus
 - **Portable Firefox Support**: when no standard Firefox profile is found automatically, **Connect from Firefox** prompts you to select the portable Firefox `Data` (or profile) folder and saves it for future sessions
@@ -113,6 +122,9 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.0.4 versiyasındakı yeniliklər (**AccessTube**):
+- **Boş Standart Firefox Profilində Portativ `Data` Qovluğu Seçimi**: sistemdə giriş olmayan köhnə və ya boş Firefox profili tapıldıqda portativ Firefox-un `Data` (və ya profil) qovluğunu əl ilə göstərməyi təklif edir və yadda saxlayır
+
 ### 2.0.3 versiyasındakı yeniliklər (**AccessTube**):
 - **`Ctrl+M` ilə Sistem Treyindən Geri Qaytarma**: treyə yığıldıqda `Ctrl+M` qısayolu Windows-da qlobal olaraq aktivləşir, pəncərəni bərpa edir və fokusu geri qaytarır
 - **Portativ Firefox Dəstəyi**: standart Firefox profili tapılmadıqda portativ Firefox-un `Data` (və ya profil) qovluğunu seçməyi təklif edir və yolu yadda saxlayır

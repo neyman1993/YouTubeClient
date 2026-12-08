@@ -747,5 +747,6 @@
   "settings.engines_restart_prompt": "{message}\n\nGüncellenen motorun etkinleşmesi için AccessTube şimdi yeniden başlatılsın mı?",
   "settings.engines_install_errors": "Güncellenemedi:\n{errors}",
   "account.pick_firefox_dir": "Firefox profili otomatik bulunamadı. Taşınabilir Firefox'un Data klasörünü (veya profil klasörünü) seçin:",
-  "account.err_firefox_dir_invalid": "Seçilen klasörde Firefox çerez veritabanı (cookies.sqlite) bulunamadı:\n{path}\n\nLütfen taşınabilir Firefox'un Data klasörünü veya profil klasörünü seçin."
+  "account.err_firefox_dir_invalid": "Seçilen klasörde Firefox çerez veritabanı (cookies.sqlite) bulunamadı:\n{path}\n\nLütfen taşınabilir Firefox'un Data klasörünü veya profil klasörünü seçin.",
+  "account.no_session_ask_portable": "Bulunan Firefox profilinde etkin bir YouTube oturumu bulunamadı.\n\nTaşınabilir Firefox kullanıyorsanız, Data (veya profil) klasörünü elle seçmek ister misiniz?"
 }
