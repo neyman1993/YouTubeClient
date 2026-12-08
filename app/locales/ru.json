@@ -739,5 +739,11 @@
   "ytm.lyrics_loaded": "Текст песни загружен.",
   "ytm.search_placeholder": "Поиск треков, альбомов, исполнителей...",
   "settings.pb_ytm_autoplay_radio": "Автоматически включать похожие треки в конце списка YouTube Music (Авторадио)",
-  "batch.empty": "Ничего не найдено."
+  "batch.empty": "Ничего не найдено.",
+  "ctx.play": "Воспроизвести",
+  "details.views": "Просмотры: {count}",
+  "details.likes": "Лайки: {count}",
+  "details.chapters_header": "--- Главы ---",
+  "settings.engines_restart_prompt": "{message}\n\nПерезапустить AccessTube сейчас, чтобы изменения вступили в силу?",
+  "settings.engines_install_errors": "Не удалось обновить:\n{errors}"
 }

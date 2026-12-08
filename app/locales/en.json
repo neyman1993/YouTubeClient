@@ -739,5 +739,11 @@
   "ytm.lyrics_loaded": "Lyrics loaded.",
   "ytm.search_placeholder": "Search songs, albums, artists...",
   "settings.pb_ytm_autoplay_radio": "Auto-continue with similar tracks when YouTube Music list ends",
-  "batch.empty": "No items found."
+  "batch.empty": "No items found.",
+  "ctx.play": "Play",
+  "details.views": "Views: {count}",
+  "details.likes": "Likes: {count}",
+  "details.chapters_header": "--- Chapters ---",
+  "settings.engines_restart_prompt": "{message}\n\nRestart AccessTube now to apply the updated engine?",
+  "settings.engines_install_errors": "Failed to update:\n{errors}"
 }

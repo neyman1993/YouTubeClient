@@ -13,6 +13,13 @@
   <h1>What's New (Full Changelog) — AccessTube</h1>
   <p>Developer: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Version 2.0.2 — AccessTube</h2>
+  <ul>
+    <li><strong>Fixed <code>yt-dlp-ejs</code> &amp; <code>FFmpeg / FFprobe</code> Updates:</strong> external <code>yt-dlp-ejs</code> is now loaded cleanly on startup, and <code>FFmpeg</code> downloads reliably from GitHub (<code>GyanD/codexffmpeg</code>).</li>
+    <li><strong>Serialized Startup Queue &amp; Focus Protection:</strong> startup checks (app, <code>yt-dlp</code>, companion engines, notifications) run strictly in sequence without overlapping dialogs or losing focus; restart is offered only when genuinely needed.</li>
+    <li><strong>Cleaner YTM Context Menu &amp; Translated Description Stats:</strong> YouTube Music uses <strong>Play</strong> instead of redundant <em>Play Audio Only</em>, and Description translates Views, Likes, and Chapters.</li>
+  </ul>
+
   <h2>Version 2.0.1 — AccessTube</h2>
   <ul>
     <li><strong>Localized Relative Dates in Results List:</strong> relative dates (<code>4 months ago</code>, <code>Streamed ...</code>, <code>Premiered ...</code>) are localized across all 9 built-in languages.</li>

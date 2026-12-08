@@ -739,5 +739,11 @@
   "ytm.lyrics_loaded": "Şarkı sözleri yüklendi.",
   "ytm.search_placeholder": "Şarkı, albüm, sanatçı ara...",
   "settings.pb_ytm_autoplay_radio": "YouTube Music listesi bittiğinde benzer parçalarla otomatik devam et",
-  "batch.empty": "Öğe bulunamadı."
+  "batch.empty": "Öğe bulunamadı.",
+  "ctx.play": "Oynat",
+  "details.views": "Görüntülenme: {count}",
+  "details.likes": "Beğeni: {count}",
+  "details.chapters_header": "--- Bölümler ---",
+  "settings.engines_restart_prompt": "{message}\n\nGüncellenen motorun etkinleşmesi için AccessTube şimdi yeniden başlatılsın mı?",
+  "settings.engines_install_errors": "Güncellenemedi:\n{errors}"
 }

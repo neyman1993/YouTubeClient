@@ -739,5 +739,11 @@
   "ytm.lyrics_loaded": "Paroles chargées.",
   "ytm.search_placeholder": "Rechercher titres, albums, artistes...",
   "settings.pb_ytm_autoplay_radio": "Continuer automatiquement avec des titres similaires à la fin d'une liste YouTube Music",
-  "batch.empty": "Aucun élément trouvé."
+  "batch.empty": "Aucun élément trouvé.",
+  "ctx.play": "Lire",
+  "details.views": "Vues : {count}",
+  "details.likes": "J'aime : {count}",
+  "details.chapters_header": "--- Chapitres ---",
+  "settings.engines_restart_prompt": "{message}\n\nRedémarrer AccessTube maintenant pour appliquer la mise à jour du moteur ?",
+  "settings.engines_install_errors": "Échec de la mise à jour :\n{errors}"
 }

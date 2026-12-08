@@ -739,5 +739,11 @@
   "ytm.lyrics_loaded": "تم تحميل كلمات الأغنية.",
   "ytm.search_placeholder": "ابحث عن أغاني، ألبومات، فنانين...",
   "settings.pb_ytm_autoplay_radio": "المتابعة تلقائياً بمقاطع مشابهة عند انتهاء قائمة YouTube Music",
-  "batch.empty": "لم يتم العثور على عناصر."
+  "batch.empty": "لم يتم العثور على عناصر.",
+  "ctx.play": "تشغيل",
+  "details.views": "المشاهدات: {count}",
+  "details.likes": "الإعجابات: {count}",
+  "details.chapters_header": "--- الفصول ---",
+  "settings.engines_restart_prompt": "{message}\n\nهل تريد إعادة تشغيل AccessTube الآن لتفعيل المحرك المحدّث؟",
+  "settings.engines_install_errors": "تعذّر التحديث:\n{errors}"
 }

@@ -2278,7 +2278,8 @@ def test_v196_features(tmp_path: Path, monkeypatch) -> None:
             frame._set_results([sample_item], announce=False, push_history=False, paging_source={"kind": "ytm_search", "query": "jazz", "mode": "songs"})
             frame._on_results_context_menu(wx.ContextMenuEvent())
             flat_ytm = [lbl for lbl, _ in captured] + [s for _, subs in captured for s in subs]
-            assert _("ctx.play_audio") in flat_ytm
+            assert _("ctx.play") in flat_ytm
+            assert _("ctx.play_audio") not in flat_ytm
             assert _("ctx.view_description") in flat_ytm
             assert _("ctx.ytm_radio") in flat_ytm
             assert _("ctx.play_video") not in flat_ytm
@@ -2529,6 +2530,170 @@ def test_v201_relative_dates_notebook_arrows_and_tr_about(tmp_path: Path, monkey
                 monkeypatch.setattr(frame, "FindFocus", lambda: frame.results_list)
                 frame._on_char_hook(ev_seek)
                 assert dispatched == ["seek_forward"]
+            finally:
+                frame._quit_app()
+                frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+                frame.Destroy()
+        finally:
+            app.Destroy()
+    finally:
+        i18n.set_language(prev_lang)
+
+
+def test_v202_engine_updates_queue_description_and_ytm_menu(tmp_path: Path, monkeypatch) -> None:
+    import sys
+    import wx
+
+    from app import paths as app_paths
+    from app.config import ConfigManager
+    from app.engine_updater import check_ffmpeg_update, get_ytdlp_ejs_version
+    from app.i18n import _, i18n
+    from app.ui.details_dialogs import DescriptionDialog
+    from app.ui.main_frame import MainFrame
+    from app.youtube_service import VideoDetails, VideoItem
+
+    # 1. External yt_dlp_ejs overrides sys.path even when yt_dlp itself is not in ytdlp_ext
+    ext_dir = tmp_path / "ytdlp_ext"
+    ejs_dir = ext_dir / "yt_dlp_ejs"
+    ejs_dir.mkdir(parents=True)
+    (ejs_dir / "__init__.py").write_text("", encoding="utf-8")
+    (ejs_dir / "_version.py").write_text("version = '0.9.9'\n", encoding="utf-8")
+
+    monkeypatch.setattr(app_paths, "YTDLP_EXT_DIR", ext_dir)
+    monkeypatch.setattr(app_paths, "BIN_DIR", tmp_path / "bin")
+    monkeypatch.setattr(app_paths, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setattr(app_paths, "USER_LOCALES_DIR", tmp_path / "locales")
+    monkeypatch.setattr(app_paths, "DEFAULT_DOWNLOADS_DIR", tmp_path / "downloads")
+    monkeypatch.setattr("app.engine_updater.YTDLP_EXT_DIR", ext_dir)
+    monkeypatch.setattr("app.engine_updater.BIN_DIR", tmp_path / "bin")
+
+    orig_path = list(sys.path)
+    try:
+        app_paths.setup_portable_environment()
+        assert sys.path[0] == str(ext_dir)
+        assert get_ytdlp_ejs_version() == "0.9.9"
+    finally:
+        sys.path[:] = orig_path
+
+    # 2. FFmpeg checker uses GyanD/codexffmpeg GitHub release reliably
+    monkeypatch.setattr("app.engine_updater.get_ffmpeg_version", lambda: "9.0.2")
+    monkeypatch.setattr(
+        "app.engine_updater._get_engine_release",
+        lambda *_a, **_kw: {
+            "tag_name": "9.1",
+            "assets": [
+                {"name": "ffmpeg-9.1-essentials_build.zip", "browser_download_url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"}
+            ],
+        },
+    )
+    ff_upd = check_ffmpeg_update()
+    assert ff_upd.update_available is True
+    assert ff_upd.latest_version == "9.1"
+    assert "github.com/GyanD/codexffmpeg" in ff_upd.download_url
+
+    prev_lang = i18n.language_setting
+    try:
+        i18n.set_language("ru")
+        cfg = ConfigManager(tmp_path / "cfg_v202.json")
+        cfg.set(True, "legal", "accepted")
+        cfg.set(False, "engine", "check_app_updates_on_start")
+        cfg.set(False, "engine", "check_engines_on_start")
+        app = wx.App(False)
+        try:
+            frame = MainFrame(cfg)
+            try:
+                # 3. Localized Views / Likes / Chapters in DescriptionDialog
+                class _FakeYt:
+                    def get_video_details(self, _u):
+                        return VideoDetails(
+                            video_id="dQw4w9WgXcQ",
+                            title="Test",
+                            channel="Chan",
+                            channel_url="https://www.youtube.com/@test",
+                            duration_str="3:00",
+                            upload_date="08.12.2026",
+                            webpage_url="https://youtu.be/dQw4w9WgXcQ",
+                            view_count=11343,
+                            like_count=240,
+                            description="Desc body",
+                            chapters=[{"start_time": 0, "title": "Intro"}],
+                        )
+
+                monkeypatch.setattr("app.accessibility.speaker.say", lambda *_a, **_kw: None)
+                monkeypatch.setattr("app.ui.details_dialogs.threading.Thread", lambda *_a, **_kw: type("_Noop", (), {"start": lambda self: None})())
+                ddlg = DescriptionDialog(frame, _FakeYt(), "https://youtu.be/dQw4w9WgXcQ", "Test")
+                orig_ca = wx.CallAfter
+                posted: list[tuple] = []
+                wx.CallAfter = lambda fn, *a: posted.append((fn, a))  # type: ignore[method-assign]
+                try:
+                    ddlg._load_worker()
+                finally:
+                    wx.CallAfter = orig_ca  # type: ignore[method-assign]
+                for fn, a in posted:
+                    fn(*a)
+                txt = ddlg.text_ctrl.GetValue()
+                ddlg.Destroy()
+                assert "Просмотры:" in txt and "Лайки:" in txt and "--- Главы ---" in txt
+                assert "Views:" not in txt and "Likes:" not in txt
+
+                # 4. YTM context menu omits "Play Audio Only" and shows plain "Play"
+                ytm_item = VideoItem(
+                    video_id="ytm_abc1234",
+                    title="Track",
+                    url="https://www.youtube.com/watch?v=ytm_abc1234",
+                    channel="Artist",
+                    duration_str="3:10",
+                )
+                frame._set_results([ytm_item], announce=False, push_history=False, paging_source={"kind": "ytm_search", "query": "pop"}, tab=frame.tab_ytm)
+                frame._switch_to_tab(frame.tab_ytm)
+                frame.tab_ytm.results_list.Select(0)
+
+                popped_labels: list[str] = []
+
+                def _fake_popup(menu):
+                    popped_labels.extend(it.GetItemLabelText() for it in menu.GetMenuItems() if not it.IsSeparator())
+                    return False
+
+                monkeypatch.setattr(frame, "PopupMenu", _fake_popup)
+                frame._on_results_context_menu(wx.ContextMenuEvent(wx.wxEVT_CONTEXT_MENU), tab=frame.tab_ytm)
+                assert _("ctx.play") in popped_labels
+                assert _("ctx.play_audio") not in popped_labels
+                assert _("ctx.play_video") not in popped_labels
+
+                # 5. Serialized startup prompt queue executes one step at a time and offers restart ONLY when need_restart=True
+                monkeypatch.setattr(frame, "IsShownOnScreen", lambda: True)
+                events: list[str] = []
+                pending_done: list[object] = []
+
+                def step1(done):
+                    events.append("step1_start")
+                    pending_done.append(done)
+
+                def step2(done):
+                    events.append("step2_start")
+                    done()
+
+                frame._enqueue_startup_step(step1)
+                frame._enqueue_startup_step(step2)
+                assert events == ["step1_start"]
+                orig_ca2 = wx.CallAfter
+                wx.CallAfter = lambda fn, *a: fn(*a)  # type: ignore[method-assign]
+                try:
+                    pending_done[0]()
+                finally:
+                    wx.CallAfter = orig_ca2  # type: ignore[method-assign]
+                assert events == ["step1_start", "step2_start"]
+
+                prompts_seen: list[tuple[str, int]] = []
+                monkeypatch.setattr(wx, "MessageBox", lambda msg, cap, style, *_a: (prompts_seen.append((msg, style)), wx.NO)[1])
+                frame._on_companion_engines_finished(["FFmpeg 9.1"], [], need_restart=False, notify_ui=True)
+                assert len(prompts_seen) == 1
+                assert (prompts_seen[0][1] & wx.YES_NO) == 0
+
+                prompts_seen.clear()
+                frame._on_companion_engines_finished(["libmpv 2026.12.08"], [], need_restart=True, notify_ui=True)
+                assert len(prompts_seen) == 1
+                assert (prompts_seen[0][1] & wx.YES_NO) == wx.YES_NO
             finally:
                 frame._quit_app()
                 frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))

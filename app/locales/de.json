@@ -739,5 +739,11 @@
   "ytm.lyrics_loaded": "Songtext geladen.",
   "ytm.search_placeholder": "Titel, Alben, Künstler suchen...",
   "settings.pb_ytm_autoplay_radio": "Am Ende einer YouTube-Music-Liste automatisch mit ähnlichen Titeln fortfahren",
-  "batch.empty": "Keine Einträge gefunden."
+  "batch.empty": "Keine Einträge gefunden.",
+  "ctx.play": "Wiedergeben",
+  "details.views": "Aufrufe: {count}",
+  "details.likes": "Mag ich: {count}",
+  "details.chapters_header": "--- Kapitel ---",
+  "settings.engines_restart_prompt": "{message}\n\nAccessTube jetzt neu starten, um den aktualisierten Engine zu aktivieren?",
+  "settings.engines_install_errors": "Aktualisierung fehlgeschlagen:\n{errors}"
 }

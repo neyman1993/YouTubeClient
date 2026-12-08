@@ -739,5 +739,11 @@
   "ytm.lyrics_loaded": "Текст пісні завантажено.",
   "ytm.search_placeholder": "Пошук пісень, альбомів, виконавців...",
   "settings.pb_ytm_autoplay_radio": "Автоматично продовжувати схожими треками після завершення списку YouTube Music",
-  "batch.empty": "Нічого не знайдено."
+  "batch.empty": "Нічого не знайдено.",
+  "ctx.play": "Відтворити",
+  "details.views": "Перегляди: {count}",
+  "details.likes": "Вподобання: {count}",
+  "details.chapters_header": "--- Розділи ---",
+  "settings.engines_restart_prompt": "{message}\n\nПерезапустити AccessTube зараз, щоб зміни набули чинності?",
+  "settings.engines_install_errors": "Не вдалося оновити:\n{errors}"
 }

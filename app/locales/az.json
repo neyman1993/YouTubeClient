@@ -739,5 +739,11 @@
   "ytm.lyrics_loaded": "Mahnı sözləri yükləndi.",
   "ytm.search_placeholder": "Mahnı, albom, ifaçı axtar...",
   "settings.pb_ytm_autoplay_radio": "YouTube Music siyahısı bitdikdə oxşar treklərlə avtomatik davam et",
-  "batch.empty": "Heç nə tapılmadı."
+  "batch.empty": "Heç nə tapılmadı.",
+  "ctx.play": "Oxut",
+  "details.views": "Baxış sayı: {count}",
+  "details.likes": "Bəyənmə: {count}",
+  "details.chapters_header": "--- Fəsillər ---",
+  "settings.engines_restart_prompt": "{message}\n\nYenilənmiş mühərrikin qüvvəyə minməsi üçün AccessTube indi yenidən başladılmalıdırmı?",
+  "settings.engines_install_errors": "Yenilənmədi:\n{errors}"
 }

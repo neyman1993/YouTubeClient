@@ -29,6 +29,7 @@ ENGINE_VERSIONS_FILE = DATA_DIR / "engine_versions.json"
 HEADERS = {"User-Agent": "PortableYouTubeClient/1.3", "Accept": "application/vnd.github+json"}
 YT_EJS_PYPI_URL = "https://pypi.org/pypi/yt-dlp-ejs/json"
 QUICKJS_API_URL = "https://api.github.com/repos/quickjs-ng/quickjs/releases/latest"
+FFMPEG_CODEX_API_URL = "https://api.github.com/repos/GyanD/codexffmpeg/releases/latest"
 FFMPEG_GYAN_VER_URL = "https://www.gyan.dev/ffmpeg/builds/release-version"
 FFMPEG_GYAN_ZIP_URL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
 FFMPEG_BTBN_API_URL = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest"
@@ -70,6 +71,15 @@ def _record_engine_version(key: str, version: str) -> None:
 
 
 def get_ytdlp_ejs_version() -> str:
+    ext_ver = YTDLP_EXT_DIR / "yt_dlp_ejs" / "_version.py"
+    if ext_ver.is_file():
+        try:
+            text = ext_ver.read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r"""(?:__version__|version)\s*=\s*['"]([^'"]+)['"]""", text)
+            if m:
+                return m.group(1).strip()
+        except Exception:
+            pass
     try:
         mod = importlib.import_module("yt_dlp_ejs")
         for attr in ("version", "__version__"):
@@ -174,6 +184,29 @@ def check_quickjs_update(timeout: int = 12) -> EngineComponentUpdate:
 
 def check_ffmpeg_update(timeout: int = 12) -> EngineComponentUpdate:
     cur = get_ffmpeg_version()
+    # 1. Primary: GyanD/codexffmpeg official GitHub Releases mirror (avoids gyan.dev HTTP 503/rate-limits)
+    try:
+        rel_codex = _get_engine_release(FFMPEG_CODEX_API_URL, "GyanD/codexffmpeg", timeout=timeout)
+        latest = str(rel_codex.get("tag_name") or "").lstrip("vV").strip()
+        dl_url = ""
+        for a in rel_codex.get("assets") or []:
+            name = str(a.get("name") or "")
+            if re.match(r"^ffmpeg-.*-essentials_build\.zip$", name, re.IGNORECASE):
+                dl_url = str(a.get("browser_download_url") or "")
+                break
+        if not dl_url:
+            for a in rel_codex.get("assets") or []:
+                name = str(a.get("name") or "")
+                if name.lower().endswith(".zip") and "shared" not in name.lower():
+                    dl_url = str(a.get("browser_download_url") or "")
+                    break
+        if latest and dl_url and re.match(r"^\d+(?:\.\d+)+$", latest):
+            avail = bool(not cur or (cur[0].isdigit() and _parse_ver_tuple(latest) > _parse_ver_tuple(cur)))
+            return EngineComponentUpdate("ffmpeg", "FFmpeg / FFprobe", cur or "missing", latest, avail, dl_url, latest)
+    except Exception:
+        pass
+
+    # 2. Fallback: direct gyan.dev endpoint
     try:
         r = requests.get(FFMPEG_GYAN_VER_URL, headers={"User-Agent": HEADERS["User-Agent"]}, timeout=timeout)
         r.raise_for_status()
@@ -185,6 +218,7 @@ def check_ffmpeg_update(timeout: int = 12) -> EngineComponentUpdate:
     except Exception:
         pass
 
+    # 3. Fallback: BtbN/FFmpeg-Builds GitHub Releases
     rel = _get_engine_release(FFMPEG_BTBN_API_URL, "BtbN/FFmpeg-Builds", tag="latest", timeout=timeout)
     dl_url = ""
     updated = str(rel.get("published_at") or "")[:10]
@@ -312,7 +346,7 @@ def install_engine_update(item: EngineComponentUpdate, timeout: int = 120) -> bo
     with tempfile.TemporaryDirectory(prefix="ytc_eng_") as tmp:
         tmp_dir = Path(tmp)
         dl_path = tmp_dir / "payload.bin"
-        _download_file(item.download_url, dl_path, timeout=timeout)
+        _download_file(item.download_url, dl_path, timeout=max(timeout, 240))
 
         if item.key == "ytdlp_ejs":
             ext = tmp_dir / "ext"
@@ -327,6 +361,10 @@ def install_engine_update(item: EngineComponentUpdate, timeout: int = 120) -> bo
             if dest.exists():
                 shutil.rmtree(dest, ignore_errors=True)
             shutil.copytree(src, dest)
+            ext_str = str(YTDLP_EXT_DIR)
+            if ext_str in sys.path:
+                sys.path.remove(ext_str)
+            sys.path.insert(0, ext_str)
             for mod_name in [k for k in list(sys.modules) if k == "yt_dlp_ejs" or k.startswith("yt_dlp_ejs.")]:
                 sys.modules.pop(mod_name, None)
             importlib.invalidate_caches()

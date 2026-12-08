@@ -739,5 +739,11 @@
   "ytm.lyrics_loaded": "Letra cargada.",
   "ytm.search_placeholder": "Buscar canciones, álbumes, artistas...",
   "settings.pb_ytm_autoplay_radio": "Continuar automáticamente con pistas similares al finalizar la lista de YouTube Music",
-  "batch.empty": "No se encontraron elementos."
+  "batch.empty": "No se encontraron elementos.",
+  "ctx.play": "Reproducir",
+  "details.views": "Visualizaciones: {count}",
+  "details.likes": "Me gusta: {count}",
+  "details.chapters_header": "--- Capítulos ---",
+  "settings.engines_restart_prompt": "{message}\n\n¿Reiniciar AccessTube ahora para aplicar la actualización del motor?",
+  "settings.engines_install_errors": "Error al actualizar:\n{errors}"
 }

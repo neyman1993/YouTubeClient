@@ -85,12 +85,15 @@ class DescriptionDialog(wx.Dialog):
                 f"URL: {details.webpage_url}",
             ]
             if details.view_count is not None:
-                lines.append(f"Views: {details.view_count:,}" + (f" | Likes: {details.like_count:,}" if details.like_count is not None else ""))
+                stats_parts = [_("details.views", count=f"{details.view_count:,}")]
+                if details.like_count is not None:
+                    stats_parts.append(_("details.likes", count=f"{details.like_count:,}"))
+                lines.append(" | ".join(stats_parts))
             lines.append("")
             lines.append(details.description or "-")
             if details.chapters:
                 lines.append("")
-                lines.append("--- Chapters ---")
+                lines.append(_("details.chapters_header"))
                 for ch in details.chapters:
                     start = int(float(ch.get("start_time") or 0))
                     m, s = divmod(start, 60)

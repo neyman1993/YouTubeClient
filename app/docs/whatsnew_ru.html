@@ -14,6 +14,13 @@
   <h1>История изменений (Что нового) — AccessTube</h1>
   <p>Разработчик: <strong>Neyman Agayev</strong> (<a href="mailto:neyman.agayev@gmail.com">neyman.agayev@gmail.com</a>)</p>
 
+  <h2>Версия 2.0.2 — AccessTube</h2>
+  <ul>
+    <li><strong>Исправлены обновления <code>yt-dlp-ejs</code> и <code>FFmpeg / FFprobe</code>:</strong> <code>bin/ytdlp_ext</code> подключается даже при обновлении только <code>yt-dlp-ejs</code>, а <code>FFmpeg</code> скачивается напрямую с GitHub (<code>GyanD/codexffmpeg</code>) без сбоев <code>gyan.dev</code>.</li>
+    <li><strong>Поочерёдные диалоги обновления и защита фокуса:</strong> уведомления об обновлении программы, <code>yt-dlp</code> и движков идут строго по очереди, фокус не теряется, а перезапуск предлагается (Да / Нет) только когда он действительно нужен (например, для <code>libmpv</code>).</li>
+    <li><strong>Контекстное меню YouTube Music и перевод описания:</strong> в YTM убран лишний пункт «Слушать только аудио» (оставлен «Воспроизвести»), а в описании видео переведены «Просмотры», «Лайки» и «Главы».</li>
+  </ul>
+
   <h2>Версия 2.0.1 — AccessTube</h2>
   <ul>
     <li><strong>Локализация дат в списке результатов:</strong> относительные даты (<code>4 months ago</code>, <code>Streamed ...</code>, <code>Premiered ...</code>) переводятся на все 9 встроенных языков с учётом склонений.</li>

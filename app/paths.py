@@ -94,12 +94,16 @@ def setup_portable_environment() -> None:
             except OSError:
                 pass
 
-    # Allow live-updated external yt_dlp package to take precedence over frozen/site-packages
-    ext_pkg = YTDLP_EXT_DIR / "yt_dlp" / "__init__.py"
-    if ext_pkg.exists():
+    # Allow live-updated external packages (yt_dlp, yt_dlp_ejs) to take precedence over frozen/site-packages
+    has_ext_pkg = any(
+        (YTDLP_EXT_DIR / pkg / "__init__.py").exists()
+        for pkg in ("yt_dlp", "yt_dlp_ejs")
+    )
+    if has_ext_pkg:
         ext_str = str(YTDLP_EXT_DIR)
-        if ext_str not in sys.path:
-            sys.path.insert(0, ext_str)
+        if ext_str in sys.path:
+            sys.path.remove(ext_str)
+        sys.path.insert(0, ext_str)
 
     # Ensure libmpv-2.dll, ffmpeg.exe, ffprobe.exe, qjs.exe are discoverable
     search_dirs = [str(BIN_DIR), str(APP_DIR)]

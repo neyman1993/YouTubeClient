@@ -1,4 +1,9 @@
 [lang:ru]
+### Что нового в версии 2.0.2 (**AccessTube**):
+- **Исправлены обновления `yt-dlp-ejs` и `FFmpeg / FFprobe`**: внешняя папка `bin/ytdlp_ext` теперь подключается к `sys.path` даже при обновлении одного `yt-dlp-ejs` (без повторных ложных запросов `0.8.0 -> 0.9.0`); обновление `FFmpeg` переведено на надёжные релизы `GyanD/codexffmpeg` на GitHub вместо отдающего `HTTP 503` сайта `gyan.dev`
+- **Очередь окон при запуске и фокус окна**: проверки обновлений (`AccessTube`, `yt-dlp`, прочие движки, уведомления) теперь выполняются строго по очереди без наложения диалогов и потери фокуса окна; перезапуск предлагается кнопками «Да / Нет» только когда он действительно нужен (например, для `libmpv`), а ошибки установки движков не скрываются
+- **Чистое меню YouTube Music и перевод описания видео**: в контекстном меню YouTube Music вместо лишнего «Слушать только аудио» отображается обычный пункт **Воспроизвести**; в окне описания видео переведены счётчики **Просмотры**, **Лайки** и заголовок **Главы**
+
 ### Что нового в версии 2.0.1 (**AccessTube**):
 - **Локализация относительных дат в списке результатов**: даты вида `4 months ago`, `Streamed 2 days ago`, `Premiered 3 hours ago` теперь переводятся на все 9 встроенных языков (включая правильные склонения, например `4 месяца назад` / `4 ay önce`)
 - **Навигация стрелками по вкладкам**: при фокусе на полосе вкладок (`YouTube` / `YouTube Music`) стрелки `Влево` / `Вправо` переключают вкладки вместо перемотки
@@ -28,6 +33,11 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.0.2 yenilikleri (**AccessTube**):
+- **`yt-dlp-ejs` ve `FFmpeg / FFprobe` Güncelleme Düzeltmesi**: yalnızca `yt-dlp-ejs` güncellendiğinde bile `bin/ytdlp_ext` artık `sys.path` içine eklenir (`0.8.0 -> 0.9.0` tekrarı giderildi); `FFmpeg` güncellemeleri `HTTP 503` veren `gyan.dev` yerine doğrudan GitHub `GyanD/codexffmpeg` sürümlerinden indirilir
+- **Başlangıç Güncellemeleri Sıralı Kuyruk ve Odak Koruması**: uygulama, `yt-dlp`, diğer motorlar ve bildirim pencereleri artık çakışmadan sırayla açılır ve pencere odağı korunur; yalnızca gerçekten gerektiğinde (ör. `libmpv`) Evet/Hayır ile yeniden başlatma sorulur ve kurulum hataları açıkça bildirilir
+- **Daha Sade YouTube Music Menüsü ve Açıklama Çevirileri**: YouTube Music bağlam menüsünde gereksiz *Sadece Ses Oynat* yerine **Oynat** gösterilir; video açıklamasındaki **Görüntülenme**, **Beğeni** ve **Bölümler** başlıkları yerelleştirildi
+
 ### Sürüm 2.0.1 yenilikleri (**AccessTube**):
 - **Sonuç Listesinde Yerelleştirilmiş Tarihler**: `4 months ago`, `Streamed 2 days ago` ve `Premiered 3 hours ago` gibi göreli tarihler artık tüm 9 dilde yerelleştirilerek gösterilir (örn. `4 ay önce`)
 - **Sekmelerde Yön Tuşlarıyla Geçiş**: odak sekme çubuğundayken (`YouTube` / `YouTube Music`) `Sol` / `Sağ` ok tuşları sarma yerine sekmeler arasında geçiş yapar
@@ -57,6 +67,11 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.0.2 (**AccessTube**):
+- **Fixed `yt-dlp-ejs` & `FFmpeg / FFprobe` Updates**: `bin/ytdlp_ext` is now added to `sys.path` even when only `yt-dlp-ejs` is updated (eliminating repeated `0.8.0 -> 0.9.0` prompts), and `FFmpeg` updates use GitHub `GyanD/codexffmpeg` releases first instead of `gyan.dev` (`HTTP 503`)
+- **Serialized Startup Prompts & Window Focus Recovery**: startup checks/dialogs (app, `yt-dlp`, companion engines, notifications) run strictly one after another without overlapping dialogs or losing window focus; Yes/No restart is offered only when genuinely needed (such as `libmpv`), and install errors are reported clearly
+- **Cleaner YouTube Music Context Menu & Localized Video Description Stats**: YouTube Music shows **Play** instead of redundant *Play Audio Only*, and **Views**, **Likes**, and **Chapters** in Description are now localized across all 9 languages
+
 ### What's new in v2.0.1 (**AccessTube**):
 - **Localized Relative Dates in Results List**: relative timestamps (`4 months ago`, `Streamed 2 days ago`, `Premiered 3 hours ago`) are now localized across all 9 built-in UI languages
 - **Arrow-Key Tab Navigation**: pressing `Left` / `Right` while focused on the tab strip switches between **YouTube** and **YouTube Music** instead of seeking
@@ -86,6 +101,11 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.0.2 versiyasındakı yeniliklər (**AccessTube**):
+- **`yt-dlp-ejs` və `FFmpeg / FFprobe` Yeniləmə Düzəlişi**: yalnız `yt-dlp-ejs` yeniləndikdə belə `bin/ytdlp_ext` artıq `sys.path`-a qoşulur (təkrar `0.8.0 -> 0.9.0` bildirişi aradan qaldırıldı); `FFmpeg` yeniləməsi `HTTP 503` qaytaran `gyan.dev` əvəzinə birbaşa GitHub `GyanD/codexffmpeg` buraxılışlarından yüklənir
+- **Başlanğıc Dialoqlarının Növbəsi və Fokus Bərpası**: proqram, `yt-dlp`, digər mühərriklər və bildiriş pəncərələri üst-üstə düşmədən növbə ilə açılır və fokus itmir; yalnız həqiqətən lazım olduqda (məs. `libmpv`) Bəli/Xeyr ilə yenidən başlatma təklif olunur
+- **Təmiz YouTube Music Menyusu və Təsvir Tərcüməsi**: YouTube Music kontekst menyusunda artıq *Yalnız səs oxut* əvəzinə **Oxut** göstərilir; video təsvirində **Baxış sayı**, **Bəyənmə** və **Fəsillər** tərcümə edilib
+
 ### 2.0.1 versiyasındakı yeniliklər (**AccessTube**):
 - **Nəticələr Siyahısında Tarixlərin Tərcüməsi**: `4 months ago`, `Streamed 2 days ago` kimi nisbi tarixlər bütün 9 dildə lokallaşdırılır (məs. `4 ay əvvəl`)
 - **Ox Düymələri ilə Vərəq Dəyişmə**: fokus vərəq zolağında olduqda `Sol` / `Sağ` ox düymələri irəli/geri çəkmək əvəzinə vərəqləri dəyişir

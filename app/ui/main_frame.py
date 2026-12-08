@@ -191,6 +191,9 @@ class MainFrame(wx.Frame):
         apply_theme(self)
         self.search_ctrl.SetFocus()
 
+        self._startup_prompt_queue: list[Callable[[Callable[[], None]], None]] = []
+        self._startup_prompt_running: bool = False
+
         if (
             self.config.get("engine", "check_updates_on_start", default=False)
             or self.config.get("engine", "auto_update_ytdlp_on_start", default=False)
@@ -199,7 +202,7 @@ class MainFrame(wx.Frame):
             or self.config.get("engine", "check_app_updates_on_start", default=True)
             or self.config.get("notifications", "check_on_start", default=False)
         ):
-            self._silent_startup_update_check()
+            wx.CallLater(400, self._silent_startup_update_check)
 
     # Backwards-compatible properties forwarding to the currently active tab
     @property
@@ -1520,8 +1523,10 @@ class MainFrame(wx.Frame):
             is_ytm_ctx = (t.tab_key == "ytm") or bool(
                 t._paging_source and t._paging_source.get("kind") in ("ytm_search", "ytm_browse", "ytm_liked", "ytm_radio")
             )
-            self._add_menu_item(menu, _("ctx.play_audio"), lambda: self._play_selected(audio_only=True, tab=t))
-            if not is_ytm_ctx:
+            if is_ytm_ctx:
+                self._add_menu_item(menu, _("ctx.play"), lambda: self._play_selected(audio_only=True, tab=t))
+            else:
+                self._add_menu_item(menu, _("ctx.play_audio"), lambda: self._play_selected(audio_only=True, tab=t))
                 self._add_menu_item(menu, _("ctx.play_video"), lambda: self._play_selected(audio_only=False, tab=t))
             if (
                 self.config.get("playback", "remember_position", default=False)
@@ -2921,43 +2926,49 @@ class MainFrame(wx.Frame):
         baseline_init: bool,
         interactive: bool,
         err: str | None,
+        done_cb: Callable[[], None] | None = None,
     ) -> None:
-        if not self:
-            return
-        if err:
-            if interactive:
-                self._report_error(err)
-            return
-        if new_items:
-            if interactive:
-                self._switch_to_tab(self.tab_yt, focus_search=False)
-                self._new_uploads_cache.clear()
-                self._set_results(new_items, announce=False, paging_source={"kind": "new_uploads"}, tab=self.tab_yt)
-                self._announce_status(_("notif.found", count=len(new_items)), category="search")
+        try:
+            if not self:
                 return
-            self._new_uploads_cache = list(new_items)
-            msg = _("notif.startup_found", count=len(new_items))
-            self.SetStatusText(msg)
-            speaker.say(msg, category="search")
-            if getattr(self, "_tray_icon", None):
-                try:
-                    self._tray_icon.ShowBalloon(_("app.title"), msg, 5000, wx.ICON_INFORMATION)
-                except Exception:
-                    pass
-            if self.config.get("notifications", "show_popup", default=True) and self.IsShownOnScreen():
-                ans = wx.MessageBox(
-                    _("notif.popup_prompt", count=len(new_items)),
-                    _("app.title"),
-                    wx.YES_NO | wx.ICON_INFORMATION,
-                    self,
-                )
-                if ans == wx.YES:
+            if err:
+                if interactive:
+                    self._report_error(err)
+                return
+            if new_items:
+                if interactive:
                     self._switch_to_tab(self.tab_yt, focus_search=False)
-                    items = list(self._new_uploads_cache)
                     self._new_uploads_cache.clear()
-                    self._set_results(items, announce=True, paging_source={"kind": "new_uploads"}, tab=self.tab_yt)
-        elif interactive:
-            self._announce_status(_("notif.none"), category="search")
+                    self._set_results(new_items, announce=False, paging_source={"kind": "new_uploads"}, tab=self.tab_yt)
+                    self._announce_status(_("notif.found", count=len(new_items)), category="search")
+                    return
+                self._new_uploads_cache = list(new_items)
+                msg = _("notif.startup_found", count=len(new_items))
+                self.SetStatusText(msg)
+                speaker.say(msg, category="search")
+                if getattr(self, "_tray_icon", None):
+                    try:
+                        self._tray_icon.ShowBalloon(_("app.title"), msg, 5000, wx.ICON_INFORMATION)
+                    except Exception:
+                        pass
+                if self.config.get("notifications", "show_popup", default=True) and self.IsShownOnScreen():
+                    self.Raise()
+                    ans = wx.MessageBox(
+                        _("notif.popup_prompt", count=len(new_items)),
+                        _("app.title"),
+                        wx.YES_NO | wx.ICON_INFORMATION,
+                        self,
+                    )
+                    if ans == wx.YES:
+                        self._switch_to_tab(self.tab_yt, focus_search=False)
+                        items = list(self._new_uploads_cache)
+                        self._new_uploads_cache.clear()
+                        self._set_results(items, announce=True, paging_source={"kind": "new_uploads"}, tab=self.tab_yt)
+            elif interactive:
+                self._announce_status(_("notif.none"), category="search")
+        finally:
+            if done_cb:
+                done_cb()
 
     def _on_player_state_change(self, state: str) -> None:
         wx.CallAfter(self._sync_player_ui, state)
@@ -3733,7 +3744,56 @@ class MainFrame(wx.Frame):
             self.SetStatusText(msg)
             wx.MessageBox(msg, _("settings.yt_upd_box"), wx.OK | wx.ICON_INFORMATION, self)
 
+    def _ensure_window_focus(self) -> None:
+        if not self or self.IsBeingDeleted() or not self.IsShownOnScreen():
+            return
+        if not self.IsEnabled():
+            self.Enable(True)
+        self.Raise()
+        cur = self.FindFocus()
+        if cur is None or wx.GetTopLevelParent(cur) is not self:
+            target = self.results_list if (self.results and self.results_list.IsShown()) else self.search_ctrl
+            if target and target.IsShown():
+                target.SetFocus()
+
+    def _enqueue_startup_step(self, step_fn: Callable[[Callable[[], None]], None]) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self._startup_prompt_queue.append(step_fn)
+        if not self._startup_prompt_running:
+            self._pump_startup_queue()
+
+    def _finish_startup_step(self) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        self._ensure_window_focus()
+        self._startup_prompt_running = False
+        if self._startup_prompt_queue:
+            wx.CallAfter(self._pump_startup_queue)
+
+    def _pump_startup_queue(self) -> None:
+        if not self or self.IsBeingDeleted():
+            return
+        if not self._startup_prompt_queue:
+            self._startup_prompt_running = False
+            self._ensure_window_focus()
+            return
+        has_open_modal = any(isinstance(c, wx.Dialog) and c.IsShown() for c in self.GetChildren())
+        if not self.IsShownOnScreen() or has_open_modal:
+            self._startup_prompt_running = True
+            wx.CallLater(450, self._pump_startup_queue)
+            return
+        self._startup_prompt_running = True
+        step_fn = self._startup_prompt_queue.pop(0)
+        try:
+            step_fn(self._finish_startup_step)
+        except Exception as exc:
+            error_logger.log_error("Startup prompt failed", exc)
+            self._finish_startup_step()
+
     def _silent_startup_update_check(self) -> None:
+        if not self or self.IsBeingDeleted():
+            return
         check_app = bool(self.config.get("engine", "check_app_updates_on_start", default=True))
         check_yt = bool(self.config.get("engine", "check_updates_on_start", default=False))
         auto_yt = bool(self.config.get("engine", "auto_update_ytdlp_on_start", default=False))
@@ -3743,18 +3803,14 @@ class MainFrame(wx.Frame):
         check_notifs = bool(self.config.get("notifications", "check_on_start", default=False))
 
         def _worker() -> None:
-            if check_notifs and (self.auth.get_subscriptions() or self.auth.is_google_signed_in()):
-                try:
-                    new_items, baseline_init = self.auth.detect_new_subscription_uploads(max_per_channel=3, manual=False)
-                    if new_items:
-                        wx.CallAfter(self._on_new_uploads_checked, new_items, baseline_init, False, None)
-                except Exception:
-                    pass
             if check_app:
                 try:
                     ares = check_app_updates(channel="stable")
                     if ares.update_available:
-                        wx.CallAfter(self._on_startup_app_update_found, ares)
+                        wx.CallAfter(
+                            self._enqueue_startup_step,
+                            lambda done, res=ares: self._on_startup_app_update_found(res, done_cb=done),
+                        )
                 except Exception:
                     pass
             if check_yt or auto_yt:
@@ -3774,7 +3830,10 @@ class MainFrame(wx.Frame):
                                 "actions",
                             )
                         elif check_yt:
-                            wx.CallAfter(self._on_startup_ytdlp_update_found, res)
+                            wx.CallAfter(
+                                self._enqueue_startup_step,
+                                lambda done, r=res: self._on_startup_ytdlp_update_found(r, done_cb=done),
+                            )
                 except Exception:
                     pass
             if check_engines or auto_engines:
@@ -3783,75 +3842,192 @@ class MainFrame(wx.Frame):
                     to_install = [u for u in other_upds if u.update_available]
                     if to_install:
                         if auto_engines:
-                            self._run_companion_engine_install(to_install)
+                            self._run_companion_engine_install(to_install, notify_ui=False)
                         elif check_engines:
-                            wx.CallAfter(self._on_startup_engines_update_found, to_install)
+                            wx.CallAfter(
+                                self._enqueue_startup_step,
+                                lambda done, items=to_install: self._on_startup_engines_update_found(items, done_cb=done),
+                            )
+                except Exception:
+                    pass
+            if check_notifs and (self.auth.get_subscriptions() or self.auth.is_google_signed_in()):
+                try:
+                    new_items, baseline_init = self.auth.detect_new_subscription_uploads(max_per_channel=3, manual=False)
+                    if new_items:
+                        wx.CallAfter(
+                            self._enqueue_startup_step,
+                            lambda done, ni=new_items, bi=baseline_init: self._on_new_uploads_checked(
+                                ni, bi, False, None, done_cb=done
+                            ),
+                        )
                 except Exception:
                     pass
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _run_companion_engine_install(self, to_install: list[Any]) -> None:
+    def _run_companion_engine_install(
+        self,
+        to_install: list[Any],
+        notify_ui: bool = False,
+        done_cb: Callable[[], None] | None = None,
+    ) -> None:
         wx.CallAfter(
             self._announce_status,
             _("settings.engines_updating", count=len(to_install)),
             "actions",
         )
         done_names: list[str] = []
+        errs: list[str] = []
         need_restart = False
         for upd in to_install:
             try:
                 if install_engine_update(upd):
                     need_restart = True
                 done_names.append(f"{upd.name} {upd.latest_version}")
-            except Exception:
-                pass
-        if done_names:
-            msg = _("settings.engines_updated", items=", ".join(done_names))
-            if need_restart:
-                msg = f"{msg} ({_('settings.engines_restart_note')})"
-            wx.CallAfter(self._announce_status, msg, "actions")
+            except Exception as exc:
+                error_logger.log_error(f"Companion engine update failed ({upd.key})", exc)
+                errs.append(f"{upd.name}: {exc}")
+        wx.CallAfter(self._on_companion_engines_finished, done_names, errs, need_restart, notify_ui, done_cb)
 
-    def _on_startup_ytdlp_update_found(self, res: Any) -> None:
-        if not self:
-            return
-        msg = _("settings.upd_available", latest=res.latest_version, current=res.current_version)
-        self._announce_status(msg)
-        if self.IsShownOnScreen():
-            confirm = wx.MessageBox(
-                _("settings.upd_confirm_install", latest=res.latest_version, current=res.current_version),
-                _("settings.yt_upd_box"),
+    def _on_companion_engines_finished(
+        self,
+        done_names: list[str],
+        errs: list[str],
+        need_restart: bool,
+        notify_ui: bool,
+        done_cb: Callable[[], None] | None = None,
+    ) -> None:
+        finished_via_restart = False
+        try:
+            if not self or self.IsBeingDeleted():
+                return
+            if done_names:
+                msg = _("settings.engines_updated", items=", ".join(done_names))
+                if errs:
+                    msg = f"{msg}\n\n{_('settings.engines_install_errors', errors=chr(10).join(errs))}"
+                status_txt = msg.splitlines()[0]
+                if need_restart and not notify_ui:
+                    status_txt = f"{status_txt} ({_('settings.engines_restart_note')})"
+                self._announce_status(status_txt, category="actions")
+                if need_restart and self.IsShownOnScreen():
+                    if notify_ui:
+                        self.Raise()
+                        ans = wx.MessageBox(
+                            _("settings.engines_restart_prompt", message=msg),
+                            _("settings.engines_box"),
+                            wx.YES_NO | wx.ICON_QUESTION,
+                            self,
+                        )
+                        if ans == wx.YES:
+                            finished_via_restart = True
+                            self._relaunch_app()
+                            return
+                    else:
+                        self._enqueue_startup_step(
+                            lambda done, m=msg: self._prompt_engine_restart(m, done_cb=done)
+                        )
+                elif notify_ui and self.IsShownOnScreen():
+                    self.Raise()
+                    wx.MessageBox(
+                        msg,
+                        _("settings.engines_box"),
+                        wx.OK | (wx.ICON_WARNING if errs else wx.ICON_INFORMATION),
+                        self,
+                    )
+            elif errs:
+                err_msg = _("settings.engines_install_errors", errors="\n".join(errs))
+                self._announce_status(err_msg.splitlines()[0], category="actions")
+                if notify_ui and self.IsShownOnScreen():
+                    self.Raise()
+                    wx.MessageBox(err_msg, _("settings.engines_box"), wx.OK | wx.ICON_ERROR, self)
+        finally:
+            if done_cb and not finished_via_restart:
+                done_cb()
+
+    def _prompt_engine_restart(self, msg: str, done_cb: Callable[[], None] | None = None) -> None:
+        relaunching = False
+        try:
+            if not self or self.IsBeingDeleted() or not self.IsShownOnScreen():
+                return
+            self.Raise()
+            ans = wx.MessageBox(
+                _("settings.engines_restart_prompt", message=msg),
+                _("settings.engines_box"),
                 wx.YES_NO | wx.ICON_QUESTION,
                 self,
             )
-            if confirm == wx.YES:
-                self._announce_status(_("settings.upd_downloading", version=res.latest_version))
+            if ans == wx.YES:
+                relaunching = True
+                self._relaunch_app()
+        finally:
+            if done_cb and not relaunching:
+                done_cb()
 
-                def _install_worker() -> None:
-                    try:
-                        install_update(res.download_url)
-                        wx.CallAfter(
-                            lambda: wx.MessageBox(
-                                _("settings.upd_installed", version=res.latest_version),
-                                _("settings.yt_upd_box"),
-                                wx.OK | wx.ICON_INFORMATION,
-                                self,
-                            )
-                        )
-                    except Exception as exc:
-                        wx.CallAfter(
-                            lambda e=str(exc): wx.MessageBox(
-                                _("settings.upd_failed", error=e),
-                                _("settings.yt_upd_box"),
-                                wx.OK | wx.ICON_ERROR,
-                                self,
-                            )
-                        )
+    def _on_startup_ytdlp_update_found(
+        self,
+        res: Any,
+        done_cb: Callable[[], None] | None = None,
+    ) -> None:
+        if not self or self.IsBeingDeleted():
+            if done_cb:
+                done_cb()
+            return
+        msg = _("settings.upd_available", latest=res.latest_version, current=res.current_version)
+        self._announce_status(msg)
+        if not self.IsShownOnScreen():
+            if done_cb:
+                done_cb()
+            return
+        self.Raise()
+        confirm = wx.MessageBox(
+            _("settings.upd_confirm_install", latest=res.latest_version, current=res.current_version),
+            _("settings.yt_upd_box"),
+            wx.YES_NO | wx.ICON_QUESTION,
+            self,
+        )
+        if confirm != wx.YES:
+            if done_cb:
+                done_cb()
+            return
 
-                threading.Thread(target=_install_worker, daemon=True).start()
+        self._announce_status(_("settings.upd_downloading", version=res.latest_version))
 
-    def _on_startup_engines_update_found(self, to_install: list[Any]) -> None:
-        if not self:
+        def _install_worker() -> None:
+            err_txt = ""
+            try:
+                install_update(res.download_url)
+            except Exception as exc:
+                err_txt = str(exc)
+
+            def _after() -> None:
+                try:
+                    if not self or self.IsBeingDeleted():
+                        return
+                    if err_txt:
+                        if self.IsShownOnScreen():
+                            self.Raise()
+                            wx.MessageBox(_("settings.upd_failed", error=err_txt), _("settings.yt_upd_box"), wx.OK | wx.ICON_ERROR, self)
+                    else:
+                        self._announce_status(_("settings.upd_installed", version=res.latest_version))
+                        if self.IsShownOnScreen():
+                            self.Raise()
+                            wx.MessageBox(_("settings.upd_installed", version=res.latest_version), _("settings.yt_upd_box"), wx.OK | wx.ICON_INFORMATION, self)
+                finally:
+                    if done_cb:
+                        done_cb()
+
+            wx.CallAfter(_after)
+
+        threading.Thread(target=_install_worker, daemon=True).start()
+
+    def _on_startup_engines_update_found(
+        self,
+        to_install: list[Any],
+        done_cb: Callable[[], None] | None = None,
+    ) -> None:
+        if not self or self.IsBeingDeleted():
+            if done_cb:
+                done_cb()
             return
         summary = "\n".join(
             f"• {u.name}: {u.current_version or '?'} -> {u.latest_version}"
@@ -3859,27 +4035,42 @@ class MainFrame(wx.Frame):
         )
         msg = _("settings.engines_confirm_install", list=summary)
         self._announce_status(_("settings.engines_updates_found", count=len(to_install)))
-        if self.IsShownOnScreen():
-            confirm = wx.MessageBox(
-                msg,
-                _("settings.engines_box"),
-                wx.YES_NO | wx.ICON_QUESTION,
-                self,
-            )
-            if confirm == wx.YES:
-                threading.Thread(
-                    target=lambda: self._run_companion_engine_install(to_install),
-                    daemon=True,
-                ).start()
-
-    def _on_startup_app_update_found(self, ares) -> None:
-        if not self:
+        if not self.IsShownOnScreen():
+            if done_cb:
+                done_cb()
             return
-        msg = _("settings.app_upd_available", latest=ares.latest_version, current=ares.current_version)
-        self._announce_status(msg)
-        if self.IsShownOnScreen():
-            with AppUpdateDialog(self, ares) as dlg:
-                dlg.ShowModal()
+        self.Raise()
+        confirm = wx.MessageBox(
+            msg,
+            _("settings.engines_box"),
+            wx.YES_NO | wx.ICON_QUESTION,
+            self,
+        )
+        if confirm == wx.YES:
+            threading.Thread(
+                target=lambda: self._run_companion_engine_install(to_install, notify_ui=True, done_cb=done_cb),
+                daemon=True,
+            ).start()
+        elif done_cb:
+            done_cb()
+
+    def _on_startup_app_update_found(
+        self,
+        ares,
+        done_cb: Callable[[], None] | None = None,
+    ) -> None:
+        try:
+            if not self or self.IsBeingDeleted():
+                return
+            msg = _("settings.app_upd_available", latest=ares.latest_version, current=ares.current_version)
+            self._announce_status(msg)
+            if self.IsShownOnScreen():
+                self.Raise()
+                with AppUpdateDialog(self, ares) as dlg:
+                    dlg.ShowModal()
+        finally:
+            if done_cb:
+                done_cb()
 
     def _announce_status(self, msg: str, category: str = "actions") -> None:
         self.SetStatusText(msg)

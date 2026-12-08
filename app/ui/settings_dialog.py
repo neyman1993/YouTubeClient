@@ -955,14 +955,30 @@ class SettingsDialog(wx.Dialog):
         self.engines_ver_lbl.SetLabel(get_companion_engines_summary())
         if installed:
             msg = _("settings.engines_updated", items=", ".join(installed))
-            if need_restart:
-                msg += f"\n{_('settings.engines_restart_note')}"
+            if errs:
+                err_txt = "\n".join(errs)
+                msg += f"\n\n{_('settings.engines_install_errors', errors=err_txt)}"
         else:
             msg = _("settings.upd_failed", error="; ".join(errs) or "Unknown")
         self.engines_status_lbl.SetLabel(msg.splitlines()[0])
         self._updates_page.Layout()
         speaker.say(msg.splitlines()[0], category="actions")
-        wx.MessageBox(msg, _("settings.engines_box"), wx.OK | wx.ICON_INFORMATION, self)
+        if installed and need_restart:
+            ans = wx.MessageBox(
+                _("settings.engines_restart_prompt", message=msg),
+                _("settings.engines_box"),
+                wx.YES_NO | wx.ICON_QUESTION,
+                self,
+            )
+            if ans == wx.YES:
+                parent = self.GetParent()
+                if self.IsModal():
+                    self.EndModal(wx.ID_OK)
+                if parent is not None and hasattr(parent, "_relaunch_app"):
+                    wx.CallAfter(parent._relaunch_app)
+                return
+        else:
+            wx.MessageBox(msg, _("settings.engines_box"), wx.OK | (wx.ICON_WARNING if errs and not installed else wx.ICON_INFORMATION), self)
 
     # ------------------------------------------------------------------
     # Tab 5: Hotkeys
