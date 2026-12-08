@@ -1,4 +1,10 @@
 [lang:ru]
+### Что нового в версии 2.0.0 (**AccessTube**):
+- **Отдельный файл `AccessTube.exe` и полная папка `locales`**: сборка выпускается под именем `AccessTube.exe` (`AccessTube-windows-x64.zip`), а все 9 языковых `.json`-файлов теперь сразу лежат в папке `locales` рядом с программой
+- **Две независимые вкладки (`YouTube` и `YouTube Music`)**: переключение через `Ctrl+Tab` и **Вид → Переключить вкладку**; свой поиск, типы, списки, `Backspace`-история, отметки `Ctrl+Space`, раздельные Избранное и История (убран лишний пункт поиска из меню YouTube Music; активные разделы отмечаются галочкой в меню)
+- **Фильтры поиска YouTube, поиск внутри канала и TikTok-ссылки**: серверные фильтры (сортировка, дата, длительность), **Поиск внутри канала...**, кнопки **Играть аудио / видео** в диалоге ссылки и передача всех HTTP-заголовков/cookies в `mpv` для TikTok и других сайтов
+- **YouTube Music: Текст песни, Настроения и жанры, Исполнитель, бесшовный автопереход**: просмотр текста песни (`Lyrics`), выбор настроений и жанров, страница исполнителя, фоновая подгрузка следующей страницы на предпоследнем треке во всех списках и Авторадио в конце списка YTM
+
 ### Что нового в версии 1.9.6 (**AccessTube**):
 - **Новое название — AccessTube**: отражает единую работу с YouTube и YouTube Music
 - **Меню «YouTube», Прямые трансляции и живые заголовки**: разделы YouTube вынесены в отдельное меню **YouTube** (добавлены **YouTube: Прямые трансляции**), меню **Вид** оставлено для Сортировки, Фильтра списка и Истории поиска, а заголовок над списком динамически меняется под открытый поиск или раздел
@@ -17,6 +23,12 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.0.0 yenilikleri (**AccessTube**):
+- **`AccessTube.exe` ve Tam `locales` Klasörü**: uygulama artık `AccessTube.exe` (`AccessTube-windows-x64.zip`) olarak paketlenir ve 9 dil dosyasının tümü doğrudan `.exe` yanındaki `locales` klasörüne kopyalanır
+- **İki Bağımsız Sekme (`YouTube` ve `YouTube Music`)**: `Ctrl+Tab` veya **Görünüm → Sekme Değiştir**; ayrı arama, liste, `Backspace` geçmişi, işaretleme, Favoriler ve Geçmiş
+- **YouTube Arama Filtreleri, Kanal İçi Arama ve Dış Bağlantılar**: sıralama/tarih/süre filtreleri, **Kanal İçinde Ara...**, URL penceresinde doğrudan oynatma ve TikTok gibi bağlantılar için tam `mpv` HTTP üstbilgisi desteği
+- **Şarkı Sözleri, Ruh Halleri/Türler, Sanatçı Sayfası ve Kesintisiz Oynatma**: tüm listelerde sondan ikinci parçada otomatik sonraki sayfayı yükleme ve YTM listesi sonunda Otomatik Radyo
+
 ### Sürüm 1.9.6 yenilikleri (**AccessTube**):
 - **Yeni Uygulama Adı — AccessTube**: YouTube ve YouTube Music deneyimini birlikte yansıtan sade ve güvenli ad
 - **Ayrı YouTube Menüsü, Canlı Yayınlar ve Dinamik Başlıklar**: YouTube bölümleri **YouTube** menüsüne taşındı (**YouTube: Canlı Yayınlar** eklendi), **Görünüm** yalnızca Sıralama, Filtre ve Arama Geçmişi için bırakıldı; liste başlığı açık bölüme veya aramaya göre değişir
@@ -35,6 +47,12 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.0.0 (**AccessTube**):
+- **Dedicated `AccessTube.exe` & Populated `locales` Folder**: builds as `AccessTube.exe` (`AccessTube-windows-x64.zip`) with all 9 language JSON files placed directly in `locales/` next to the executable
+- **Dual Independent Tabs (`YouTube` & `YouTube Music`)**: switch with `Ctrl+Tab` or **View → Switch Tab**; each tab keeps its own search bar, types, list, `Backspace` history, mark mode, and separate Favorites / History (and active sections are marked in menus)
+- **YouTube Search Filters, Search in Channel & Improved External URL Playback**: server-side sort/date/duration filters, **Search in Channel...**, direct **Play Audio / Video** buttons in Open URL, and full `mpv` HTTP header/Cookie forwarding for TikTok and other external sites
+- **YouTube Music Lyrics, Moods & Genres, Artist View & Autoplay**: added track **Lyrics**, **Moods & Genres...**, artist browsing, automatic penultimate-track pagination across all lists, and Autoplay Radio when a YTM list finishes
+
 ### What's new in v1.9.6 (**AccessTube**):
 - **Rebranded to AccessTube**: clearer accessible name covering both YouTube and YouTube Music
 - **New Top-Level YouTube Menu, Live Streams & Dynamic Headers**: YouTube sections now live in a dedicated **YouTube** menu (including new **YouTube: Live Streams**), **View** focuses on Sorting, List Filter, and Search History, and the list heading dynamically updates to match the open view or search
@@ -53,6 +71,12 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.0.0 versiyasındakı yeniliklər (**AccessTube**):
+- **`AccessTube.exe` və Tam `locales` Qovluğu**: proqram `AccessTube.exe` (`AccessTube-windows-x64.zip`) kimi yığılır və bütün 9 dil faylı birbaşa `.exe` yanındakı `locales` qovluğuna yerləşdirilir
+- **İki Müstəqil Vərəq (`YouTube` və `YouTube Music`)**: `Ctrl+Tab` ilə keçid; hər vərəqdə ayrı axtarış, siyahı, `Backspace` tarixçəsi, işarələmə, Sevimlilər və Tarixçə
+- **YouTube Axtarış Süzgəcləri, Kanal Daxilində Axtarış və Xarici Keçidlər**: tarix/müddət/sıralama süzgəcləri, **Kanal Daxilində Axtar...**, link pəncərəsində birbaşa oxutma və TikTok kimi saytlar üçün tam `mpv` başlıq dəstəyi
+- **Mahnı Sözləri, Əhval və Janrlar, İfaçı Səhifəsi və Avtoradio**: bütün siyahılarda sondan əvvəlki trekdə növbəti səhifənin avtomatik yüklənməsi və YTM siyahısı bitdikdə Avtoradio
+
 ### 1.9.6 versiyasındakı yeniliklər (**AccessTube**):
 - **Yeni Ad — AccessTube**: YouTube və YouTube Music funksiyalarını birləşdirən əlçatan ad
 - **Ayrı YouTube Menyusu, Canlı Yayımlar və Dinamik Başlıqlar**: YouTube bölmələri ayrı **YouTube** menyusuna keçirildi (**YouTube: Canlı Yayımlar** əlavə olundu), **Görünüş** menyusu Sıralama, Süzgəc və Axtarış tarixçəsinə fokuslanır, siyahı başlığı isə açılan bölməyə uyğun yenilənir

@@ -1657,10 +1657,14 @@ class OpenUrlDialog(wx.Dialog):
 
         btn_row = wx.BoxSizer(wx.HORIZONTAL)
         open_btn = wx.Button(panel, wx.ID_OK, label=_("openurl.open_btn"))
+        play_audio_btn = wx.Button(panel, label=_("openurl.play_audio_btn"))
+        play_video_btn = wx.Button(panel, label=_("openurl.play_video_btn"))
         dl_audio_btn = wx.Button(panel, label=_("openurl.dl_audio_btn"))
         dl_video_btn = wx.Button(panel, label=_("openurl.dl_video_btn"))
         cancel_btn = wx.Button(panel, wx.ID_CANCEL, label=_("common.cancel"))
         btn_row.Add(open_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(play_audio_btn, 0, wx.RIGHT, 6)
+        btn_row.Add(play_video_btn, 0, wx.RIGHT, 6)
         btn_row.Add(dl_audio_btn, 0, wx.RIGHT, 6)
         btn_row.Add(dl_video_btn, 0, wx.RIGHT, 6)
         btn_row.AddStretchSpacer(1)
@@ -1679,6 +1683,8 @@ class OpenUrlDialog(wx.Dialog):
 
         self.url_ctrl.Bind(wx.EVT_TEXT_ENTER, lambda _e: _finish("open"))
         open_btn.Bind(wx.EVT_BUTTON, lambda _e: _finish("open"))
+        play_audio_btn.Bind(wx.EVT_BUTTON, lambda _e: _finish("play_audio"))
+        play_video_btn.Bind(wx.EVT_BUTTON, lambda _e: _finish("play_video"))
         dl_audio_btn.Bind(wx.EVT_BUTTON, lambda _e: _finish("download_audio"))
         dl_video_btn.Bind(wx.EVT_BUTTON, lambda _e: _finish("download_video"))
         self.url_ctrl.SetFocus()
@@ -2926,3 +2932,203 @@ class PlaylistPrivacyDialog(wx.Dialog):
         idx = self.privacy_choice.GetSelection()
         priv = self.PRIVACY_CODES[idx] if 0 <= idx < len(self.PRIVACY_CODES) else "PRIVATE"
         return priv, self.desc_txt.GetValue().strip()
+
+
+class LyricsDialog(wx.Dialog):
+    """Accessible dialog to display song lyrics from YouTube Music."""
+
+    def __init__(self, parent: wx.Window, yt: YouTubeService, url: str, title: str, auth_client=None) -> None:
+        super().__init__(
+            parent,
+            title=_("ytm.lyrics_title", title=title),
+            size=(580, 480),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+
+        self.text_ctrl = wx.TextCtrl(
+            p,
+            value=_("batch.loading"),
+            style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2,
+        )
+        self.text_ctrl.SetName(_("ytm.lyrics_title", title=title))
+        vbox.Add(self.text_ctrl, 1, wx.ALL | wx.EXPAND, 12)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        copy_btn = wx.Button(p, label=_("details.copy_all"))
+        close_btn = wx.Button(p, wx.ID_CLOSE, label=_("details.close"))
+        btns.Add(copy_btn, 0)
+        btns.AddStretchSpacer(1)
+        btns.Add(close_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 12)
+
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+        self.SetEscapeId(wx.ID_CLOSE)
+
+        copy_btn.Bind(wx.EVT_BUTTON, lambda _e: copy_text_to_clipboard(self.text_ctrl.GetValue()))
+        close_btn.Bind(wx.EVT_BUTTON, lambda _e: self.EndModal(wx.ID_CLOSE))
+        self.text_ctrl.SetFocus()
+
+        def _worker() -> None:
+            try:
+                txt, footer = yt.fetch_ytm_lyrics(url, auth_client=auth_client)
+                body = f"{txt}\r\n\r\n{footer}".strip() if txt else _("ytm.lyrics_unavailable")
+            except Exception as exc:
+                body = str(exc)
+            wx.CallAfter(self._apply_lyrics, body)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _apply_lyrics(self, body: str) -> None:
+        if not self:
+            return
+        self.text_ctrl.SetValue(body.replace("\n", "\r\n"))
+        self.text_ctrl.SetInsertionPoint(0)
+        speaker.say(_("ytm.lyrics_loaded"), category="actions")
+
+
+class SearchFiltersDialog(wx.Dialog):
+    """Accessible server-side YouTube search filter dialog (Sort, Upload Date, Duration)."""
+
+    SORT_CODES = ("relevance", "date", "views", "rating")
+    DATE_CODES = ("any", "hour", "today", "week", "month", "year")
+    DUR_CODES = ("any", "short", "medium", "long")
+
+    def __init__(self, parent: wx.Window, current_filters: dict[str, str] | None = None) -> None:
+        super().__init__(
+            parent,
+            title=_("search.filters_title"),
+            size=(440, 260),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        cur = current_filters or {}
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        grid = wx.FlexGridSizer(cols=2, vgap=10, hgap=10)
+        grid.AddGrowableCol(1, 1)
+
+        grid.Add(wx.StaticText(p, label=_("search.filter_sort_label")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.sort_choice = wx.Choice(p, choices=[_(f"search.filter_sort.{c}") for c in self.SORT_CODES])
+        s_val = str(cur.get("sort_by") or "relevance").lower()
+        self.sort_choice.SetSelection(self.SORT_CODES.index(s_val) if s_val in self.SORT_CODES else 0)
+        grid.Add(self.sort_choice, 1, wx.EXPAND)
+
+        grid.Add(wx.StaticText(p, label=_("search.filter_date_label")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.date_choice = wx.Choice(p, choices=[_(f"search.filter_date.{c}") for c in self.DATE_CODES])
+        d_val = str(cur.get("upload_date") or "any").lower()
+        self.date_choice.SetSelection(self.DATE_CODES.index(d_val) if d_val in self.DATE_CODES else 0)
+        grid.Add(self.date_choice, 1, wx.EXPAND)
+
+        grid.Add(wx.StaticText(p, label=_("search.filter_dur_label")), 0, wx.ALIGN_CENTER_VERTICAL)
+        self.dur_choice = wx.Choice(p, choices=[_(f"search.filter_dur.{c}") for c in self.DUR_CODES])
+        du_val = str(cur.get("duration") or "any").lower()
+        self.dur_choice.SetSelection(self.DUR_CODES.index(du_val) if du_val in self.DUR_CODES else 0)
+        grid.Add(self.dur_choice, 1, wx.EXPAND)
+
+        vbox.Add(grid, 0, wx.ALL | wx.EXPAND, 14)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        reset_btn = wx.Button(p, label=_("search.filters_reset"))
+        ok_btn = wx.Button(p, wx.ID_OK, label=_("common.save"))
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        ok_btn.SetDefault()
+        btns.Add(reset_btn, 0)
+        btns.AddStretchSpacer(1)
+        btns.Add(ok_btn, 0, wx.RIGHT, 8)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM | wx.EXPAND, 14)
+
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+
+        def _on_reset(_e: wx.CommandEvent) -> None:
+            self.sort_choice.SetSelection(0)
+            self.date_choice.SetSelection(0)
+            self.dur_choice.SetSelection(0)
+
+        reset_btn.Bind(wx.EVT_BUTTON, _on_reset)
+        self.sort_choice.SetFocus()
+
+    def get_filters(self) -> dict[str, str]:
+        return {
+            "sort_by": self.SORT_CODES[max(0, self.sort_choice.GetSelection())],
+            "upload_date": self.DATE_CODES[max(0, self.date_choice.GetSelection())],
+            "duration": self.DUR_CODES[max(0, self.dur_choice.GetSelection())],
+        }
+
+
+class YtmMoodsDialog(wx.Dialog):
+    """Accessible dialog for choosing a YouTube Music Mood / Genre category."""
+
+    def __init__(self, parent: wx.Window, yt: YouTubeService, auth_client=None) -> None:
+        super().__init__(
+            parent,
+            title=_("menu.ytm.moods"),
+            size=(460, 420),
+            style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER,
+        )
+        self.categories: list[tuple[str, str, str]] = []
+        self.selected: tuple[str, str, str] | None = None
+
+        p = wx.Panel(self)
+        vbox = wx.BoxSizer(wx.VERTICAL)
+        self.status_lbl = wx.StaticText(p, label=_("batch.loading"))
+        vbox.Add(self.status_lbl, 0, wx.ALL, 10)
+
+        self.listbox = wx.ListBox(p, style=wx.LB_SINGLE)
+        self.listbox.SetName(_("menu.ytm.moods"))
+        vbox.Add(self.listbox, 1, wx.LEFT | wx.RIGHT | wx.EXPAND, 10)
+
+        btns = wx.BoxSizer(wx.HORIZONTAL)
+        btns.AddStretchSpacer(1)
+        self.open_btn = wx.Button(p, wx.ID_OK, label=_("openurl.open_btn"))
+        self.open_btn.Disable()
+        cancel_btn = wx.Button(p, wx.ID_CANCEL, label=_("common.cancel"))
+        self.open_btn.SetDefault()
+        btns.Add(self.open_btn, 0, wx.RIGHT, 8)
+        btns.Add(cancel_btn, 0)
+        vbox.Add(btns, 0, wx.ALL | wx.EXPAND, 10)
+
+        p.SetSizer(vbox)
+        apply_theme(self)
+        self.CentreOnParent()
+
+        self.listbox.Bind(wx.EVT_LISTBOX_DCLICK, lambda _e: self._on_pick())
+        self.open_btn.Bind(wx.EVT_BUTTON, lambda _e: self._on_pick())
+
+        def _worker() -> None:
+            try:
+                cats = yt.fetch_ytm_moods_categories(auth_client=auth_client)
+                wx.CallAfter(self._on_loaded, cats, None)
+            except Exception as exc:
+                wx.CallAfter(self._on_loaded, [], str(exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    def _on_loaded(self, cats: list[tuple[str, str, str]], err: str | None) -> None:
+        if not self:
+            return
+        if err:
+            self.status_lbl.SetLabel(err)
+            return
+        self.categories = cats
+        self.listbox.Clear()
+        for lbl, _bid, _prms in cats:
+            self.listbox.Append(lbl)
+        if cats:
+            self.listbox.SetSelection(0)
+            self.open_btn.Enable()
+            self.status_lbl.SetLabel(_("main.status.found", count=len(cats)))
+            self.listbox.SetFocus()
+        else:
+            self.status_lbl.SetLabel(_("batch.empty"))
+
+    def _on_pick(self) -> None:
+        sel = self.listbox.GetSelection()
+        if 0 <= sel < len(self.categories):
+            self.selected = self.categories[sel]
+            self.EndModal(wx.ID_OK)

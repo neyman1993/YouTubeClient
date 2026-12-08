@@ -83,6 +83,7 @@ class AuthAndSubscriptionsService:
             "duration_sec": it.duration_sec,
             "published": it.published,
             "item_type": it.item_type,
+            "tab": it.source_tab,
         }
 
     @staticmethod
@@ -101,6 +102,7 @@ class AuthAndSubscriptionsService:
             duration_sec=float(item.get("duration_sec") or 0.0),
             published=str(item.get("published") or ""),
             item_type=str(item.get("item_type") or "video"),
+            source_tab=str(item.get("tab") or ""),
         )
 
     # ------------------------------------------------------------------
@@ -148,28 +150,48 @@ class AuthAndSubscriptionsService:
 
     def save_watch_history(self) -> None:
         WATCH_HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-        payload = [self._video_to_dict(it) for it in self.watch_history[:200]]
+        payload = [self._video_to_dict(it) for it in self.watch_history[:400]]
         WATCH_HISTORY_FILE.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    def record_watch_history(self, item: VideoItem) -> None:
+    @staticmethod
+    def _infer_tab(item: VideoItem) -> str:
+        t = (getattr(item, "source_tab", "") or "").strip().lower()
+        if t in ("yt", "ytm"):
+            return t
+        return "ytm" if "music.youtube.com" in (item.url or "").lower() else "yt"
+
+    def record_watch_history(self, item: VideoItem, tab: str | None = None) -> None:
         key = item.video_id or item.url
         if not key or item.item_type != "video":
             return
-        self.watch_history = [it for it in self.watch_history if (it.video_id or it.url) != key]
+        resolved_tab = (tab or self._infer_tab(item) or "yt").lower()
+        item.source_tab = resolved_tab
+        self.watch_history = [
+            it for it in self.watch_history
+            if not ((it.video_id or it.url) == key and self._infer_tab(it) == resolved_tab)
+        ]
         self.watch_history.insert(0, item)
-        self.watch_history = self.watch_history[:200]
+        self.watch_history = self.watch_history[:400]
         self.save_watch_history()
 
-    def remove_watch_history(self, video_id: str) -> None:
-        self.watch_history = [it for it in self.watch_history if (it.video_id or it.url) != video_id]
+    def remove_watch_history(self, video_id: str, tab: str | None = None) -> None:
+        self.watch_history = [
+            it for it in self.watch_history
+            if not ((it.video_id or it.url) == video_id and (tab is None or self._infer_tab(it) == tab))
+        ]
         self.save_watch_history()
 
-    def clear_watch_history(self) -> None:
-        self.watch_history.clear()
+    def clear_watch_history(self, tab: str | None = None) -> None:
+        if tab is None or tab == "all":
+            self.watch_history.clear()
+        else:
+            self.watch_history = [it for it in self.watch_history if self._infer_tab(it) != tab]
         self.save_watch_history()
 
-    def get_watch_history(self) -> list[VideoItem]:
-        return list(self.watch_history)
+    def get_watch_history(self, tab: str | None = None) -> list[VideoItem]:
+        if tab is None or tab == "all":
+            return list(self.watch_history)
+        return [it for it in self.watch_history if self._infer_tab(it) == tab]
 
     def load_resume_positions(self) -> dict[str, float]:
         self.resume_positions = {}
@@ -379,20 +401,29 @@ class AuthAndSubscriptionsService:
         self.search_history.clear()
         self.save_search_history()
 
-    def get_favorites(self) -> list[VideoItem]:
-        return list(reversed(list(self.favorites.values())))
+    def get_favorites(self, tab: str | None = None) -> list[VideoItem]:
+        items = list(reversed(list(self.favorites.values())))
+        if tab is None or tab == "all":
+            return items
+        return [it for it in items if self._infer_tab(it) == tab]
 
-    def is_favorite(self, video_id: str) -> bool:
-        return bool(video_id and video_id in self.favorites)
+    def is_favorite(self, video_id: str, tab: str | None = None) -> bool:
+        if not video_id or video_id not in self.favorites:
+            return False
+        if tab is None or tab == "all":
+            return True
+        return self._infer_tab(self.favorites[video_id]) == tab
 
-    def toggle_favorite(self, item: VideoItem) -> bool:
+    def toggle_favorite(self, item: VideoItem, tab: str | None = None) -> bool:
         vid = item.video_id
         if not vid:
             return False
-        if vid in self.favorites:
+        resolved_tab = (tab or self._infer_tab(item) or "yt").lower()
+        if vid in self.favorites and self._infer_tab(self.favorites[vid]) == resolved_tab:
             del self.favorites[vid]
             self.save_favorites()
             return False
+        item.source_tab = resolved_tab
         self.favorites[vid] = item
         self.save_favorites()
         return True

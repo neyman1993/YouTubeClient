@@ -1,4 +1,4 @@
-"""Build a self-contained portable Windows folder in dist/YouTubeClient."""
+"""Build a self-contained portable Windows folder in dist/AccessTube."""
 from __future__ import annotations
 
 import shutil
@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DIST_APP = ROOT / "dist" / "YouTubeClient"
+DIST_APP = ROOT / "dist" / "AccessTube"
 
 
 def _write_version_file(target_path: Path) -> None:
@@ -40,9 +40,9 @@ def _write_version_file(target_path: Path) -> None:
             StringStruct('CompanyName', 'Neyman Agayev'),
             StringStruct('FileDescription', 'AccessTube - Accessible Portable YouTube & Music Client'),
             StringStruct('FileVersion', '{ver_str}'),
-            StringStruct('InternalName', 'YouTubeClient'),
+            StringStruct('InternalName', 'AccessTube'),
             StringStruct('LegalCopyright', 'Neyman Agayev (neyman.agayev@gmail.com)'),
-            StringStruct('OriginalFilename', 'YouTubeClient.exe'),
+            StringStruct('OriginalFilename', 'AccessTube.exe'),
             StringStruct('ProductName', 'AccessTube'),
             StringStruct('ProductVersion', '{APP_VERSION}'),
           ]
@@ -68,7 +68,7 @@ def main() -> None:
         "--onedir",
         "--windowed",
         "--name",
-        "YouTubeClient",
+        "AccessTube",
         "--version-file",
         str(ver_file),
         "--add-data",
@@ -95,9 +95,12 @@ def main() -> None:
     finally:
         ver_file.unlink(missing_ok=True)
 
-    # Copy portable bin/ and docs/ directories right next to YouTubeClient.exe
-    for folder_name in ("bin", "docs"):
-        src_dir = ROOT / folder_name if folder_name == "bin" else ROOT / "app" / "docs"
+    # Copy portable bin/, docs/, and all built-in locales/ JSON files right next to AccessTube.exe
+    for folder_name, src_dir in (
+        ("bin", ROOT / "bin"),
+        ("docs", ROOT / "app" / "docs"),
+        ("locales", ROOT / "app" / "locales"),
+    ):
         dst_dir = DIST_APP / folder_name
         if dst_dir.exists():
             shutil.rmtree(dst_dir)

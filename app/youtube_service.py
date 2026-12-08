@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -33,6 +34,7 @@ class VideoItem:
     item_type: str = "video"  # video | playlist | channel
     published_ts: float = 0.0
     set_video_id: str = ""
+    source_tab: str = ""  # "" | "yt" | "ytm"
 
 
 @dataclass
@@ -853,9 +855,10 @@ class YouTubeService:
         page_size: int,
         auth_client: Any | None = None,
         gl: str | None = None,
+        browse_params: str | None = None,
     ) -> tuple[list[VideoItem], bool]:
         target_count = page_size if page_size > 0 else 200
-        key = (f"{browse_id}:{gl or 'AUTO'}", "ytm_browse", start)
+        key = (f"{browse_id}:{browse_params or ''}:{gl or 'AUTO'}", "ytm_browse", start)
         items: list[VideoItem] = []
         next_tok: str | None = None
         if start > 1 and key in self._search_state:
@@ -869,7 +872,10 @@ class YouTubeService:
 
         while len(items) < target_count and (first_call or next_tok):
             if first_call:
-                data = self._post_ytm("browse", {"browseId": browse_id}, auth_client=auth_client, gl=gl)
+                payload: dict[str, Any] = {"browseId": browse_id}
+                if browse_params:
+                    payload["params"] = browse_params
+                data = self._post_ytm("browse", payload, auth_client=auth_client, gl=gl)
                 first_call = False
             else:
                 data = self._post_ytm(
@@ -914,7 +920,7 @@ class YouTubeService:
             leftover = items[page_size:]
             has_more = bool(leftover or next_tok)
             if has_more:
-                self._search_state[(f"{browse_id}:{gl or 'AUTO'}", "ytm_browse", start + len(out))] = (leftover, next_tok)
+                self._search_state[(f"{browse_id}:{browse_params or ''}:{gl or 'AUTO'}", "ytm_browse", start + len(out))] = (leftover, next_tok)
             return out, has_more
         return items, False
 
@@ -985,11 +991,12 @@ class YouTubeService:
         start: int = 1,
         limit: int | None = None,
         auth_client: Any | None = None,
+        browse_params: str | None = None,
     ) -> tuple[list[VideoItem], bool]:
         page_size = self._resolve_page_limit(limit)
         raw_countries = self.config.get("ytm_countries", default=["AUTO"]) or ["AUTO"]
         countries = [str(c).strip().upper() for c in raw_countries if str(c).strip()] or ["AUTO"]
-        if browse_id not in ("FEmusic_home", "FEmusic_explore", "FEmusic_charts") or len(countries) <= 1:
+        if browse_id not in ("FEmusic_home", "FEmusic_explore", "FEmusic_charts") or len(countries) <= 1 or browse_params:
             gl = None if countries[0] == "AUTO" else countries[0]
             return self._fetch_ytm_browse_single(
                 browse_id,
@@ -997,6 +1004,7 @@ class YouTubeService:
                 page_size=page_size,
                 auth_client=auth_client,
                 gl=gl,
+                browse_params=browse_params,
             )
 
         key = (f"{browse_id}:{'+'.join(countries)}", "ytm_browse_multi", start)
@@ -1084,23 +1092,117 @@ class YouTubeService:
             return window[:page_size], has_more
         return window, False
 
+    def fetch_ytm_moods_categories(
+        self,
+        auth_client: Any | None = None,
+    ) -> list[tuple[str, str, str]]:
+        """Return [(label, browse_id, params)] from YouTube Music Moods & Genres."""
+        from app.innertube_client import _iter_dicts
+
+        raw_countries = self.config.get("ytm_countries", default=["AUTO"]) or ["AUTO"]
+        gl = None if str(raw_countries[0]).upper() == "AUTO" else str(raw_countries[0]).upper()
+        data = self._post_ytm("browse", {"browseId": "FEmusic_moods_and_genres"}, auth_client=auth_client, gl=gl)
+        out: list[tuple[str, str, str]] = []
+        seen: set[tuple[str, str]] = set()
+        for d in _iter_dicts(data):
+            nb = d.get("musicNavigationButtonRenderer")
+            if not isinstance(nb, dict):
+                continue
+            lbl = self._text_of(nb.get("buttonText")).strip()
+            be = (nb.get("clickCommand") or {}).get("browseEndpoint") or {}
+            bid = str(be.get("browseId") or "").strip()
+            prms = str(be.get("params") or "").strip()
+            if lbl and bid and (bid, prms) not in seen:
+                seen.add((bid, prms))
+                out.append((lbl, bid, prms))
+        return out
+
+    def fetch_ytm_lyrics(
+        self,
+        video_url_or_id: str,
+        auth_client: Any | None = None,
+    ) -> tuple[str, str]:
+        """Fetch (lyrics_text, source_footer) for a YTM track via InnerTube next -> MPLYt browse."""
+        from app.innertube_client import _iter_dicts
+
+        vid = extract_video_id(video_url_or_id)
+        if not vid:
+            return "", ""
+        next_data = self._post_ytm("next", {"videoId": vid, "isAudioOnly": True}, auth_client=auth_client)
+        lyrics_bid = ""
+        for d in _iter_dicts(next_data):
+            tr = d.get("tabRenderer")
+            if isinstance(tr, dict):
+                be = (tr.get("endpoint") or {}).get("browseEndpoint") or {}
+                bid = str(be.get("browseId") or "")
+                if bid.startswith("MPLYt"):
+                    lyrics_bid = bid
+                    break
+        if not lyrics_bid:
+            return "", ""
+        br_data = self._post_ytm("browse", {"browseId": lyrics_bid}, auth_client=auth_client)
+        for d in _iter_dicts(br_data):
+            mdsr = d.get("musicDescriptionShelfRenderer")
+            if isinstance(mdsr, dict):
+                txt = self._text_of(mdsr.get("description")).strip()
+                footer = self._text_of(mdsr.get("footer")).strip()
+                if txt:
+                    return txt, footer
+        return "", ""
+
+    @staticmethod
+    def build_yt_search_sp(search_type: str = "video", filters: dict[str, str] | None = None) -> str:
+        """Encode InnerTube Search protobuf `sp` from search_type + optional sort_by / upload_date / duration."""
+        f = filters or {}
+        sort_by = str(f.get("sort_by") or "relevance").lower()
+        upload_date = str(f.get("upload_date") or "any").lower()
+        duration = str(f.get("duration") or "any").lower()
+
+        sort_map = {"relevance": 0, "rating": 1, "date": 2, "views": 3}
+        date_map = {"hour": 1, "today": 2, "week": 3, "month": 4, "year": 5}
+        type_map = {"video": 1, "channel": 2, "playlist": 3}
+        dur_map = {"short": 1, "long": 2, "medium": 3}
+
+        has_extra = (sort_map.get(sort_by, 0) != 0) or (upload_date in date_map) or (duration in dur_map)
+        if not has_extra:
+            return {
+                "video": "EgIQAQ==",
+                "shorts": "EgIQCQ==",
+                "channel": "EgIQAg==",
+                "playlist": "EgIQAw==",
+                "live": "EgJAAQ==",
+            }.get(search_type, "EgIQAQ==")
+
+        sub = bytearray()
+        if upload_date in date_map:
+            sub += bytes([0x08, date_map[upload_date]])
+        if search_type in type_map:
+            sub += bytes([0x10, type_map[search_type]])
+        elif search_type == "live":
+            sub += bytes([0x10, 1, 0x40, 1])
+        elif search_type == "shorts":
+            sub += bytes([0x10, 1])
+        if duration in dur_map:
+            sub += bytes([0x18, dur_map[duration]])
+        msg = bytearray()
+        sval = sort_map.get(sort_by, 0)
+        if sval:
+            msg += bytes([0x08, sval])
+        if sub:
+            msg += bytes([0x12, len(sub)]) + sub
+        return base64.b64encode(bytes(msg)).decode("ascii") if msg else "EgIQAQ=="
+
     def _search_innertube_paged(
         self,
         query: str,
         search_type: str,
         start: int,
         page_size: int,
+        search_filters: dict[str, str] | None = None,
     ) -> tuple[list[VideoItem], bool]:
-        params_map = {
-            "video": "EgIQAQ==",
-            "shorts": "EgIQCQ==",
-            "channel": "EgIQAg==",
-            "playlist": "EgIQAw==",
-            "live": "EgJAAQ==",
-        }
-        sp = params_map.get(search_type, "EgIQAQ==")
+        sp = self.build_yt_search_sp(search_type, search_filters)
         target_count = page_size if page_size > 0 else 200
-        key = (query, search_type, start)
+        key = (query, f"{search_type}:{sp}", start)
 
         items: list[VideoItem] = []
         next_tok: str | None = None
@@ -1187,7 +1289,7 @@ class YouTubeService:
             leftover = items[page_size:]
             has_more = bool(leftover or next_tok)
             if has_more:
-                self._search_state[(query, search_type, start + len(out))] = (leftover, next_tok)
+                self._search_state[(query, f"{search_type}:{sp}", start + len(out))] = (leftover, next_tok)
             return out, has_more
         return items, False
 
@@ -1197,6 +1299,7 @@ class YouTubeService:
         search_type: str = "video",
         start: int = 1,
         limit: int | None = None,
+        search_filters: dict[str, str] | None = None,
     ) -> tuple[list[VideoItem], bool]:
         page_size = self._resolve_page_limit(limit)
         q = query.strip()
@@ -1225,7 +1328,9 @@ class YouTubeService:
 
         if search_type in ("video", "shorts", "channel", "playlist", "live"):
             try:
-                it_items, it_more = self._search_innertube_paged(q, search_type, start=start, page_size=page_size)
+                it_items, it_more = self._search_innertube_paged(
+                    q, search_type, start=start, page_size=page_size, search_filters=search_filters
+                )
                 if it_items or start > 1:
                     return it_items, it_more
             except Exception:
@@ -1454,6 +1559,93 @@ class YouTubeService:
     def fetch_channel_playlists(self, channel_url_or_id: str, limit: int = 40) -> list[VideoItem]:
         items, _more = self.fetch_channel_playlists_paged(channel_url_or_id, start=1, limit=limit)
         return items
+
+    def _resolve_channel_id(self, channel_url_or_id: str) -> str:
+        s = (channel_url_or_id or "").strip()
+        m_uc = re.search(r"(UC[A-Za-z0-9_-]{20,})", s)
+        if m_uc:
+            return m_uc.group(1)
+        url = s if s.startswith("http") else f"https://www.youtube.com/{s.lstrip('/')}"
+        try:
+            r = self._http.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+            if r.ok:
+                m = re.search(r'"browseId":"(UC[A-Za-z0-9_-]{20,})"', r.text) or re.search(r'"channelId":"(UC[A-Za-z0-9_-]{20,})"', r.text)
+                if m:
+                    return m.group(1)
+        except Exception:
+            pass
+        return ""
+
+    def search_channel_paged(
+        self,
+        channel_url_or_id: str,
+        query: str,
+        start: int = 1,
+        limit: int | None = None,
+    ) -> tuple[list[VideoItem], bool]:
+        """Search videos inside a specific YouTube channel via InnerTube browse."""
+        from app.innertube_client import _extract_videos_from_browse, _iter_dicts
+
+        q = (query or "").strip()
+        if not q:
+            return [], False
+        cid = self._resolve_channel_id(channel_url_or_id)
+        if not cid:
+            return [], False
+        page_size = self._resolve_page_limit(limit)
+        target_count = page_size if page_size > 0 else 100
+        key = (cid, f"ch_search:{q}", start)
+        items: list[VideoItem] = []
+        next_tok: str | None = None
+        if start > 1 and key in self._search_state:
+            buffered, next_tok = self._search_state.pop(key)
+            items.extend(buffered)
+        elif start > 1:
+            return [], False
+
+        seen_ids = {it.video_id for it in items if it.video_id}
+        first_call = (start == 1 and not items)
+        ctx = {"client": {"clientName": "WEB", "clientVersion": "2.20250101.00.00", "hl": "en", "gl": "US"}}
+
+        while len(items) < target_count and (first_call or next_tok):
+            if first_call:
+                first_call = False
+                payload: dict[str, Any] = {
+                    "context": ctx,
+                    "browseId": cid,
+                    "params": "EgZzZWFyY2jyBgQKAloA",
+                    "query": q,
+                }
+            else:
+                payload = {"context": ctx, "continuation": str(next_tok)}
+            resp = self._http.post("https://www.youtube.com/youtubei/v1/browse", json=payload, timeout=15)
+            resp.raise_for_status()
+            data = resp.json()
+            batch = _extract_videos_from_browse(data, limit=target_count * 2)
+            added = 0
+            for it in batch:
+                if it.video_id and it.video_id not in seen_ids:
+                    seen_ids.add(it.video_id)
+                    items.append(it)
+                    added += 1
+            cand: str | None = None
+            for d in _iter_dicts(data):
+                cir = d.get("continuationItemRenderer")
+                if isinstance(cir, dict):
+                    t = ((cir.get("continuationEndpoint") or {}).get("continuationCommand") or {}).get("token")
+                    if t:
+                        cand = str(t)
+                        break
+            next_tok = cand if (cand and added > 0 and cand != next_tok) else None
+
+        if page_size > 0:
+            out = items[:page_size]
+            leftover = items[page_size:]
+            has_more = bool(leftover or next_tok)
+            if has_more:
+                self._search_state[(cid, f"ch_search:{q}", start + len(out))] = (leftover, next_tok)
+            return out, has_more
+        return items, False
 
     def fetch_shorts_feed_paged(
         self,

@@ -54,7 +54,7 @@ def _check_app_updates_web_fallback(channel: str, timeout: int) -> AppUpdateResu
     """Fallback updater using github.com web endpoints (not subject to api.github.com 60/hr limit)."""
     import xml.etree.ElementTree as ET
 
-    headers = {"User-Agent": f"YouTubeClient/{APP_VERSION}"}
+    headers = {"User-Agent": f"AccessTube/{APP_VERSION}"}
     tag = ""
     raw_notes = ""
 
@@ -120,7 +120,7 @@ def _check_app_updates_web_fallback(channel: str, timeout: int) -> AppUpdateResu
     except Exception:
         pass
     if not dl_url:
-        dl_url = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/YouTubeClient-windows-x64.zip"
+        dl_url = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/AccessTube-windows-x64.zip"
 
     try:
         r_notes = requests.get(
@@ -146,7 +146,7 @@ def _check_app_updates_web_fallback(channel: str, timeout: int) -> AppUpdateResu
 
 
 def check_app_updates(channel: str = "stable", timeout: int = 15) -> AppUpdateResult:
-    headers = {"User-Agent": f"YouTubeClient/{APP_VERSION}", "Accept": "application/vnd.github+json"}
+    headers = {"User-Agent": f"AccessTube/{APP_VERSION}", "Accept": "application/vnd.github+json"}
     url = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=10"
     try:
         resp = requests.get(url, headers=headers, timeout=timeout)
@@ -210,13 +210,13 @@ def check_app_updates(channel: str = "stable", timeout: int = 15) -> AppUpdateRe
 
 
 def _find_extracted_app_root(extract_dir: Path) -> Path:
-    """Locate the folder containing YouTubeClient.exe inside an unpacked release archive."""
-    if (extract_dir / "YouTubeClient.exe").is_file():
+    """Locate the folder containing AccessTube.exe inside an unpacked release archive."""
+    if (extract_dir / "AccessTube.exe").is_file():
         return extract_dir
     for child in extract_dir.iterdir():
-        if child.is_dir() and (child / "YouTubeClient.exe").is_file():
+        if child.is_dir() and (child / "AccessTube.exe").is_file():
             return child
-    raise RuntimeError("Invalid release archive: YouTubeClient.exe not found inside package.")
+    raise RuntimeError("Invalid release archive: AccessTube.exe not found inside package.")
 
 
 def build_self_update_script(
@@ -228,7 +228,7 @@ def build_self_update_script(
     relaunch: bool = True,
 ) -> Path:
     """Create a detached Windows cmd script to apply portable update after app exit."""
-    script_path = Path(tempfile.gettempdir()) / f"ytclient_selfupdate_{pid}.cmd"
+    script_path = Path(tempfile.gettempdir()) / f"accesstube_selfupdate_{pid}.cmd"
     wait_block = [
         ":waitloop",
         'tasklist /FI "PID eq %PID%" 2>nul | find /I "%PID%" >nul',
@@ -293,7 +293,7 @@ def download_and_extract_app_update(
     extract_dir = tmp_root / "extracted"
     extract_dir.mkdir(parents=True, exist_ok=True)
 
-    headers = {"User-Agent": f"YouTubeClient/{APP_VERSION}"}
+    headers = {"User-Agent": f"AccessTube/{APP_VERSION}"}
     with requests.get(download_url, headers=headers, stream=True, timeout=60) as resp:
         resp.raise_for_status()
         total = int(resp.headers.get("Content-Length") or 0)

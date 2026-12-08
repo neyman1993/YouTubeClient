@@ -518,6 +518,10 @@ class SettingsDialog(wx.Dialog):
         self.pb_sync_history_cb.SetValue(bool(self.config.get("playback", "sync_watch_history", default=False)))
         vbox.Add(self.pb_sync_history_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
 
+        self.pb_ytm_autoplay_cb = wx.CheckBox(page, label=_("settings.pb_ytm_autoplay_radio"))
+        self.pb_ytm_autoplay_cb.SetValue(bool(self.config.get("playback", "ytm_autoplay_radio", default=True)))
+        vbox.Add(self.pb_ytm_autoplay_cb, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 6)
+
         self.audio_lang_panel = wx.Panel(page)
         al_row = wx.BoxSizer(wx.HORIZONTAL)
         al_row.Add(wx.StaticText(self.audio_lang_panel, label=_("settings.pb_audio_lang")), 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 8)
@@ -1210,6 +1214,7 @@ class SettingsDialog(wx.Dialog):
         pb["audio_track_lang"] = self.audio_lang_txt.GetValue().strip()
         pb["remember_audio_track"] = self.pb_remember_track_cb.GetValue()
         pb["sync_watch_history"] = self.pb_sync_history_cb.GetValue()
+        pb["ytm_autoplay_radio"] = self.pb_ytm_autoplay_cb.GetValue()
         dev_sel = self.audio_device_choice.GetSelection()
         pb["audio_device"] = (
             self._audio_devices[dev_sel][0]

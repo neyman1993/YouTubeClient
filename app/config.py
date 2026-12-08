@@ -137,6 +137,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "repeat_mode": "off",  # off | one | all
         "shuffle": False,
         "sync_watch_history": False,
+        "ytm_autoplay_radio": True,
     },
     "logging": {
         "error_log_enabled": False,

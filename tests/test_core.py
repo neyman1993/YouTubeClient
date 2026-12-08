@@ -211,9 +211,17 @@ def test_ui_frame_and_dialogs_construct(tmp_path: Path, monkeypatch) -> None:
         assert frame.video_panel.AcceptsFocusFromKeyboard() is False
         assert not frame.video_panel.IsShown()
 
-        # Verify clean Tab focusable controls on root_panel
-        focusable = [w for w in frame.root_panel.GetChildren() if w.AcceptsFocusFromKeyboard()]
-        assert focusable == [frame.search_ctrl, frame.search_type_choice, frame.search_btn, frame.results_list]
+        # Verify clean Tab focusable controls on root_panel & active YouTube tab
+        focusable_root = [w for w in frame.root_panel.GetChildren() if w.AcceptsFocusFromKeyboard()]
+        assert focusable_root == [frame.notebook]
+        focusable_yt = [w for w in frame.tab_yt.GetChildren() if w.AcceptsFocusFromKeyboard()]
+        assert focusable_yt == [
+            frame.tab_yt.search_ctrl,
+            frame.tab_yt.search_type_choice,
+            frame.tab_yt.filters_btn,
+            frame.tab_yt.search_btn,
+            frame.tab_yt.results_list,
+        ]
 
         # Test mark mode + history Back navigation
         v1 = [VideoItem("v1", "First", "https://youtube.com/watch?v=dQw4w9WgXcQ")]
@@ -443,17 +451,17 @@ def test_innertube_cookies_and_app_updater(tmp_path: Path) -> None:
     from app.app_updater import _find_extracted_app_root, build_self_update_script
 
     ext_root = tmp_path / "ext"
-    nested = ext_root / "YouTubeClient"
+    nested = ext_root / "AccessTube"
     nested.mkdir(parents=True)
-    (nested / "YouTubeClient.exe").write_bytes(b"MZ")
+    (nested / "AccessTube.exe").write_bytes(b"MZ")
     assert _find_extracted_app_root(ext_root) == nested
-    script = build_self_update_script(99999, nested, tmp_path / "app", tmp_path / "app" / "YouTubeClient.exe", tmp_path / "tmp", relaunch=True)
+    script = build_self_update_script(99999, nested, tmp_path / "app", tmp_path / "app" / "AccessTube.exe", tmp_path / "tmp", relaunch=True)
     txt = script.read_text(encoding="utf-8")
     assert "/XD _internal data downloads ytdlp_ext _update_tmp" in txt
     assert 'start ""' in txt
     script.unlink(missing_ok=True)
 
-    script_no_restart = build_self_update_script(99999, nested, tmp_path / "app", tmp_path / "app" / "YouTubeClient.exe", tmp_path / "tmp", relaunch=False)
+    script_no_restart = build_self_update_script(99999, nested, tmp_path / "app", tmp_path / "app" / "AccessTube.exe", tmp_path / "tmp", relaunch=False)
     assert 'start ""' not in script_no_restart.read_text(encoding="utf-8")
     script_no_restart.unlink(missing_ok=True)
 
@@ -677,7 +685,7 @@ def test_v160_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import CommentItem, VideoItem
 
-    assert APP_VERSION.startswith("1.")
+    assert APP_VERSION.startswith(("1.", "2."))
 
     # 1. Watch history, resume positions, search history persistence
     monkeypatch.setattr("app.auth_service.WATCH_HISTORY_FILE", tmp_path / "watch_history.json")
@@ -992,7 +1000,7 @@ def test_v170_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem
 
-    assert APP_VERSION.startswith("1.")
+    assert APP_VERSION.startswith(("1.", "2."))
 
     # 1. Audio filter graph builder + live mpv filter / speed check
     assert build_audio_filter_string("flat", None, False) == ""
@@ -1108,7 +1116,7 @@ def test_v180_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem, parse_duration_seconds
 
-    assert APP_VERSION.startswith("1.")
+    assert APP_VERSION.startswith(("1.", "2."))
 
     # 1. Fast InnerTube search parser & duration helper & channel tabs (/streams, /shorts)
     assert parse_duration_seconds("12:34") == 754.0
@@ -1289,7 +1297,7 @@ def test_v181_features(tmp_path: Path) -> None:
     from app.ui.settings_dialog import SettingsDialog
     from app.version import APP_VERSION
 
-    assert APP_VERSION.startswith("1.")
+    assert APP_VERSION.startswith(("1.", "2."))
     assert DEFAULT_CONFIG["notifications"] == {"check_on_start": False, "show_popup": True}
 
     cfg = ConfigManager(path=tmp_path / "cfg_v181.json")
@@ -1332,7 +1340,7 @@ def test_v182_features(tmp_path: Path) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import YouTubeService
 
-    assert APP_VERSION.startswith("1.")
+    assert APP_VERSION.startswith(("1.", "2."))
     assert DEFAULT_CONFIG["playback"]["remember_position"] is False
     assert DEFAULT_CONFIG["playback"]["remember_speed"] is False
     assert DEFAULT_CONFIG["playback"]["remember_audio_track"] is False
@@ -1435,7 +1443,7 @@ def test_v183_docs_and_account_guide() -> None:
     from app.i18n import Translator
     from app.version import APP_VERSION
 
-    assert APP_VERSION.startswith("1.")
+    assert APP_VERSION.startswith(("1.", "2."))
     tr = Translator()
     docs_dir = PROJECT_ROOT / "app" / "docs"
     for lang in ("en", "ru", "tr", "az"):
@@ -1462,7 +1470,7 @@ def test_v190_features(tmp_path: Path) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import YouTubeService
 
-    assert APP_VERSION.startswith("1.")
+    assert APP_VERSION.startswith(("1.", "2."))
     assert BROWSER_CHOICES == ["firefox"]
     browsers = find_all_chromium_browsers()
     assert isinstance(browsers, list)
@@ -1556,7 +1564,7 @@ def test_v190_features(tmp_path: Path) -> None:
             mb = frame.GetMenuBar()
             titles = [mb.GetMenuLabelText(i) for i in range(mb.GetMenuCount())]
             assert any("YouTube Music" in t for t in titles)
-            assert hasattr(frame, "_open_ytm_search_dialog")
+            assert hasattr(frame, "tab_ytm") and frame.tab_ytm.search_ctrl is not None
             assert hasattr(frame, "_open_ytm_radio_for_selected")
 
             bp = BrowserPickerDialog(frame, [("Yandex Browser", r"C:\Yandex\browser.exe"), ("Chrome", r"C:\Chrome\chrome.exe")])
@@ -1586,7 +1594,7 @@ def test_v191_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import YouTubeService
 
-    assert APP_VERSION.startswith("1.9.")
+    assert APP_VERSION.startswith(("1.9.", "2."))
     assert DEFAULT_CONFIG["ytm_countries"] == ["AUTO"]
 
     cfg = ConfigManager(path=tmp_path / "cfg_v191.json")
@@ -1689,7 +1697,7 @@ def test_v192_features(tmp_path: Path, monkeypatch) -> None:
     from app.ui.main_frame import MainFrame
     from app.version import APP_VERSION
 
-    assert APP_VERSION.startswith("1.9.")
+    assert APP_VERSION.startswith(("1.9.", "2."))
     for lang in ("en", "ru", "tr", "az", "uk", "ar", "de", "fr", "es"):
         assert lang in SUPPORTED_LANGUAGES
     assert "hy" not in SUPPORTED_LANGUAGES
@@ -1729,7 +1737,7 @@ def test_v192_features(tmp_path: Path, monkeypatch) -> None:
             req_tag = i18n.t("menu.requires_google")
             ytm_items = {it.GetItemLabelText(): it.IsEnabled() for it in ytm_menu.GetMenuItems() if not it.IsSeparator()}
             assert any(req_tag in lbl and not en for lbl, en in ytm_items.items())
-            assert any(("Search" in lbl or "Поиск" in lbl) and en for lbl, en in ytm_items.items())
+            assert any(("Charts" in lbl or "Чарт" in lbl or "Home" in lbl or "Главная" in lbl) and en for lbl, en in ytm_items.items())
 
             # AccountDialog has direct Connect from Firefox button instead of Chromium DPAPI dropdown
             adlg = AccountDialog(frame, cfg, frame.auth)
@@ -1749,7 +1757,7 @@ def test_v192_features(tmp_path: Path, monkeypatch) -> None:
                 duration_str="3:47",
             )
             monkeypatch.setattr(frame, "_fetch_source_page", lambda _src, start=1, limit=100: ([single_track], False))
-            monkeypatch.setattr(frame, "_play_video_item", lambda item, audio_only=None: played_tracks.append(item))
+            monkeypatch.setattr(frame, "_play_video_item", lambda item, audio_only=None, **_kw: played_tracks.append(item))
             monkeypatch.setattr(wx, "CallAfter", lambda fn, *a, **kw: fn(*a, **kw))
             frame._load_playlist_worker(
                 "https://www.youtube.com/playlist?list=OLAK5uy_single",
@@ -1778,7 +1786,7 @@ def test_v193_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem, YouTubeService
 
-    assert APP_VERSION.startswith("1.9.")
+    assert APP_VERSION.startswith(("1.9.", "2."))
 
     # 1. Language ordering: system -> az first -> other built-ins + Arabic
     choices = i18n.get_language_choices()
@@ -1916,7 +1924,7 @@ def test_v194_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem, YouTubeService
 
-    assert APP_VERSION.startswith("1.9.")
+    assert APP_VERSION.startswith(("1.9.", "2."))
 
     # 1. Default config & hotkeys
     assert DEFAULT_CONFIG["playback"]["sync_watch_history"] is False
@@ -2084,7 +2092,7 @@ def test_v195_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem
 
-    assert APP_VERSION.startswith("1.9.")
+    assert APP_VERSION.startswith(("1.9.", "2."))
     assert DEFAULT_CONFIG["license_accepted"] is False
 
     cfg = ConfigManager(tmp_path / "cfg_v195.json")
@@ -2182,7 +2190,7 @@ def test_v196_features(tmp_path: Path, monkeypatch) -> None:
     from app.version import APP_VERSION
     from app.youtube_service import VideoItem, YouTubeService
 
-    assert APP_VERSION == "1.9.6"
+    assert APP_VERSION.startswith(("1.9.", "2."))
     assert DEFAULT_CONFIG["engine"]["check_engines_on_start"] is True
     assert DEFAULT_CONFIG["engine"]["auto_update_engines_on_start"] is False
     assert "live_feed" in DEFAULT_HOTKEYS
@@ -2219,7 +2227,7 @@ def test_v196_features(tmp_path: Path, monkeypatch) -> None:
     try:
         frame = MainFrame(cfg)
         try:
-            assert "AccessTube v1.9.6" in frame.GetTitle()
+            assert "AccessTube v" in frame.GetTitle()
             mb = frame.GetMenuBar()
             assert mb.GetMenuCount() == 6
             titles = [mb.GetMenuLabelText(i) for i in range(mb.GetMenuCount())]
@@ -2299,6 +2307,130 @@ def test_v196_features(tmp_path: Path, monkeypatch) -> None:
                 assert sdlg.engines_auto_cb.GetValue() is False
             finally:
                 sdlg.Destroy()
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
+def test_v200_features(tmp_path: Path, monkeypatch) -> None:
+    """Verify v2.0.0 AccessTube features: dual tabs, split Favorites/History, Lyrics, Moods, Search Filters, Channel Search, penultimate auto-load, and mpv HTTP headers."""
+    import json as _json
+    import wx
+
+    from app.config import DEFAULT_CONFIG, ConfigManager
+    from app.i18n import _
+    from app.player import MpvPlayer
+    from app.ui.details_dialogs import LyricsDialog, OpenUrlDialog, SearchFiltersDialog, YtmMoodsDialog
+    from app.ui.main_frame import MainFrame
+    from app.ui.settings_dialog import SettingsDialog
+    from app.version import APP_VERSION
+    from app.youtube_service import VideoItem, YouTubeService
+
+    assert APP_VERSION == "2.0.0"
+    assert DEFAULT_CONFIG["playback"]["ytm_autoplay_radio"] is True
+
+    cfg = ConfigManager(tmp_path / "cfg_v200.json")
+    cfg.set("ui_language", "en")
+    monkeypatch.setattr("app.auth_service.FAVORITES_FILE", tmp_path / "favs_v200.json")
+    monkeypatch.setattr("app.auth_service.WATCH_HISTORY_FILE", tmp_path / "hist_v200.json")
+    yt = YouTubeService(cfg)
+
+    # 1. Search Filters protobuf generation & YTM Lyrics / Moods / Channel Search parsing
+    sp_default = yt.build_yt_search_sp("video", {})
+    sp_filtered = yt.build_yt_search_sp("video", {"sort_by": "views", "upload_date": "week", "duration": "medium"})
+    assert sp_default == "EgIQAQ=="
+    assert sp_filtered != sp_default
+
+    # Mock channel search
+    ch_json = {"contents": {"twoColumnBrowseResultsRenderer": {"tabs": [{"tabRenderer": {"content": {"sectionListRenderer": {"contents": [{"itemSectionRenderer": {"contents": [{"videoRenderer": {"videoId": "chvid123456", "title": {"runs": [{"text": "Channel Mars Hit"}]}}}]}}]}}}}]}}}
+    monkeypatch.setattr(yt._http, "post", lambda *a, **kw: type("R", (), {"ok": True, "json": lambda s: ch_json, "raise_for_status": lambda s: None})())
+    ch_items, ch_more = yt.search_channel_paged("UCuAXFkgsw1L7xaCfnd5JJOw", "mars", start=1, limit=20)
+    assert len(ch_items) == 1 and ch_items[0].video_id == "chvid123456"
+    assert ch_more is False
+
+    # Mock YTM Lyrics & Moods
+    def _fake_post_ytm(ep, payload, auth_client=None, params=None, gl=None):
+        if ep == "next":
+            return {"contents": {"singleColumnMusicWatchNextResultsRenderer": {"tabbedRenderer": {"watchNextTabbedResultsRenderer": {"tabs": [{"tabRenderer": {"endpoint": {"browseEndpoint": {"browseId": "MPLYt_test"}}}}]}}}}}
+        if ep == "browse" and payload.get("browseId") == "MPLYt_test":
+            return {"contents": {"sectionListRenderer": {"contents": [{"musicDescriptionShelfRenderer": {"description": {"runs": [{"text": "Line 1\nLine 2"}]}, "footer": {"runs": [{"text": "Source: LyricTest"}]}}}]}}}
+        if ep == "browse" and payload.get("browseId") == "FEmusic_moods_and_genres":
+            return {"contents": {"b": [{"musicNavigationButtonRenderer": {"buttonText": {"runs": [{"text": "Focus"}]}, "clickCommand": {"browseEndpoint": {"browseId": "FEmusic_moods_and_genres_category", "params": "P_FOCUS"}}}}]}}
+        return {}
+
+    monkeypatch.setattr(yt, "_post_ytm", _fake_post_ytm)
+    l_txt, l_foot = yt.fetch_ytm_lyrics("dQw4w9WgXcQ")
+    assert "Line 1" in l_txt and "LyricTest" in l_foot
+    moods = yt.fetch_ytm_moods_categories()
+    assert moods == [("Focus", "FEmusic_moods_and_genres_category", "P_FOCUS")]
+
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            # 2. Dual independent tabs + YouTube Music Alt menu without Search dialog item
+            assert frame.notebook.GetPageCount() == 2
+            assert frame._active_tab is frame.tab_yt
+            mb = frame.GetMenuBar()
+            ytm_labels = [it.GetItemLabelText() for it in mb.GetMenu(2).GetMenuItems() if not it.IsSeparator()]
+            assert not any("Search in YouTube Music" in x or "Поиск в YouTube Music" in x for x in ytm_labels)
+            assert any("Moods" in x for x in ytm_labels)
+            assert any("Favorite Music" in x for x in ytm_labels)
+            assert any("Listening History" in x for x in ytm_labels)
+
+            # Separate Favorites & History by tab
+            yt_v = VideoItem(video_id="yt_11111111", title="YT Clip", url="https://www.youtube.com/watch?v=yt_11111111")
+            ytm_v = VideoItem(video_id="ytm_2222222", title="YTM Song", url="https://www.youtube.com/watch?v=ytm_2222222")
+            frame.auth.toggle_favorite(yt_v, tab="yt")
+            frame.auth.toggle_favorite(ytm_v, tab="ytm")
+            assert [x.video_id for x in frame.auth.get_favorites(tab="yt")] == ["yt_11111111"]
+            assert [x.video_id for x in frame.auth.get_favorites(tab="ytm")] == ["ytm_2222222"]
+
+            frame._set_results([yt_v], announce=False, push_history=False, paging_source={"kind": "search", "query": "yt", "search_type": "video"}, tab=frame.tab_yt)
+            frame._switch_to_tab(frame.tab_ytm)
+            frame._set_results([ytm_v], announce=False, push_history=False, paging_source={"kind": "ytm_search", "query": "song", "mode": "songs"}, tab=frame.tab_ytm)
+            assert [x.video_id for x in frame.tab_yt.results] == ["yt_11111111"]
+            assert [x.video_id for x in frame.tab_ytm.results] == ["ytm_2222222"]
+
+            # 3. Auto-load next page on penultimate track for ANY paged list
+            load_calls: list[tuple[str, bool]] = []
+            monkeypatch.setattr(frame, "_on_load_more", lambda tab=None, autoplay_new=False, quiet=False: load_calls.append(((tab or frame._active_tab).tab_key, autoplay_new)))
+            three_songs = [VideoItem(video_id=f"s{i}", title=f"S{i}", url=f"https://www.youtube.com/watch?v=s{i}") for i in range(3)]
+            frame._set_results(three_songs, announce=False, push_history=False, has_more=True, paging_source={"kind": "ytm_search", "query": "pop", "mode": "songs"}, tab=frame.tab_ytm)
+            frame._maybe_auto_load_next_page(frame.tab_ytm, three_songs[1])  # index 1 == len(3) - 2 (penultimate!)
+            assert load_calls == [("ytm", False)]
+
+            # 4. Player forwards Cookie and custom HTTP headers into mpv http-header-fields
+            fake_mpv_props: dict[str, object] = {}
+
+            class _FakeMpv:
+                def __setitem__(self, k, v):
+                    fake_mpv_props[k] = v
+
+                def play(self, url):
+                    fake_mpv_props["played"] = url
+
+            fake_player = MpvPlayer.__new__(MpvPlayer)
+            fake_player._lock = __import__("threading").RLock()
+            fake_player._mpv = _FakeMpv()
+            fake_player.on_state_change = None
+            fake_player.play_stream(
+                "https://cdn.example/video.mp4",
+                headers={"User-Agent": "UA", "Referer": "https://www.tiktok.com/", "Cookie": "tt_chain_token=abc"},
+                audio_only=False,
+            )
+            assert fake_mpv_props["http-header-fields"] == ["Cookie: tt_chain_token=abc"]
+
+            # 5. Dialogs & Settings
+            with OpenUrlDialog(frame) as odlg:
+                assert odlg.url_ctrl is not None
+            with SearchFiltersDialog(frame, {"sort_by": "views", "upload_date": "week", "duration": "medium"}) as fdlg:
+                assert fdlg.get_filters() == {"sort_by": "views", "upload_date": "week", "duration": "medium"}
+            with SettingsDialog(frame, cfg) as sdlg:
+                assert sdlg.pb_ytm_autoplay_cb.GetValue() is True
         finally:
             frame._quit_app()
             frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))

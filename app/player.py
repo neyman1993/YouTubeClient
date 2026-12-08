@@ -116,13 +116,15 @@ class MpvPlayer:
             self._paused = False
             self._active = True
 
-            if headers:
-                ua = headers.get("User-Agent")
-                if ua:
-                    self._mpv["user-agent"] = ua
-                ref = headers.get("Referer")
-                if ref:
-                    self._mpv["referrer"] = ref
+            self._mpv["user-agent"] = (headers.get("User-Agent") if headers else None) or "Mozilla/5.0"
+            ref = headers.get("Referer") if headers else None
+            self._mpv["referrer"] = ref or ""
+            extra_headers = [
+                f"{k}: {v}"
+                for k, v in (headers or {}).items()
+                if k and v is not None and k.lower() not in ("user-agent", "referer")
+            ]
+            self._mpv["http-header-fields"] = extra_headers
 
             self._mpv["vid"] = "no" if audio_only else "auto"
             self._mpv["audio-files"] = [audio_url] if (audio_url and not audio_only) else []
