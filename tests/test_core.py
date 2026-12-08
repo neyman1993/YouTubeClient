@@ -2809,6 +2809,79 @@ def test_tray_ctrl_m_toggle_and_portable_firefox_dir(tmp_path: Path, monkeypatch
         app.Destroy()
 
 
+def test_signed_in_comments_ignores_youchat_token(tmp_path: Path) -> None:
+    from app.config import ConfigManager
+    from app.youtube_service import YouTubeService
+
+    cfg = ConfigManager(tmp_path / "cfg_cmt.json")
+    yt = YouTubeService(cfg)
+
+    seen_continuations: list[str] = []
+
+    class _FakeAuth:
+        def is_valid(self) -> bool:
+            return True
+
+        def _post(self, ep: str, payload: dict):
+            if "videoId" in payload:
+                return {
+                    "engagementPanels": [
+                        {
+                            "engagementPanelSectionListRenderer": {
+                                "panelIdentifier": "engagement-panel-structured-description",
+                                "header": {"token": "kta-PAyouchat-FAKE-FIRST"},
+                            }
+                        },
+                        {
+                            "engagementPanelSectionListRenderer": {
+                                "panelIdentifier": "engagement-panel-comments-section",
+                                "header": {
+                                    "commentsHeaderRenderer": {
+                                        "sortMenu": {
+                                            "sortFilterSubMenuRenderer": {
+                                                "subMenuItems": [
+                                                    {"title": "Top", "selected": True, "serviceEndpoint": {"continuationCommand": {"token": "TOK_TOP_COMMENTS"}}},
+                                                    {"title": "Newest", "selected": False, "serviceEndpoint": {"continuationCommand": {"token": "TOK_NEW_COMMENTS"}}},
+                                                ]
+                                            }
+                                        }
+                                    }
+                                },
+                            }
+                        },
+                    ]
+                }
+            tok = payload.get("continuation", "")
+            seen_continuations.append(tok)
+            if tok in ("TOK_TOP_COMMENTS", "TOK_NEW_COMMENTS"):
+                return {
+                    "frameworkUpdates": {
+                        "entityBatchUpdate": {
+                            "mutations": [
+                                {
+                                    "entityKey": "c1",
+                                    "payload": {
+                                        "commentEntityPayload": {
+                                            "properties": {"commentId": "c1", "content": {"content": f"Comment via {tok}"}, "publishedTime": "1 day ago"},
+                                            "author": {"displayName": "@Tester"},
+                                            "toolbar": {"likeCountNotliked": "5"},
+                                        }
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                }
+            return {}
+
+    ac = _FakeAuth()
+    top_items, _ = yt.get_video_comments_paged("https://www.youtube.com/watch?v=dQw4w9WgXcQ", limit=10, sort_mode="top", auth_client=ac)
+    new_items, _ = yt.get_video_comments_paged("https://www.youtube.com/watch?v=dQw4w9WgXcQ", limit=10, sort_mode="newest", auth_client=ac)
+    assert seen_continuations == ["TOK_TOP_COMMENTS", "TOK_NEW_COMMENTS"]
+    assert len(top_items) == 1 and "TOK_TOP_COMMENTS" in top_items[0].text
+    assert len(new_items) == 1 and "TOK_NEW_COMMENTS" in new_items[0].text
+
+
 
 
 

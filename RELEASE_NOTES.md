@@ -1,4 +1,7 @@
 [lang:ru]
+### Что нового в версии 2.0.5 (**AccessTube**):
+- **Исправлена загрузка комментариев при входе в аккаунт Google**: в авторизованных ответах YouTube появились токены ИИ-ассистента `PAyouchat` перед разделом комментариев; теперь токен продолжения берётся строго из `engagement-panel-comments-section` / `comment-item-section` (включая сортировку «Сначала популярные / Сначала новые»)
+
 ### Что нового в версии 2.0.4 (**AccessTube**):
 - **Выбор папки `Data` портативного Firefox при пустом стандартном профиле**: если в системе найден пустой/старый профиль Firefox без входа в YouTube (`no_session`), программа предлагает указать папку `Data` (или папку профиля) портативного Firefox вручную и запоминает её
 
@@ -40,6 +43,9 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.0.5 yenilikleri (**AccessTube**):
+- **Google Hesabı ile Girişte Yorumların Yüklenmemesi Düzeltildi**: oturum açıkken YouTube yanıtında yorumlardan önce yer alan `PAyouchat` devam token'ı yerine artık doğrudan `engagement-panel-comments-section` / `comment-item-section` bölümünden yorum token'ı alınır (En Popüler ve En Yeni sıralamaları dahil)
+
 ### Sürüm 2.0.4 yenilikleri (**AccessTube**):
 - **Boş Standart Firefox Profilinde Taşınabilir `Data` Klasörü Seçimi**: sistemde oturumsuz eski veya boş bir Firefox profili bulunduğunda, taşınabilir Firefox `Data` (veya profil) klasörünü elle seçmeyi teklif eder ve yolu kaydeder
 
@@ -81,6 +87,9 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.0.5 (**AccessTube**):
+- **Fixed Comments Loading When Signed in with Google**: authenticated YouTube `next` responses now include `PAyouchat` assistant continuation tokens ahead of comments; comment extraction now targets `engagement-panel-comments-section` / `comment-item-section` directly (including Top and Newest sort headers)
+
 ### What's new in v2.0.4 (**AccessTube**):
 - **Portable Firefox `Data` Folder Prompt on Empty Standard Profile**: when an existing installed Firefox profile has no active YouTube session (`no_session`), **Connect from Firefox** offers to manually browse to your portable Firefox `Data` (or profile) folder and remembers it
 
@@ -122,6 +131,9 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.0.5 versiyasındakı yeniliklər (**AccessTube**):
+- **Google Hesabı ilə Girişdə Şərhlərin Yüklənməsi Düzəldildi**: hesabla giriş edildikdə YouTube cavabında şərhlərdən əvvəl gələn `PAyouchat` tokeni əvəzinə indi birbaşa `engagement-panel-comments-section` / `comment-item-section` bölməsindən şərh tokeni götürülür (Ən populyar və Ən yeni sıralama daxil)
+
 ### 2.0.4 versiyasındakı yeniliklər (**AccessTube**):
 - **Boş Standart Firefox Profilində Portativ `Data` Qovluğu Seçimi**: sistemdə giriş olmayan köhnə və ya boş Firefox profili tapıldıqda portativ Firefox-un `Data` (və ya profil) qovluğunu əl ilə göstərməyi təklif edir və yadda saxlayır
 

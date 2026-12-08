@@ -2031,27 +2031,64 @@ class YouTubeService:
         token = continuation
         if not token:
             d0 = _post_next({"videoId": video_id})
-            tokens = re.findall(r'"token"\s*:\s*"([^"]+)"', json.dumps(d0))
-            if not tokens:
-                return [], None
-            token = tokens[0]
-            if sort_mode == "newest":
-                d_head = _post_next({"continuation": token})
-                for node in _iter_dicts(d_head):
+            comments_panel: dict[str, Any] | None = None
+            for panel in d0.get("engagementPanels") or []:
+                ep = panel.get("engagementPanelSectionListRenderer") or {}
+                if ep.get("panelIdentifier") == "engagement-panel-comments-section":
+                    comments_panel = ep
+                    break
+
+            def _pick_sort_token(container: dict[str, Any]) -> str:
+                for node in _iter_dicts(container):
                     sf = node.get("sortFilterSubMenuRenderer")
                     if isinstance(sf, dict):
                         sub_items = sf.get("subMenuItems") or []
                         picked = ""
                         for sm in sub_items:
                             t_lbl = str(sm.get("title") or "").lower()
-                            if "new" in t_lbl or "нов" in t_lbl or "yeni" in t_lbl:
+                            if sort_mode == "newest" and ("new" in t_lbl or "нов" in t_lbl or "yeni" in t_lbl):
                                 picked = str(((sm.get("serviceEndpoint") or {}).get("continuationCommand") or {}).get("token") or "")
                                 break
-                        if not picked and len(sub_items) >= 2:
+                            if sort_mode != "newest" and sm.get("selected"):
+                                picked = str(((sm.get("serviceEndpoint") or {}).get("continuationCommand") or {}).get("token") or "")
+                                break
+                        if not picked and sort_mode == "newest" and len(sub_items) >= 2:
                             picked = str(((sub_items[1].get("serviceEndpoint") or {}).get("continuationCommand") or {}).get("token") or "")
                         if picked:
-                            token = picked
-                        break
+                            return picked
+                return ""
+
+            picked_from_panel = ""
+            if comments_panel:
+                picked_from_panel = _pick_sort_token(comments_panel)
+                if picked_from_panel:
+                    token = picked_from_panel
+                else:
+                    panel_toks = re.findall(r'"token"\s*:\s*"([^"]+)"', json.dumps(comments_panel))
+                    if panel_toks:
+                        token = panel_toks[0]
+
+            if not token:
+                for node in _iter_dicts(d0):
+                    if node.get("sectionIdentifier") == "comment-item-section" or node.get("targetId") == "comments-section":
+                        sec_toks = re.findall(r'"token"\s*:\s*"([^"]+)"', json.dumps(node))
+                        if sec_toks:
+                            token = sec_toks[0]
+                            break
+
+            if not token:
+                all_toks = re.findall(r'"token"\s*:\s*"([^"]+)"', json.dumps(d0))
+                non_chat = [t for t in all_toks if not t.startswith("kta-")]
+                picked_list = non_chat or all_toks
+                if not picked_list:
+                    return [], None
+                token = picked_list[0]
+
+            if sort_mode == "newest" and not picked_from_panel:
+                d_head = _post_next({"continuation": token})
+                picked = _pick_sort_token(d_head)
+                if picked:
+                    token = picked
 
         collected: list[CommentItem] = []
         seen_ids: set[str] = set()
