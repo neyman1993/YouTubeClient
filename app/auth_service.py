@@ -665,9 +665,14 @@ class AuthAndSubscriptionsService:
         self.config.set("account", "cookies_file", "data/cookies.txt")
         return label
 
-    def import_session_from_browser(self, browser_name: str) -> str:
-        """Grab session cookies directly from an already signed-in desktop browser."""
-        label = import_cookies_from_installed_browser(browser_name)
+    def import_session_from_browser(self, browser_name: str, profile: str | None = None) -> str:
+        """Grab session cookies directly from an already signed-in desktop or portable browser."""
+        chosen = (profile or "").strip() or None
+        if chosen is None and browser_name.lower() == "firefox":
+            saved = str(self.config.get("account", "firefox_profile_dir", default="") or "").strip()
+            if saved:
+                chosen = saved
+        label = import_cookies_from_installed_browser(browser_name, profile=chosen)
         self.config.set("account", "use_cookies", True)
         self.config.set("account", "cookies_file", "data/cookies.txt")
         return label

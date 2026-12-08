@@ -745,5 +745,7 @@
   "details.likes": "J'aime : {count}",
   "details.chapters_header": "--- Chapitres ---",
   "settings.engines_restart_prompt": "{message}\n\nRedémarrer AccessTube maintenant pour appliquer la mise à jour du moteur ?",
-  "settings.engines_install_errors": "Échec de la mise à jour :\n{errors}"
+  "settings.engines_install_errors": "Échec de la mise à jour :\n{errors}",
+  "account.pick_firefox_dir": "Profil Firefox introuvable automatiquement. Sélectionnez le dossier Data (ou le dossier de profil) de votre Firefox portable :",
+  "account.err_firefox_dir_invalid": "Aucune base de cookies Firefox (cookies.sqlite) trouvée dans :\n{path}\n\nVeuillez sélectionner le dossier Data ou le dossier de profil de Firefox portable."
 }

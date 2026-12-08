@@ -320,18 +320,56 @@ def interactive_browser_login(
     return captured_cookies, label
 
 
-def import_cookies_from_installed_browser(browser_name: str) -> str:
-    """Extract YouTube cookies from an installed browser via yt-dlp's cookie extractor."""
+def resolve_firefox_profile_path(folder: str | Path) -> str | None:
+    """Locate a Firefox profile directory containing cookies.sqlite inside a standard or portable Firefox Data folder."""
+    root = Path(folder)
+    if not root.is_dir():
+        return None
+    if (root / "cookies.sqlite").is_file():
+        return str(root)
+    for rel in ("profile", "Data/profile", "Data"):
+        cand = root / rel
+        if (cand / "cookies.sqlite").is_file():
+            return str(cand)
+    candidates: list[Path] = []
+    for base in (root, root / "Profiles", root / "Data", root / "Data" / "Profiles"):
+        if base.is_dir():
+            try:
+                for sub in base.iterdir():
+                    if sub.is_dir() and (sub / "cookies.sqlite").is_file():
+                        candidates.append(sub / "cookies.sqlite")
+            except OSError:
+                pass
+    if not candidates:
+        try:
+            for p in root.rglob("cookies.sqlite"):
+                if len(p.relative_to(root).parts) <= 4:
+                    candidates.append(p)
+        except OSError:
+            pass
+    if not candidates:
+        return None
+    newest = max(candidates, key=lambda p: p.stat().st_mtime)
+    return str(newest.parent)
+
+
+def import_cookies_from_installed_browser(browser_name: str, profile: str | None = None) -> str:
+    """Extract YouTube cookies from an installed or portable browser via yt-dlp's cookie extractor."""
     import yt_dlp.cookies
 
+    resolved_profile = (profile or "").strip() or None
+    if resolved_profile and browser_name.lower() == "firefox":
+        found = resolve_firefox_profile_path(resolved_profile)
+        resolved_profile = found or resolved_profile
+
     try:
-        jar = yt_dlp.cookies.extract_cookies_from_browser(browser_name)
+        jar = yt_dlp.cookies.extract_cookies_from_browser(browser_name, profile=resolved_profile)
     except Exception as exc:
         msg = str(exc)
         low = msg.lower()
         if "dpapi" in low or "decrypt" in low:
             raise BrowserLoginError("dpapi", msg, browser=browser_name) from exc
-        if "could not find" in low or "not exist" in low:
+        if "could not find" in low or "not exist" in low or isinstance(exc, FileNotFoundError):
             raise BrowserLoginError("browser_not_found", msg, browser=browser_name) from exc
         raise BrowserLoginError("cookie_import_failed", msg, browser=browser_name) from exc
 

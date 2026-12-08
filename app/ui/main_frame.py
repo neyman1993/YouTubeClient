@@ -148,6 +148,8 @@ class MainFrame(wx.Frame):
         self._play_seq: int = 0
         self._media_hotkey_ids: list[int] = []
         self._global_hotkey_actions: dict[int, str] = {}
+        self._tray_restore_hotkey_id: int = 9299
+        self._tray_restore_hotkey_active: bool = False
         self._current_chapters: list[dict] = []
         self._sleep_seconds_left: int = 0
         self._sleep_action: str = "stop"
@@ -755,6 +757,29 @@ class MainFrame(wx.Frame):
                 pass
         self._media_hotkey_ids.clear()
 
+    def _register_tray_restore_hotkey(self) -> None:
+        if sys.platform != "win32" or self._tray_restore_hotkey_active:
+            return
+        sc = self.hotkeys.get_shortcut("minimize_tray")
+        parsed = shortcut_to_win32(sc) if sc else None
+        if not parsed:
+            return
+        mods, vk = parsed
+        try:
+            if self.RegisterHotKey(self._tray_restore_hotkey_id, mods, vk):
+                self._tray_restore_hotkey_active = True
+        except Exception:
+            pass
+
+    def _unregister_tray_restore_hotkey(self) -> None:
+        if sys.platform != "win32" or not self._tray_restore_hotkey_active:
+            return
+        try:
+            self.UnregisterHotKey(self._tray_restore_hotkey_id)
+        except Exception:
+            pass
+        self._tray_restore_hotkey_active = False
+
     def _unregister_custom_global_hotkeys(self) -> None:
         if sys.platform != "win32" or not self._global_hotkey_actions:
             return
@@ -825,6 +850,9 @@ class MainFrame(wx.Frame):
 
     def _on_global_media_hotkey(self, event: wx.KeyEvent) -> None:
         hk_id = event.GetId()
+        if hk_id == self._tray_restore_hotkey_id:
+            self._restore_from_tray()
+            return
         if hk_id in self._MEDIA_HOTKEY_MAP:
             action = self._MEDIA_HOTKEY_MAP[hk_id][0]
         elif hk_id in self._global_hotkey_actions:
@@ -4086,8 +4114,10 @@ class MainFrame(wx.Frame):
     def _minimize_to_tray(self) -> None:
         self._exit_fullscreen_if_active()
         self.Hide()
+        self._register_tray_restore_hotkey()
 
     def _restore_from_tray(self) -> None:
+        self._unregister_tray_restore_hotkey()
         if not self.IsShown():
             self.Show(True)
         if self.IsIconized():
@@ -4100,7 +4130,7 @@ class MainFrame(wx.Frame):
 
     def _on_iconize(self, event: wx.IconizeEvent) -> None:
         if event.IsIconized() and self.config.get("minimize_to_tray", default=False):
-            wx.CallAfter(self.Hide)
+            wx.CallAfter(self._minimize_to_tray)
         event.Skip()
 
     def _quit_app(self) -> None:
@@ -4113,6 +4143,7 @@ class MainFrame(wx.Frame):
             self._minimize_to_tray()
             return
         self._save_current_resume_pos()
+        self._unregister_tray_restore_hotkey()
         self._unregister_custom_global_hotkeys()
         self._unregister_media_hotkeys(force=True)
         self.sleep_timer.Stop()

@@ -8,7 +8,11 @@ from app.accessibility import copy_text_to_clipboard, speaker
 from app.auth_service import AuthAndSubscriptionsService
 from app.config import ConfigManager
 from app.i18n import _
-from app.innertube_client import BrowserLoginError, find_all_chromium_browsers
+from app.innertube_client import (
+    BrowserLoginError,
+    find_all_chromium_browsers,
+    resolve_firefox_profile_path,
+)
 from app.theme import apply_theme
 
 
@@ -304,19 +308,53 @@ class AccountDialog(wx.Dialog):
         threading.Thread(target=_worker, daemon=True).start()
 
     def _on_grab_browser(self, _event: wx.CommandEvent) -> None:
+        self._start_grab_browser(profile=None, allow_prompt=True)
+
+    def _start_grab_browser(self, profile: str | None = None, allow_prompt: bool = True) -> None:
         browser = "firefox"
         self.signin_btn.Enable(False)
         self.grab_browser_btn.Enable(False)
 
         def _worker() -> None:
             try:
-                self.auth.import_session_from_browser(browser)
+                self.auth.import_session_from_browser(browser, profile=profile)
                 subs = self.auth.sync_google_subscriptions()
                 wx.CallAfter(self._on_signin_done, len(subs), None)
             except Exception as exc:
+                code = exc.code if isinstance(exc, BrowserLoginError) else getattr(exc, "code", "")
+                if allow_prompt and code == "browser_not_found":
+                    wx.CallAfter(self._prompt_portable_firefox_dir)
+                    return
                 wx.CallAfter(self._on_signin_done, 0, self._format_login_error(exc))
 
         threading.Thread(target=_worker, daemon=True).start()
+
+    def _prompt_portable_firefox_dir(self) -> None:
+        if not self:
+            return
+        saved = str(self.config.get("account", "firefox_profile_dir", default="") or "").strip()
+        with wx.DirDialog(
+            self,
+            message=_("account.pick_firefox_dir"),
+            defaultPath=saved,
+            style=wx.DD_DEFAULT_STYLE | wx.DD_DIR_MUST_EXIST,
+        ) as dlg:
+            if dlg.ShowModal() != wx.ID_OK:
+                self._refresh_state()
+                return
+            chosen = dlg.GetPath().strip()
+
+        resolved = resolve_firefox_profile_path(chosen)
+        if not resolved:
+            msg = _("account.err_firefox_dir_invalid", path=chosen)
+            speaker.say(msg)
+            wx.MessageBox(msg, _("account.title"), wx.OK | wx.ICON_ERROR, self)
+            self._refresh_state()
+            return
+
+        self.config.set("account", "firefox_profile_dir", chosen)
+        self.config.save()
+        self._start_grab_browser(profile=resolved, allow_prompt=False)
 
     @staticmethod
     def _format_login_error(exc: Exception) -> str:

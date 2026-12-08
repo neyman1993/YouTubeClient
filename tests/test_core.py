@@ -2704,6 +2704,103 @@ def test_v202_engine_updates_queue_description_and_ytm_menu(tmp_path: Path, monk
         i18n.set_language(prev_lang)
 
 
+def test_tray_ctrl_m_toggle_and_portable_firefox_dir(tmp_path: Path, monkeypatch) -> None:
+    import types
+    import wx
+
+    from app.config import ConfigManager
+    from app.innertube_client import import_cookies_from_installed_browser, resolve_firefox_profile_path
+    from app.ui.main_frame import MainFrame
+
+    # 1. Portable Firefox folder resolution
+    ff_root = tmp_path / "FirefoxPortable"
+    ff_prof = ff_root / "Data" / "profile"
+    ff_prof.mkdir(parents=True)
+    (ff_prof / "cookies.sqlite").write_bytes(b"SQLite format 3\0")
+    assert resolve_firefox_profile_path(ff_root) == str(ff_prof)
+    assert resolve_firefox_profile_path(ff_root / "Data") == str(ff_prof)
+    assert resolve_firefox_profile_path(ff_prof) == str(ff_prof)
+    assert resolve_firefox_profile_path(tmp_path / "empty") is None
+
+    # import_cookies_from_installed_browser forwards resolved portable path to yt_dlp.cookies
+    seen_calls: list[tuple[str, str | None]] = []
+
+    def _fake_extract(browser_name, profile=None, **_kw):
+        seen_calls.append((browser_name, profile))
+        return [types.SimpleNamespace(domain=".youtube.com", path="/", secure=True, expires=0, name="SAPISID", value="x_y")]
+
+    monkeypatch.setattr("yt_dlp.cookies.extract_cookies_from_browser", _fake_extract)
+    monkeypatch.setattr("app.innertube_client.InnerTubeAuthClient.fetch_account_name", lambda self: "Tester")
+    monkeypatch.setattr("app.innertube_client.InnerTubeAuthClient.save_session", lambda self, **_kw: None)
+    lbl = import_cookies_from_installed_browser("firefox", profile=str(ff_root / "Data"))
+    assert lbl == "Tester"
+    assert seen_calls == [("firefox", str(ff_prof))]
+
+    # 2. Tray Ctrl+M hide / restore toggle via RegisterHotKey
+    cfg = ConfigManager(tmp_path / "cfg_tray.json")
+    cfg.set(True, "legal", "accepted")
+    cfg.set(False, "engine", "check_app_updates_on_start")
+    cfg.set(False, "engine", "check_engines_on_start")
+    app = wx.App(False)
+    try:
+        frame = MainFrame(cfg)
+        try:
+            reg_calls: list[tuple[int, int, int]] = []
+            unreg_calls: list[int] = []
+            monkeypatch.setattr(frame, "RegisterHotKey", lambda hk_id, mods, vk: (reg_calls.append((hk_id, mods, vk)), True)[1])
+            monkeypatch.setattr(frame, "UnregisterHotKey", lambda hk_id: (unreg_calls.append(hk_id), True)[1])
+
+            frame.Show(True)
+            assert frame.IsShown() is True
+            frame._dispatch_action("minimize_tray")
+            assert frame.IsShown() is False
+            assert len(reg_calls) == 1 and reg_calls[0][0] == frame._tray_restore_hotkey_id
+            assert frame._tray_restore_hotkey_active is True
+
+            ev = wx.KeyEvent(wx.wxEVT_HOTKEY)
+            ev.SetId(frame._tray_restore_hotkey_id)
+            frame._on_global_media_hotkey(ev)
+            assert frame.IsShown() is True
+            assert frame._tray_restore_hotkey_active is False
+            assert frame._tray_restore_hotkey_id in unreg_calls
+
+            # 3. AccountDialog prompts for portable Firefox Data folder when browser_not_found
+            from app.ui.account_dialog import AccountDialog
+
+            adlg = AccountDialog(frame, cfg, frame.auth)
+            try:
+                class _FakeDirDialog:
+                    def __init__(self, *_a, **_kw):
+                        pass
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *_a):
+                        return False
+
+                    def ShowModal(self):
+                        return wx.ID_OK
+
+                    def GetPath(self):
+                        return str(ff_root / "Data")
+
+                grabbed: list[tuple[str | None, bool]] = []
+                monkeypatch.setattr(wx, "DirDialog", _FakeDirDialog)
+                monkeypatch.setattr(adlg, "_start_grab_browser", lambda profile=None, allow_prompt=True: grabbed.append((profile, allow_prompt)))
+                adlg._prompt_portable_firefox_dir()
+                assert cfg.get("account", "firefox_profile_dir") == str(ff_root / "Data")
+                assert grabbed == [(str(ff_prof), False)]
+            finally:
+                adlg.Destroy()
+        finally:
+            frame._quit_app()
+            frame._on_close(wx.CloseEvent(wx.wxEVT_CLOSE_WINDOW))
+            frame.Destroy()
+    finally:
+        app.Destroy()
+
+
 
 
 

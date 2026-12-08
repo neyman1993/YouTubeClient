@@ -1,4 +1,8 @@
 [lang:ru]
+### Что нового в версии 2.0.3 (**AccessTube**):
+- **Возврат окна из системного трея по `Ctrl+M`**: при сворачивании в трей горячая клавиша (`Ctrl+M` по умолчанию) теперь регистрируется глобально на Windows, разворачивает окно обратно в фокус и после восстановления сразу освобождает комбинацию
+- **Поддержка портативного Firefox при импорте сессии**: если стандартный профиль Firefox не найден автоматически, программа предлагает выбрать папку `Data` (или папку профиля) портативного Firefox и запоминает путь для следующих запусков
+
 ### Что нового в версии 2.0.2 (**AccessTube**):
 - **Исправлены обновления `yt-dlp-ejs` и `FFmpeg / FFprobe`**: внешняя папка `bin/ytdlp_ext` теперь подключается к `sys.path` даже при обновлении одного `yt-dlp-ejs` (без повторных ложных запросов `0.8.0 -> 0.9.0`); обновление `FFmpeg` переведено на надёжные релизы `GyanD/codexffmpeg` на GitHub вместо отдающего `HTTP 503` сайта `gyan.dev`
 - **Очередь окон при запуске и фокус окна**: проверки обновлений (`AccessTube`, `yt-dlp`, прочие движки, уведомления) теперь выполняются строго по очереди без наложения диалогов и потери фокуса окна; перезапуск предлагается кнопками «Да / Нет» только когда он действительно нужен (например, для `libmpv`), а ошибки установки движков не скрываются
@@ -33,6 +37,10 @@
 - **Умные загрузки и опции истории**: автоматический пропуск уже скачанных видео (`download_archive`), а также выключенные по умолчанию опции вшивания обложки/тегов и синхронизации истории просмотров с YouTube
 
 [lang:tr]
+### Sürüm 2.0.3 yenilikleri (**AccessTube**):
+- **Sistem Tepsisinden `Ctrl+M` ile Geri Getirme**: tepsiye küçültüldüğünde `Ctrl+M` kısayolu (veya özel atanan tuş) Windows üzerinde küresel olarak dinlenir, pencereyi tekrar açıp odağı geri getirir
+- **Taşınabilir Firefox Desteği**: otomatik olarak Firefox profili bulunamazsa taşınabilir Firefox'un `Data` veya profil klasörünü seçmenizi ister ve yolu kaydeder
+
 ### Sürüm 2.0.2 yenilikleri (**AccessTube**):
 - **`yt-dlp-ejs` ve `FFmpeg / FFprobe` Güncelleme Düzeltmesi**: yalnızca `yt-dlp-ejs` güncellendiğinde bile `bin/ytdlp_ext` artık `sys.path` içine eklenir (`0.8.0 -> 0.9.0` tekrarı giderildi); `FFmpeg` güncellemeleri `HTTP 503` veren `gyan.dev` yerine doğrudan GitHub `GyanD/codexffmpeg` sürümlerinden indirilir
 - **Başlangıç Güncellemeleri Sıralı Kuyruk ve Odak Koruması**: uygulama, `yt-dlp`, diğer motorlar ve bildirim pencereleri artık çakışmadan sırayla açılır ve pencere odağı korunur; yalnızca gerçekten gerektiğinde (ör. `libmpv`) Evet/Hayır ile yeniden başlatma sorulur ve kurulum hataları açıkça bildirilir
@@ -67,6 +75,10 @@
 - **İndirme Arşivi, Kapak/Etiket ve Geçmiş Eşitleme**: indirilenleri atlama ve varsayılan kapalı etiket/kapak gömme ile YouTube izleme geçmişi eşitleme seçenekleri
 
 [lang:en]
+### What's new in v2.0.3 (**AccessTube**):
+- **Restore from System Tray with `Ctrl+M`**: when minimized to the system tray, the tray shortcut (`Ctrl+M` by default) is temporarily registered globally on Windows so pressing it brings AccessTube back into focus
+- **Portable Firefox Support**: when no standard Firefox profile is found automatically, **Connect from Firefox** prompts you to select the portable Firefox `Data` (or profile) folder and saves it for future sessions
+
 ### What's new in v2.0.2 (**AccessTube**):
 - **Fixed `yt-dlp-ejs` & `FFmpeg / FFprobe` Updates**: `bin/ytdlp_ext` is now added to `sys.path` even when only `yt-dlp-ejs` is updated (eliminating repeated `0.8.0 -> 0.9.0` prompts), and `FFmpeg` updates use GitHub `GyanD/codexffmpeg` releases first instead of `gyan.dev` (`HTTP 503`)
 - **Serialized Startup Prompts & Window Focus Recovery**: startup checks/dialogs (app, `yt-dlp`, companion engines, notifications) run strictly one after another without overlapping dialogs or losing window focus; Yes/No restart is offered only when genuinely needed (such as `libmpv`), and install errors are reported clearly
@@ -101,6 +113,10 @@
 - **Download Archive Skip & Opt-In Tags / History Sync**: skips already-downloaded videos, plus off-by-default metadata/cover embedding and YouTube Watch History sync
 
 [lang:az]
+### 2.0.3 versiyasındakı yeniliklər (**AccessTube**):
+- **`Ctrl+M` ilə Sistem Treyindən Geri Qaytarma**: treyə yığıldıqda `Ctrl+M` qısayolu Windows-da qlobal olaraq aktivləşir, pəncərəni bərpa edir və fokusu geri qaytarır
+- **Portativ Firefox Dəstəyi**: standart Firefox profili tapılmadıqda portativ Firefox-un `Data` (və ya profil) qovluğunu seçməyi təklif edir və yolu yadda saxlayır
+
 ### 2.0.2 versiyasındakı yeniliklər (**AccessTube**):
 - **`yt-dlp-ejs` və `FFmpeg / FFprobe` Yeniləmə Düzəlişi**: yalnız `yt-dlp-ejs` yeniləndikdə belə `bin/ytdlp_ext` artıq `sys.path`-a qoşulur (təkrar `0.8.0 -> 0.9.0` bildirişi aradan qaldırıldı); `FFmpeg` yeniləməsi `HTTP 503` qaytaran `gyan.dev` əvəzinə birbaşa GitHub `GyanD/codexffmpeg` buraxılışlarından yüklənir
 - **Başlanğıc Dialoqlarının Növbəsi və Fokus Bərpası**: proqram, `yt-dlp`, digər mühərriklər və bildiriş pəncərələri üst-üstə düşmədən növbə ilə açılır və fokus itmir; yalnız həqiqətən lazım olduqda (məs. `libmpv`) Bəli/Xeyr ilə yenidən başlatma təklif olunur

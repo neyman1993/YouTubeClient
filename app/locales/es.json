@@ -745,5 +745,7 @@
   "details.likes": "Me gusta: {count}",
   "details.chapters_header": "--- Capítulos ---",
   "settings.engines_restart_prompt": "{message}\n\n¿Reiniciar AccessTube ahora para aplicar la actualización del motor?",
-  "settings.engines_install_errors": "Error al actualizar:\n{errors}"
+  "settings.engines_install_errors": "Error al actualizar:\n{errors}",
+  "account.pick_firefox_dir": "No se encontró el perfil de Firefox automáticamente. Seleccione la carpeta Data (o carpeta de perfil) de su Firefox portátil:",
+  "account.err_firefox_dir_invalid": "No se encontró la base de datos de cookies de Firefox (cookies.sqlite) en:\n{path}\n\nSeleccione la carpeta Data o la carpeta de perfil de Firefox portátil."
 }

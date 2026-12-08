@@ -745,5 +745,7 @@
   "details.likes": "Вподобання: {count}",
   "details.chapters_header": "--- Розділи ---",
   "settings.engines_restart_prompt": "{message}\n\nПерезапустити AccessTube зараз, щоб зміни набули чинності?",
-  "settings.engines_install_errors": "Не вдалося оновити:\n{errors}"
+  "settings.engines_install_errors": "Не вдалося оновити:\n{errors}",
+  "account.pick_firefox_dir": "Профіль Firefox не знайдено автоматично. Виберіть папку Data (або папку профілю) вашого портативного Firefox:",
+  "account.err_firefox_dir_invalid": "У вибраній папці не знайдено базу cookies Firefox (cookies.sqlite):\n{path}\n\nВиберіть папку Data або папку профілю портативного Firefox."
 }

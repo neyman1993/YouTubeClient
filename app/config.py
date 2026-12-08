@@ -173,6 +173,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "mode": "none",  # none | google_oauth | local_import | both
         "use_cookies": False,
         "cookies_file": str(DATA_DIR / "cookies.txt"),
+        "firefox_profile_dir": "",
     },
     "hotkeys": copy.deepcopy(DEFAULT_HOTKEYS),
 }
